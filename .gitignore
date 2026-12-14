@@ -1,0 +1,17 @@
+# Build output
+/target/
+
+# Large local models (download steps in README.md)
+/models/
+
+# Question bank and its sources: kept out of the repo
+/questions.jsonl
+/pytania/
+
+# Local scratch and tool state
+/.work/
+/.superpowers/
+/.claude/.lint-stamp
+/.claude/settings.local.json
+piper.log
+.DS_Store

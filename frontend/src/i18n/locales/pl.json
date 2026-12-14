@@ -1,0 +1,83 @@
+{
+  "language": {
+    "label": "Język",
+    "pl": "Polski",
+    "en": "English"
+  },
+  "game": {
+    "questionCount_one": "{{count}} pytanie",
+    "questionCount_few": "{{count}} pytania",
+    "questionCount_many": "{{count}} pytań",
+    "questionCount_other": "{{count}} pytania",
+    "seconds_one": "{{count}} sekundę",
+    "seconds_few": "{{count}} sekundy",
+    "seconds_many": "{{count}} sekund",
+    "seconds_other": "{{count}} sekundy",
+    "intro": "{{questions}}. Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
+    "start": "Zaczynamy",
+    "pause": "Pauza",
+    "resume": "Wznów",
+    "pauseShortcut": "Spacja",
+    "progress": "Pytanie {{current}} z {{total}}",
+    "status": {
+      "listening": "Słucham…",
+      "checking": "Sprawdzam…",
+      "paused": "Pauza — naciśnij spację lub „Wznów”"
+    },
+    "nothingHeard": "(nie usłyszano odpowiedzi)",
+    "verdict": {
+      "good": "Dobrze!",
+      "bad": "Źle. Poprawna odpowiedź: {{expected}}",
+      "error": "Błąd serwera — nie udało się ocenić odpowiedzi (czy Ollama działa?)"
+    },
+    "finalScore": "Wynik: {{score}} / {{total}}",
+    "wrongAnswers": "Błędne odpowiedzi",
+    "yourAnswer": "Twoja odpowiedź: {{answer}}",
+    "noAnswer": "(brak)",
+    "correctAnswer": "Poprawna: {{answer}}",
+    "playAgain": "Zagraj jeszcze raz",
+    "errors": {
+      "microphone": "Potrzebny jest dostęp do mikrofonu.",
+      "unsupported": "Ta przeglądarka nie obsługuje mowy lub nagrywania. Użyj Chrome, Edge lub Safari.",
+      "loadQuestions": "Nie udało się pobrać pytań."
+    }
+  },
+  "admin": {
+    "title": "pytania",
+    "total_one": "{{count}} pytanie",
+    "total_few": "{{count}} pytania",
+    "total_many": "{{count}} pytań",
+    "total_other": "{{count}} pytania",
+    "search": "Szukaj…",
+    "allSources": "Źródło: wszystkie",
+    "add": "+ Dodaj",
+    "columns": {
+      "source": "Źródło",
+      "question": "Pytanie",
+      "answer": "Odpowiedź"
+    },
+    "empty": "Brak pytań.",
+    "loadError": "Nie udało się wczytać pytań ({{message}}).",
+    "edit": "Edytuj",
+    "delete": "Usuń",
+    "confirmDelete": "Usunąć to pytanie?\n\n{{question}}",
+    "deleteFailed": "Nie udało się usunąć ({{message}}).",
+    "idTooltip": "id {{id}}",
+    "previousPage": "Poprzednia strona",
+    "nextPage": "Następna strona",
+    "form": {
+      "source": "Źródło",
+      "question": "Pytanie",
+      "answer": "Odpowiedź",
+      "save": "Zapisz",
+      "cancel": "Anuluj"
+    },
+    "errors": {
+      "duplicate": "Takie pytanie już istnieje.",
+      "emptyQuestion": "Pytanie nie może być puste.",
+      "emptyAnswer": "Odpowiedź nie może być pusta.",
+      "notFound": "To pytanie zostało już usunięte.",
+      "saveFailed": "Nie udało się zapisać ({{message}})."
+    }
+  }
+}

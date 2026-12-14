@@ -1,0 +1,3 @@
+# Default for `cargo run` / `cargo test` (incl. #[sqlx::test]); an exported DATABASE_URL wins.
+[env]
+DATABASE_URL = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne"

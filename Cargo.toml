@@ -1,0 +1,5 @@
+# The Rust server lives in backend/, the React app in frontend/. Run cargo (and bacon) from here:
+# the server resolves models/, questions.jsonl and frontend/dist relative to this directory.
+[workspace]
+members = ["backend"]
+resolver = "2"

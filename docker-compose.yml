@@ -1,0 +1,20 @@
+# Dev database: `docker compose up -d`. Wipe (and re-seed on next dev start): `docker compose down -v`.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: mnemozyne
+      POSTGRES_PASSWORD: mnemozyne
+      POSTGRES_DB: mnemozyne
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mnemozyne"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
