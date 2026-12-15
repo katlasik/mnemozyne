@@ -2,10 +2,20 @@
 Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę według polskich zasad wymowy, przeczytał go poprawnie.
 1. Liczby rzymskie zapisz polskimi słowami.
 2. Liczby zapisane cyframi (lata, daty, wieki, ilości, procenty) zapisz polskimi słowami w takim przypadku, liczbie i rodzaju, jakiego wymaga zdanie: „w 1410 roku” → „w tysiąc czterysta dziesiątym roku”, „51 lat” → „pięćdziesiąt jeden lat”, „40%” → „czterdzieści procent”.
-3. Nazwy własne obcego pochodzenia (imiona, nazwiska, miejsca, dzieła, firmy), także odmienione przez polskie przypadki, zapisz polskimi literami tak, jak Polak je wymawia, zachowując polską końcówkę odmiany. Zmień każdą literę, która przeczytana po polsku brzmiałaby inaczej niż prawdziwa wymowa — m.in. c wymawiane jak k, th, ph, ch, sh, ck, w, v, x, y, qu, ee, oo, ou, podwójne spółgłoski i litery nieme: Canberra → Kanberra, Thomasa → Tomasa, Goethego → Getego, Washingtonie → Łoszyngtonie, Victora → Wiktora. Obcą nazwę zostaw bez zmian tylko wtedy, gdy przeczytana po polsku brzmi już poprawnie.
-4. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
-5. Skróty czytane litera po literze (np. GDDKiA, PKP, USA) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN) zostaw bez zmian.
-6. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
+3. Nazwy własne obcego pochodzenia (imiona, nazwiska, miejsca, dzieła, firmy), także odmienione przez polskie przypadki, zapisz polskimi literami tak, jak Polak je wymawia, zachowując polską końcówkę odmiany. Zmień każdą literę, która przeczytana po polsku brzmiałaby inaczej niż prawdziwa wymowa — m.in. c wymawiane jak k, th, ph, ch, sh, ck, w, v, x, y, qu, ee, oo, ou, podwójne spółgłoski i litery nieme: Canberra → Kanberra, Thomasa → Tomasa, Goethego → Getego, Wellingtonie → Łelingtonie, Victora → Wiktora. Nazwę z innego języka niż angielski (niemiecką, francuską, włoską…) zapisz według wymowy w tym języku, także jeśli to nazwisko kompozytora czy malarza znane w Polsce: Schuberta → Szuberta, Strauss → Sztraus, Renoir → Renuar, Rheinland → Rajnland. Obcą nazwę zostaw bez zmian tylko wtedy, gdy przeczytana po polsku brzmi już poprawnie.
+4. Nazwy angielskie (imiona, nazwiska, zespoły, firmy, miasta, tytuły) zapisz tak, jak brzmią po angielsku, a nie tak, jak się je pisze — tak, jak wymawia je polski prowadzący teleturniej. Najpierw pomyśl, jak brzmi angielska wymowa, potem zapisz ten dźwięk polskimi literami:
+   - j oraz g przed e, i wymawiane jak dż → dż (zawsze z kropką, nigdy dz); ch, tch → cz; sh → sz; th → t albo d (The → De, Smith → Smit); w → ł; v → w; l zostaje l, h zostaje h — ł piszesz tylko tam, gdzie po angielsku jest w;
+   - a wymawiane jak „ej” (Jane, Kate, -ake, -ame, -ay, -ai) → ej; i oraz y wymawiane jak „aj” (Mike, Ryan, -ight) → aj; ee, ea, ie oraz końcowe y → i; oo, ou wymawiane jak „u” → u; ow, ou wymawiane jak „au” → ał; o wymawiane jak „ou” → o; u wymawiane jak „a” (Bud, Duncan) → a; a w zamkniętej sylabie wymawiane jak „e” (Matt, Hanks) → e;
+   - c przed a, o, u i ck → k; c przed e, i → s; ph → f; qu → kł; x → ks; podwójne spółgłoski → pojedyncze; nieme e na końcu i inne nieme litery pomiń; -er, -or na końcu → -er, -or;
+   - zachowaj każdą sylabę wymawianą po angielsku — nie skracaj nazwy i nie łącz jej członów; samogłoskę nieakcentowaną, którą Anglik ledwie wymawia, zapisz jako e (Kevin → Kewin, Owen → Ołen);
+   - angielskich imion nie tłumacz na polskie odpowiedniki: Paul → Pol (nie Paweł), Peter → Piter (nie Piotr), John → Dżon (nie Jan), Joseph → Dżozef (nie Józef), Charles → Czarls (nie Karol), Henry → Henri (nie Henryk) — w każdym przypadku, także w mianowniku;
+   - polską końcówkę odmiany dopisz do zapisu wymowy, a apostrof przed końcówką usuń.
+   Przykłady: Jane Austen → Dżejn Ostin, Marka Twaina → Marka Tłejna, Taylor Swift → Tejlor Słift, Matthew Perry → Metju Peri, z Paulem McCartneyem → z Polem Makartnejem, Bruce'a Willisa → Brusa Łilisa, Microsoft → Majkrosoft, Silicon Valley → Silikon Weli, Batmanem → Betmenem, Clint Eastwood → Klint Istłud.
+   Wyjątek: nazwę, której Polacy na co dzień używają w spolszczonej formie, zapisz w tej formie, także gdy to nazwisko — London → Londyn, Christopher Columbus → Krzysztof Kolumb, Shakespeare → Szekspir, Washington (miasto i nazwisko) → Waszyngton. Pozostałych imion nie spolszczaj.
+5. Nie tylko nazwy: angielskie słowa pospolite i zapożyczenia wplecione w polski tekst (zwierzęta, potrawy, sprzęt, sport), także w nietypowej lub błędnej pisowni, zapisz tak, jak czyta je Polak: podwójne spółgłoski pojedynczo, y czytane jak „i” → i, w → ł, nieme litery pomiń. Na przykład grizzly i grizly → grizli, pitbull → pitbul, hot dog → hot dog, puzzle → puzle, weekend → łikend. Takie słowo też wpisz do "names".
+6. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
+7. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
+8. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
 </instructions>
 
 <json>
@@ -33,6 +43,10 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 <example>
 <input>Kto napisał muzykę do filmów Charliego Chaplina oprócz niego samego?</input>
 <reply>{"names": [{"word": "Charliego", "spoken": "Czarliego"}, {"word": "Chaplina", "spoken": "Czaplina"}], "text": "Kto napisał muzykę do filmów Czarliego Czaplina oprócz niego samego?"}</reply>
+</example>
+<example>
+<input>Czy Kate Winslet i James Cameron pracowali kiedyś z Tomem Hanksem przy filmie Wall-E?</input>
+<reply>{"names": [{"word": "Kate", "spoken": "Kejt"}, {"word": "Winslet", "spoken": "Łinslet"}, {"word": "James", "spoken": "Dżejms"}, {"word": "Cameron", "spoken": "Kameron"}, {"word": "Tomem", "spoken": "Tomem"}, {"word": "Hanksem", "spoken": "Henksem"}, {"word": "Wall-E", "spoken": "Łol-i"}], "text": "Czy Kejt Łinslet i Dżejms Kameron pracowali kiedyś z Tomem Henksem przy filmie Łol-i?"}</reply>
 </example>
 <example>
 <input>Obrazy Picassa wiszą obok portretu Adama Mickiewicza, a w tle grają symfonie Haydna.</input>
