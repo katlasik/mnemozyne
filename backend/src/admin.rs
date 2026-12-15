@@ -1,4 +1,6 @@
-//! `/api/admin/*`: JSON endpoints behind the admin page. No login (for now).
+//! `/api/admin/*`: JSON endpoints behind the admin pages (questions, tags, LLM tools). No login (for now).
+
+mod ai;
 
 use std::sync::Arc;
 
@@ -7,16 +9,17 @@ use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{get, post, put},
     Json, Router,
 };
 use serde::Serialize;
 use serde_json::ser::Formatter;
 
 use crate::{
-    db::{self, AdminQuestion, DbError, ListFilter, Page, QuestionInput},
-    AppState,
+    db::{self, AdminQuestion, DbError, ListFilter, Page, QuestionInput, TagInfo, TagInput},
+    AppState, Question,
 };
+use ai::{CheckReport, Draft, JobStatus, Rephrasings, TagSuggestion, JOB};
 
 /// Headers of an export: JSON Lines, saved by the browser as a `questions.jsonl` file.
 const EXPORT_HEADERS: [(header::HeaderName, &str); 2] = [
@@ -29,16 +32,22 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/admin/questions", get(list).post(create))
         // a static segment wins over `:id`, so this is not taken for a question id
         .route("/api/admin/questions/export", get(export))
+        .route("/api/admin/questions/autotag", post(autotag))
+        .route("/api/admin/questions/check", post(check))
+        .route("/api/admin/questions/rephrase", post(rephrase))
         .route("/api/admin/questions/:id", put(update).delete(delete))
         .route("/api/admin/sources", get(sources))
+        .route("/api/admin/tags", get(tags).post(create_tag))
+        .route("/api/admin/tags/:name", put(update_tag).delete(delete_tag))
+        .route("/api/admin/autotag-job", get(job_status).post(start_job).delete(stop_job))
 }
 
 impl IntoResponse for DbError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             DbError::Invalid(field) => (StatusCode::BAD_REQUEST, format!("invalid {field}")),
-            DbError::Duplicate => (StatusCode::CONFLICT, "duplicate question".into()),
-            DbError::NotFound => (StatusCode::NOT_FOUND, "question not found".into()),
+            DbError::Duplicate => (StatusCode::CONFLICT, "duplicate".into()),
+            DbError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
             DbError::Db(e) => {
                 eprintln!("database error: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
@@ -126,6 +135,105 @@ async fn update(
 async fn delete(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Result<StatusCode, DbError> {
     db::delete(&state.db, &id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Every tag, used or not, with its description and question count.
+async fn tags(State(state): State<Arc<AppState>>) -> Result<Json<Vec<TagInfo>>, DbError> {
+    Ok(Json(db::all_tags(&state.db).await?))
+}
+
+async fn create_tag(
+    State(state): State<Arc<AppState>>,
+    Json(input): Json<TagInput>,
+) -> Result<(StatusCode, Json<TagInfo>), DbError> {
+    Ok((StatusCode::CREATED, Json(db::create_tag(&state.db, input).await?)))
+}
+
+/// Renames the tag on every question and sets its description.
+async fn update_tag(
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+    Json(input): Json<TagInput>,
+) -> Result<Json<TagInfo>, DbError> {
+    Ok(Json(db::update_tag(&state.db, &name, input).await?))
+}
+
+async fn delete_tag(State(state): State<Arc<AppState>>, Path(name): Path<String>) -> Result<StatusCode, DbError> {
+    db::delete_tag(&state.db, &name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An error of the LLM tools and the job, sent as `{"error": ...}` like the other admin errors.
+struct ToolError(StatusCode, &'static str);
+
+impl IntoResponse for ToolError {
+    fn into_response(self) -> Response {
+        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
+    }
+}
+
+impl From<sqlx::Error> for ToolError {
+    fn from(e: sqlx::Error) -> Self {
+        eprintln!("database error: {e}");
+        ToolError(StatusCode::INTERNAL_SERVER_ERROR, "database error")
+    }
+}
+
+fn ollama_unavailable(e: anyhow::Error) -> ToolError {
+    eprintln!("ollama unavailable: {e:#}");
+    ToolError(StatusCode::SERVICE_UNAVAILABLE, "ollama unavailable")
+}
+
+/// The form's question and answer, both non-blank, or a 400.
+fn valid_draft(draft: Draft) -> Result<Draft, ToolError> {
+    draft.validated().ok_or(ToolError(StatusCode::BAD_REQUEST, "invalid question"))
+}
+
+/// Tags the LLM picks for the form's question from the existing tags, plus at most one new tag. Nothing is saved.
+async fn autotag(State(state): State<Arc<AppState>>, Json(draft): Json<Draft>) -> Result<Json<TagSuggestion>, ToolError> {
+    let draft = valid_draft(draft)?;
+    let known = db::all_tags(&state.db).await?;
+    Ok(Json(ai::suggest_tags(&state, &draft, &known).await.map_err(ollama_unavailable)?))
+}
+
+/// The LLM's review of the form's question and answer. Nothing is saved.
+async fn check(State(state): State<Arc<AppState>>, Json(draft): Json<Draft>) -> Result<Json<CheckReport>, ToolError> {
+    let draft = valid_draft(draft)?;
+    Ok(Json(ai::check(&state, &draft).await.map_err(ollama_unavailable)?))
+}
+
+/// Rewordings of the form's question that read well aloud. Nothing is saved.
+async fn rephrase(State(state): State<Arc<AppState>>, Json(draft): Json<Draft>) -> Result<Json<Rephrasings>, ToolError> {
+    let draft = valid_draft(draft)?;
+    Ok(Json(ai::rephrase(&state, &draft).await.map_err(ollama_unavailable)?))
+}
+
+async fn job_status() -> Json<JobStatus> {
+    Json(JOB.status())
+}
+
+/// Starts tagging every untagged question with existing tags, one at a time, in the background: 409 while a run is
+/// going, 400 when there are no tags to choose from.
+async fn start_job(State(state): State<Arc<AppState>>) -> Result<(StatusCode, Json<JobStatus>), ToolError> {
+    let known = db::all_tags(&state.db).await?;
+    if known.is_empty() {
+        return Err(ToolError(StatusCode::BAD_REQUEST, "no tags"));
+    }
+    let ids = db::untagged_question_ids(&state.db).await?;
+    let status = JOB.try_start(ids.len()).ok_or(ToolError(StatusCode::CONFLICT, "already running"))?;
+    tokio::spawn(async move {
+        let tag = |q: Question| {
+            let (state, known) = (state.clone(), known.clone());
+            async move { Ok(ai::suggest_tags(&state, &q.into(), &known).await?.tags) }
+        };
+        ai::run_job(&state.db, &JOB, ids, tag).await;
+    });
+    Ok((StatusCode::ACCEPTED, Json(status)))
+}
+
+/// Asks the job to stop after the question it is on.
+async fn stop_job() -> Json<JobStatus> {
+    Json(JOB.request_stop())
 }
 
 #[cfg(test)]

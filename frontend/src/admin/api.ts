@@ -1,6 +1,4 @@
-// Client for /api/admin/* (and the public tag list the editor suggests from).
-
-import type { TagCount } from "../game/api";
+// Client for /api/admin/*.
 
 export interface AdminQuestion {
   id: string;
@@ -78,8 +76,76 @@ export function exportUrl(filter: QuestionFilter): string {
 }
 
 export const listSources = () => api<string[]>("GET", "/api/admin/sources");
-/** Tags in use, sorted. */
-export const listTags = () => api<TagCount[]>("GET", "/api/tags").then((tags) => tags.map((t) => t.tag));
 export const createQuestion = (input: QuestionInput) => api<AdminQuestion>("POST", "/api/admin/questions", input);
 export const updateQuestion = (id: string, input: QuestionInput) => api<AdminQuestion>("PUT", questionPath(id), input);
 export const deleteQuestion = (id: string) => api<null>("DELETE", questionPath(id));
+
+/** A tag, used or not, with how many questions have it. */
+export interface TagInfo {
+  name: string;
+  description: string | null;
+  count: number;
+}
+
+export interface TagInput {
+  name: string;
+  /** Blank: none. */
+  description: string;
+}
+
+const tagPath = (name: string) => `/api/admin/tags/${encodeURIComponent(name)}`;
+
+/** Every tag, sorted by name. */
+export const listTags = (signal?: AbortSignal) => api<TagInfo[]>("GET", "/api/admin/tags", undefined, signal);
+export const createTag = (input: TagInput) => api<TagInfo>("POST", "/api/admin/tags", input);
+/** Renames the tag on every question that has it. */
+export const updateTag = (name: string, input: TagInput) => api<TagInfo>("PUT", tagPath(name), input);
+export const deleteTag = (name: string) => api<null>("DELETE", tagPath(name));
+
+/** The question as it stands in the form, for the LLM tools. */
+export interface Draft {
+  question: string;
+  answer: string;
+  tags?: string[];
+}
+
+/** Existing tags the LLM chose, and possibly one new tag. */
+export interface TagSuggestion {
+  tags: string[];
+  new_tag: string | null;
+}
+
+export interface CheckReport {
+  ok: boolean;
+  problems: string[];
+  suggested_question: string | null;
+  suggested_answer: string | null;
+}
+
+export interface Rephrasing {
+  question: string;
+  answer: string;
+}
+
+export const suggestTags = (draft: Draft) => api<TagSuggestion>("POST", "/api/admin/questions/autotag", draft);
+export const checkQuestion = (draft: Draft) => api<CheckReport>("POST", "/api/admin/questions/check", draft);
+export const rephraseQuestion = (draft: Draft) =>
+  api<{ options: Rephrasing[] }>("POST", "/api/admin/questions/rephrase", draft).then((r) => r.options);
+
+export type JobState = "idle" | "running" | "stopping" | "stopped" | "finished" | "failed";
+
+/** Progress of the server's auto-tagging of untagged questions. */
+export interface JobStatus {
+  state: JobState;
+  done: number;
+  total: number;
+  /** Questions that got at least one tag. */
+  tagged: number;
+  failed: number;
+}
+
+const JOB_PATH = "/api/admin/autotag-job";
+
+export const jobStatus = (signal?: AbortSignal) => api<JobStatus>("GET", JOB_PATH, undefined, signal);
+export const startJob = () => api<JobStatus>("POST", JOB_PATH);
+export const stopJob = () => api<JobStatus>("DELETE", JOB_PATH);

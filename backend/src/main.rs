@@ -3,6 +3,7 @@ mod auth;
 mod config;
 mod db;
 mod google;
+mod stats;
 mod stt;
 
 use std::sync::Arc;
@@ -216,6 +217,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(admin::router())
         .merge(auth::router())
         .merge(google::router())
+        .merge(stats::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(frontend(&config.static_dir))

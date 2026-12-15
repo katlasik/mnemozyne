@@ -1,10 +1,11 @@
-// The player's own games, newest first; a game expands to show its answers.
+// The player's own games, newest first; a game expands to show its answers. Below them, the account settings.
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 
 import { Header } from "../Header";
+import { AccountSettings } from "./AccountSettings";
 import { fetchGame, fetchProfile, HttpError, type GameDetails, type GameSummary, type Profile } from "./api";
 import { useSession } from "./session";
 
@@ -62,6 +63,9 @@ export function ProfilePage() {
                   average: formatAverage(average),
                 })}
           </p>
+          <Link className="secondary stats-link" to="/profile/stats">
+            {t("stats.link")}
+          </Link>
           <ul className="game-list">
             {profile.games.map((g) => (
               <GameRow key={g.id} game={g} />
@@ -70,6 +74,7 @@ export function ProfilePage() {
         </section>
       )}
       {loadError && <p className="warning">{t("profile.loadError")}</p>}
+      {profile && <AccountSettings onRenamed={(name) => setProfile({ ...profile, name })} />}
     </main>
   );
 }

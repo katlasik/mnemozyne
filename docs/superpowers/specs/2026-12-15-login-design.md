@@ -18,7 +18,7 @@ three new screens.
 
 - Protecting the admin editor (a later change).
 - Renewing tokens automatically, password reset, confirming the e-mail or sending any mail.
-- Seeing other players' profiles, rankings.
+- Seeing other players' profiles (the public ranking shows only names and totals; see "Ranking").
 
 ## Anti-goals
 
@@ -88,7 +88,7 @@ OpenID Connect authorization code flow, done by the server (`backend/src/google.
 - **Flow:**
   1. The login page links to `/api/auth/google` (a full-page navigation, not a fetch). The server
      redirects to Google's authorization endpoint (`response_type=code`, `scope=openid email profile`)
-     with a random `state` and `nonce`, stored as `state.nonce` in the cookie `mnemozyne_google_state`
+     with a random `state` and `nonce`, stored in a signed JWT in the cookie `mnemozyne_google_state`
      (`HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600`). Lax, because Google's redirect back
      is a top-level cross-site navigation.
   2. `/api/auth/google/callback?code&state` checks `state` against the cookie, posts the code to Google's
@@ -113,6 +113,27 @@ OpenID Connect authorization code flow, done by the server (`backend/src/google.
   divider and a "Zaloguj przez Google" button under the form. `/login?error=google` shows "Logowanie przez
   Google nie powiodło się."
 
+## Profile settings
+
+A section "Ustawienia konta" at the bottom of `/profile`, under the game list, as one card per setting:
+
+- **Nazwa gracza:** the current name and "Zmień", which opens an inline form (the same rules as registration,
+  with the note that other players see the name). Saving updates the header and the profile at once.
+- **E-mail:** shown read-only. Changing it would need e-mail verification, which the app does not have.
+- **Hasło:** "Zmień hasło" asks for the current and the new password (at least 6 characters). An account made
+  through Google has no password, so it gets "Ustaw hasło" with only the new password; password login works
+  from then on.
+- **Google:** "Połączone z Google" or, when Google sign-in is configured and the account is not linked, a link
+  "Połącz z Google" to `/api/auth/google?link=1`. That works like signing in, except that it needs a logged-in
+  player (else → `/login?error=google`) and the callback links the Google account to that player instead of
+  logging in: → `/profile?google=linked` (a short confirmation), `/profile?error=google_taken` when another
+  player has that Google account, or `/profile?error=google` on any other failure. The player's id rides in the
+  state cookie, which is a signed JWT (`{state, nonce, link_user?, exp}`), because the login cookie is
+  `SameSite=Strict` and so is not sent on the way back from Google. There is no unlinking (kept simple).
+- **Usuń konto:** a danger-styled card. The button opens a confirmation that asks for the player name; it is
+  compared after trimming, ignoring case (by Postgres, like the uniqueness rule). Deleting drops the user with
+  their games and answers (the existing cascade), clears the login cookie and goes to `/` logged out.
+
 ## API
 
 All JSON. "Auth" means a valid `mnemozyne_token` cookie; a missing, invalid or expired one gives `401`.
@@ -123,15 +144,74 @@ All JSON. "Auth" means a valid `mnemozyne_token` cookie; a missing, invalid or e
 | `POST /api/auth/login` | – | `{email, password}` → `200 {name}` and sets the cookie. The e-mail is matched ignoring case. `401` if the e-mail is unknown, the account has no password (made through Google) or the password is wrong (the same error for all, and as slow). |
 | `POST /api/auth/logout` | – | → `204` and clears the cookie. |
 | `GET /api/auth/config` | – | → `{google: bool}`: whether Google sign-in is configured. |
-| `GET /api/auth/google` | – | → `302` to Google, setting the state cookie; `404` when Google sign-in is off. |
-| `GET /api/auth/google/callback` | state cookie | `?code&state` (or `?error`) → `302` to `/` (logged in), `/login?google=signup` (new player, signup cookie set) or `/login?error=google`. Clears the state cookie. |
+| `GET /api/auth/google` | – | → `302` to Google, setting the state cookie; `404` when Google sign-in is off. With `?link=1` the player must be logged in (else `302` to `/login?error=google`) and Google gets linked to their account. |
+| `GET /api/auth/google/callback` | state cookie | `?code&state` (or `?error`) → `302` to `/` (logged in), `/login?google=signup` (new player, signup cookie set) or `/login?error=google`; when linking, to `/profile?google=linked`, `/profile?error=google_taken` or `/profile?error=google`. Clears the state cookie. |
 | `POST /api/auth/google/complete` | signup cookie | `{name}` → `201 {name}`, sets the login cookie and clears the signup cookie. `401` without a valid signup cookie, `400` for an empty or too long name, `409 {"error": "name_taken"}` (the signup cookie stays, so another name can be tried) or `409 {"error": "email_taken"}` if the e-mail got taken meanwhile. |
-| `GET /api/me` | yes | → `{name, email}` (the only response that carries the e-mail) |
+| `GET /api/me` | yes | → `{name, email, has_password, google_linked}` (the only response that carries the e-mail) |
+| `PATCH /api/account/name` | yes | `{name}` → `200 {name}`. `400` for an empty or too long name (after trimming), `409 {"error": "name_taken"}` if another player has it, ignoring case (the player's own name in another case is fine). |
+| `POST /api/account/password` | yes | `{current?, new}` → `204`. `401 {"error": "wrong_password"}` if the account has a password and `current` is wrong or missing; `400` if `new` is shorter than 6 chars. |
+| `DELETE /api/account` | yes | `{confirm_name}` → `204`, deletes the account with its games and answers and clears the cookie. `400` if `confirm_name` (trimmed) is not the player name, ignoring case. |
 | `POST /api/games` | yes | → `201 {id}` |
 | `POST /api/games/:id/finish` | yes | → `204`; `404` if the game is not yours |
 | `GET /api/profile` | yes | → `{name, games: [{id, started_at, finished_at, correct, answered}]}`, newest first |
 | `GET /api/games/:id` | yes | → `{id, started_at, finished_at, answers: [{question, expected, transcript, correct}]}` in answer order; `404` if not yours |
+| `GET /api/stats` | yes | → the player's own statistics, see "Statystyki"; `401` also when the user no longer exists |
+| `GET /api/ranking?period=week\|all` | optional | → the public ranking, see "Ranking". `period` defaults to `all`; another value is `400`. Logged in, the response also says where the player stands. |
 | `POST /api/answer/:id?game=<game id>` | optional | As today. When `game` is given and the token is valid and the game is the player's own and unfinished, the answer is saved after judging. Otherwise nothing is saved, and the answer is still judged and returned. |
+
+## Statystyki
+
+`/profile/stats` (tab title "Statystyki"), logged in only (else redirect to `/login`), linked from the top of the
+profile page. Backend in `stats.rs`, SQL in the "Statistics and ranking" section of `db.rs`. Only the player's own
+answers are ever counted. A player with no answers sees only "Zagraj kilka gier, żeby zobaczyć statystyki."
+
+Common rules: answers are grouped per question by `question_id`, or by the copied question text once the question
+was deleted (the id is then NULL); the text and expected answer shown are the newest answer's copies. Categories are
+tags, joined through `question_tags`: a question with several tags counts in each, an untagged (or deleted) question
+counts as "bez kategorii".
+
+`GET /api/stats` → `{summary, recent_games, min_tag_answers, tags, hard_min_wrong, hard_questions,
+mastered_min_answers, mastered_questions}`:
+
+1. **Podsumowanie** — `summary: {games_finished, games_interrupted, answered, correct, average_score, best_game}`.
+   Interrupted = no finish time (a running game counts too). `average_score` = correct answers per finished game
+   (null before the first). `best_game: {started_at, correct, answered}` = the finished game with the most correct
+   answers; ties go to fewer answers, then the newest.
+2. **Wyniki w ostatnich grach** — `recent_games: [{started_at, correct, answered}]`: the last 20 games with at least
+   one answer, oldest first. Drawn as an SVG bar chart of % correct on a fixed 0–100% scale (one colour, no legend),
+   a tooltip per bar and a screen-reader table as the text alternative.
+3. **Kategorie** — `tags: [{tag, answered, correct}]` (`tag` null = "bez kategorii"), every category the player
+   answered. Only those with at least `min_tag_answers` (5) answers are ranked: "Najlepiej idzie" (top 5) and
+   "Najsłabiej idzie" (bottom 5, worst first; with fewer than 10 ranked, the better half is the top), ties broken by
+   more answers. "Wszystkie kategorie" opens the full table.
+4. **Trudne pytania** — `hard_questions`: questions answered wrong at least `hard_min_wrong` (2) times, most wrong
+   first, then the most recently answered; at most 20. Each `{question, expected, last_transcript, last_correct,
+   answered, wrong, last_answered_at}`: "Źle: 3 z 5", the correct answer and what was heard the last time (✓/✗).
+5. **Opanowane pytania** — `mastered_questions` (same fields): always answered correctly and at least
+   `mastered_min_answers` (3) times; most answers first; at most 10.
+
+## Ranking
+
+`/ranking` (tab title "Ranking"), open to everyone; a "Ranking" link in the header next to the account links. Player
+names are public by design; the ranking never sends e-mails, ids or any other account data, and a deleted account
+simply disappears (cascade).
+
+`GET /api/ranking?period=week|all` → `{period, min_answers, players, me, min_question_answers, hardest_questions,
+easiest_questions, tags}`:
+
+1. **Ranking graczy** — `players: [{rank, name, answered, correct, games, me}]`: players with at least `min_answers`
+   answers in the period (all time: 50; "Ostatnie 7 dni": 20, counting answers given in the last 7 days), by share of
+   correct answers, ties by more correct answers (equal on both share a rank), then by name. `games` = games with an
+   answer in the period. The logged-in player's row has `me: true` and is highlighted. `me: {answered, missing}` (null
+   when logged out): when `missing > 0` the page says "Do rankingu brakuje Ci N odpowiedzi". The period switch
+   ("Ostatnie 7 dni" / "Cały czas") is the `?period=week` query parameter of the page too, and applies to this list
+   only.
+2. **Najtrudniejsze pytania (wszyscy gracze)** — `hardest_questions: [{question, expected, answered, correct,
+   players}]`: questions with at least `min_question_answers` (5) answers from all players together, lowest % correct
+   first (ties: more answers), top 15. `players` = distinct players who answered it. No transcripts.
+3. **Kategorie (wszyscy gracze)** — `tags`: per tag over all players, with the same 5-answer threshold and
+   "bez kategorii" rule as the personal statistics, hardest first.
+4. **Najłatwiejsze pytania** — `easiest_questions`: as 2, highest % correct first, top 10.
 
 ## Left to the builder
 

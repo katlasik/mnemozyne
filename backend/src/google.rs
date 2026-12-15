@@ -2,9 +2,13 @@
 //! `/api/auth/config` and `/api/auth/google*` routes.
 //!
 //! `/api/auth/google` sends the browser to Google with a random `state` and `nonce`, kept in a short-lived
-//! cookie. Google sends it back to `/api/auth/google/callback` with a code, which the server trades for an
-//! ID token. A known Google account (or an account with the same e-mail) is logged in; a new player is sent
+//! signed cookie. Google sends it back to `/api/auth/google/callback` with a code, which the server trades for
+//! an ID token. A known Google account (or an account with the same e-mail) is logged in; a new player is sent
 //! to `/login?google=signup` to pick a player name, which `/api/auth/google/complete` saves.
+//!
+//! `/api/auth/google?link=1` does the same for a logged-in player, whose id goes into the state cookie (the
+//! login cookie is `SameSite=Strict`, so the browser does not send it on the way back from Google); the
+//! callback then links the Google account to that player and goes back to the profile.
 
 use std::{env, sync::Arc, time::Duration};
 
@@ -19,8 +23,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    auth::{self, cookie},
-    db, AppState,
+    auth::{self, cookie, AuthUser},
+    db::{self, GoogleLink},
+    AppState,
 };
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -32,7 +37,7 @@ const SCOPES: &str = "openid email profile";
 const CALLBACK_PATH: &str = "/api/auth/google/callback";
 /// The flow's cookies are sent only to the Google routes.
 const COOKIE_PATH: &str = "/api/auth/google";
-/// Holds `state.nonce` while the player is at Google.
+/// Holds a signed token with `FlowClaims` while the player is at Google.
 const STATE_COOKIE: &str = "mnemozyne_google_state";
 /// Holds a signed token with the Google account while a new player picks a name.
 const SIGNUP_COOKIE: &str = "mnemozyne_google_signup";
@@ -44,6 +49,9 @@ const GOOGLE_TIMEOUT: Duration = Duration::from_secs(10);
 const LOGGED_IN_LOCATION: &str = "/";
 const SIGNUP_LOCATION: &str = "/login?google=signup";
 const FAILED_LOCATION: &str = "/login?error=google";
+const LINKED_LOCATION: &str = "/profile?google=linked";
+const LINK_TAKEN_LOCATION: &str = "/profile?error=google_taken";
+const LINK_FAILED_LOCATION: &str = "/profile?error=google";
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -124,30 +132,60 @@ fn flow_cookie(name: &str, value: &str, max_age: i64) -> String {
     format!("{name}={value}; HttpOnly; SameSite=Lax; Path={COOKIE_PATH}; Max-Age={max_age}")
 }
 
-fn state_cookie(state: &str, nonce: &str) -> String {
-    flow_cookie(STATE_COOKIE, &format!("{state}.{nonce}"), FLOW_LIFETIME_SECS)
+/// The state cookie's token: what the callback checks Google's answer against.
+#[derive(Serialize, Deserialize)]
+struct FlowClaims {
+    state: String,
+    nonce: String,
+    /// The logged-in player linking Google to their account; `None` when signing in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    link_user: Option<i64>,
+    exp: i64,
 }
 
-/// The `state` and `nonce` stored by `state_cookie`.
-fn state_from_cookies(headers: &HeaderMap) -> Option<(&str, &str)> {
-    cookie(headers, STATE_COOKIE)?.split_once('.')
+/// The claims of a valid, unexpired state cookie.
+fn flow_from_cookies(jwt: &auth::Jwt, headers: &HeaderMap) -> Option<FlowClaims> {
+    jwt.check(cookie(headers, STATE_COOKIE)?)
 }
 
-/// 404 when Google sign-in is off; otherwise a redirect to Google.
-async fn start(State(app): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+#[derive(Deserialize)]
+struct StartQuery {
+    /// `1`: link Google to the logged-in player's account instead of signing in.
+    link: Option<String>,
+}
+
+fn redirect_to(location: &str) -> Response {
+    (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
+}
+
+/// 404 when Google sign-in is off; otherwise a redirect to Google. Linking without being logged in goes to
+/// `/login?error=google`.
+async fn start(
+    State(app): State<Arc<AppState>>,
+    headers: HeaderMap,
+    user: Option<AuthUser>,
+    Query(query): Query<StartQuery>,
+) -> Response {
     let Some(google) = &app.google else { return StatusCode::NOT_FOUND.into_response() };
+    let link_user = match (query.link.as_deref() == Some("1"), user) {
+        (false, _) => None,
+        (true, Some(AuthUser(id))) => Some(id),
+        (true, None) => return redirect_to(FAILED_LOCATION),
+    };
     let (state, nonce) = (random_token(), random_token());
+    let exp = chrono::Utc::now().timestamp() + FLOW_LIFETIME_SECS;
     let url = redirect_uri(google, &headers)
         .context("the request has no Host header")
-        .and_then(|redirect| auth_url(&google.client_id, &redirect, &state, &nonce));
+        .and_then(|redirect| auth_url(&google.client_id, &redirect, &state, &nonce))
+        .and_then(|url| Ok((url, app.jwt.sign(&FlowClaims { state, nonce, link_user, exp })?)));
     match url {
-        Ok(url) => {
-            let headers = [(header::LOCATION, url), (header::SET_COOKIE, state_cookie(&state, &nonce))];
-            (StatusCode::FOUND, AppendHeaders(headers)).into_response()
+        Ok((url, flow)) => {
+            let state_cookie = flow_cookie(STATE_COOKIE, &flow, FLOW_LIFETIME_SECS);
+            (StatusCode::FOUND, AppendHeaders([(header::LOCATION, url), (header::SET_COOKIE, state_cookie)])).into_response()
         }
         Err(e) => {
             eprintln!("Google sign-in failed: {e:#}");
-            (StatusCode::FOUND, [(header::LOCATION, FAILED_LOCATION)]).into_response()
+            redirect_to(if link_user.is_some() { LINK_FAILED_LOCATION } else { FAILED_LOCATION })
         }
     }
 }
@@ -161,52 +199,68 @@ struct CallbackQuery {
 }
 
 /// Logs the player in (→ `/`), sends a new player to pick a name (→ `/login?google=signup`) or, on any
-/// failure, to `/login?error=google`. Always drops the state cookie.
+/// failure, to `/login?error=google`. When linking: → `/profile?google=linked`, `/profile?error=google_taken`
+/// (another player has this Google account) or `/profile?error=google`. Always drops the state cookie.
 async fn callback(
     State(app): State<Arc<AppState>>,
     headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
 ) -> Response {
-    let cleared = (header::SET_COOKIE, flow_cookie(STATE_COOKIE, "", 0));
-    match sign_in(&app, &headers, query).await {
+    let flow = flow_from_cookies(&app.jwt, &headers);
+    let linking = flow.as_ref().is_some_and(|f| f.link_user.is_some());
+    let mut response = vec![(header::SET_COOKIE, flow_cookie(STATE_COOKIE, "", 0))];
+    let location = match sign_in(&app, &headers, flow, query).await {
         Ok((location, cookie)) => {
-            let headers = [(header::LOCATION, location.to_string()), (header::SET_COOKIE, cookie), cleared];
-            (StatusCode::FOUND, AppendHeaders(headers)).into_response()
+            response.extend(cookie.map(|c| (header::SET_COOKIE, c)));
+            location
         }
         Err(e) => {
             eprintln!("Google sign-in failed: {e:#}");
-            let headers = [(header::LOCATION, FAILED_LOCATION.to_string()), cleared];
-            (StatusCode::FOUND, AppendHeaders(headers)).into_response()
+            if linking { LINK_FAILED_LOCATION } else { FAILED_LOCATION }
         }
-    }
+    };
+    response.push((header::LOCATION, location.to_string()));
+    (StatusCode::FOUND, AppendHeaders(response)).into_response()
 }
 
-/// Where to send the player next and the cookie to set on the way.
-async fn sign_in(app: &AppState, headers: &HeaderMap, query: CallbackQuery) -> anyhow::Result<(&'static str, String)> {
+/// Where to send the player next and the cookie to set on the way, if any.
+async fn sign_in(
+    app: &AppState,
+    headers: &HeaderMap,
+    flow: Option<FlowClaims>,
+    query: CallbackQuery,
+) -> anyhow::Result<(&'static str, Option<String>)> {
     let google = app.google.as_ref().context("Google sign-in is off")?;
     if let Some(error) = query.error {
         bail!("Google answered {error:?}");
     }
-    let (expected_state, nonce) = state_from_cookies(headers).context("no state cookie (expired?)")?;
-    ensure!(query.state.as_deref() == Some(expected_state), "the state does not match the cookie");
+    let flow = flow.context("no valid state cookie (expired?)")?;
+    ensure!(query.state.as_deref() == Some(flow.state.as_str()), "the state does not match the cookie");
     let code = query.code.context("no code from Google")?;
     let redirect = redirect_uri(google, headers).context("the request has no Host header")?;
     let id_token = exchange_code(&app.http, google, &code, &redirect).await?;
     let now = chrono::Utc::now().timestamp();
-    let identity = verified_identity(id_claims(&id_token)?, &google.client_id, nonce, now)?;
+    let identity = verified_identity(id_claims(&id_token)?, &google.client_id, &flow.nonce, now)?;
 
+    if let Some(user_id) = flow.link_user {
+        return match db::link_google_sub(&app.db, user_id, &identity.sub).await? {
+            GoogleLink::Linked => Ok((LINKED_LOCATION, None)),
+            GoogleLink::Taken => Ok((LINK_TAKEN_LOCATION, None)),
+            GoogleLink::Refused => bail!("user {user_id} is gone or linked to another Google account"),
+        };
+    }
     let user = match db::find_user_by_google_sub(&app.db, &identity.sub).await? {
         Some(user) => Some(user),
         None => db::attach_google_sub(&app.db, &identity.email, &identity.sub).await?,
     };
     if let Some(user) = user {
-        return Ok((LOGGED_IN_LOCATION, auth::session_cookie(&app.jwt.issue(user.id)?)));
+        return Ok((LOGGED_IN_LOCATION, Some(auth::session_cookie(&app.jwt.issue(user.id)?))));
     }
     if db::find_user_by_email(&app.db, &identity.email).await?.is_some() {
         bail!("user {} is linked to another Google account", identity.email);
     }
     let signup = SignupClaims { google_sub: identity.sub, email: identity.email, exp: now + FLOW_LIFETIME_SECS };
-    Ok((SIGNUP_LOCATION, flow_cookie(SIGNUP_COOKIE, &app.jwt.sign(&signup)?, FLOW_LIFETIME_SECS)))
+    Ok((SIGNUP_LOCATION, Some(flow_cookie(SIGNUP_COOKIE, &app.jwt.sign(&signup)?, FLOW_LIFETIME_SECS))))
 }
 
 #[derive(Deserialize)]
@@ -357,19 +411,32 @@ mod tests {
         assert_eq!(redirect_uri(&google(None), &HeaderMap::new()), None);
     }
 
+    fn jwt() -> auth::Jwt {
+        auth::Jwt::new(b"secret").unwrap()
+    }
+
+    /// The request headers carrying the state cookie with `token`.
+    fn state_cookie_with(token: &str) -> HeaderMap {
+        headers(&[("cookie", &format!("a=1; {STATE_COOKIE}={token}"))])
+    }
+
     #[test]
-    fn the_state_cookie_round_trips_and_is_lax_and_short_lived() {
+    fn the_state_cookie_is_signed_and_carries_the_link_mode() {
         let (state, nonce) = (random_token(), random_token());
         assert_eq!(state.len(), 2 * RANDOM_BYTES);
         assert_ne!(state, nonce);
-        let set = state_cookie(&state, &nonce);
-        let attributes = "HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600";
-        assert_eq!(set, format!("mnemozyne_google_state={state}.{nonce}; {attributes}"));
-        let sent = set.split(';').next().unwrap().to_string();
-        let request = headers(&[("cookie", &format!("a=1; {sent}"))]);
-        assert_eq!(state_from_cookies(&request), Some((state.as_str(), nonce.as_str())));
-        assert_eq!(state_from_cookies(&headers(&[("cookie", "mnemozyne_google_state=")])), None);
-        assert_eq!(state_from_cookies(&HeaderMap::new()), None);
+        let exp = chrono::Utc::now().timestamp() + FLOW_LIFETIME_SECS;
+        let jwt = jwt();
+        let signing_in = FlowClaims { state: state.clone(), nonce: nonce.clone(), link_user: None, exp };
+        let read = flow_from_cookies(&jwt, &state_cookie_with(&jwt.sign(&signing_in).unwrap())).unwrap();
+        assert_eq!((read.state, read.nonce, read.link_user), (state.clone(), nonce.clone(), None));
+        let linking = jwt.sign(&FlowClaims { state, nonce, link_user: Some(7), exp }).unwrap();
+        assert_eq!(flow_from_cookies(&jwt, &state_cookie_with(&linking)).unwrap().link_user, Some(7));
+        // a cookie the server did not sign, a login token or no cookie at all is no flow
+        assert!(flow_from_cookies(&auth::Jwt::new(b"other").unwrap(), &state_cookie_with(&linking)).is_none());
+        assert!(flow_from_cookies(&jwt, &state_cookie_with(&jwt.issue(7).unwrap())).is_none());
+        assert!(flow_from_cookies(&jwt, &state_cookie_with("abc.def")).is_none());
+        assert!(flow_from_cookies(&jwt, &HeaderMap::new()).is_none());
     }
 
     fn claims() -> IdClaims {
@@ -418,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn the_signup_cookie_is_lax_short_lived_and_scoped_to_the_google_routes() {
+    fn the_flow_cookies_are_lax_short_lived_and_scoped_to_the_google_routes() {
         assert_eq!(
             flow_cookie(SIGNUP_COOKIE, "t.o.k", FLOW_LIFETIME_SECS),
             "mnemozyne_google_signup=t.o.k; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600"

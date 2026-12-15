@@ -10,6 +10,9 @@ export interface User {
 export interface Account extends User {
   /** Private, never shown to other players. null for an account made before e-mail login. */
   email: string | null;
+  /** False for an account made through Google, until the player sets a password. */
+  has_password: boolean;
+  google_linked: boolean;
 }
 
 export interface Credentials {
@@ -53,7 +56,7 @@ export interface GameDetails {
 
 /**
  * A failed request, with its HTTP status (0: the server could not be reached) and the `error` code from
- * the response body when the server sent one (register's 409: `email_taken` or `name_taken`).
+ * the response body when the server sent one (409: `email_taken` or `name_taken`; 401: `wrong_password`).
  */
 export class HttpError extends Error {
   constructor(
@@ -118,6 +121,16 @@ export const fetchAuthConfig = (signal?: AbortSignal) =>
 export const GOOGLE_LOGIN_URL = "/api/auth/google";
 /** Creates the account of a new player who came back from Google; needs the server's signup cookie. */
 export const completeGoogleSignup = (name: string) => request<User>("POST", "/api/auth/google/complete", { name });
+/** Like `GOOGLE_LOGIN_URL`, but links the Google account to the logged-in player; back on `/profile`. */
+export const GOOGLE_LINK_URL = "/api/auth/google?link=1";
+
+export const renameAccount = (name: string) => request<User>("PATCH", "/api/account/name", { name });
+/** `current` is left out for an account without a password. */
+export const changePassword = (current: string | undefined, newPassword: string) =>
+  request<null>("POST", "/api/account/password", { current, new: newPassword });
+/** Deletes the account with its games and logs out; `confirmName` is the player name typed again. */
+export const deleteAccount = (confirmName: string) =>
+  request<null>("DELETE", "/api/account", { confirm_name: confirmName });
 
 export const fetchProfile = (signal?: AbortSignal) => request<Profile>("GET", "/api/profile", undefined, signal);
 export const fetchGame = (id: number) => request<GameDetails>("GET", `/api/games/${encodeURIComponent(id)}`);

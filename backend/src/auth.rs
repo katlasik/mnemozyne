@@ -1,5 +1,6 @@
 //! Accounts and saved games: JWT in a cookie, password hashing, the user extractor and the
-//! `/api/auth/*`, `/api/me`, `/api/profile` and `/api/games*` routes. Signing in with Google is in `google.rs`.
+//! `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes. Signing in with Google
+//! (and linking it to an account) is in `google.rs`.
 
 use std::{env, sync::Arc, sync::OnceLock};
 
@@ -13,7 +14,7 @@ use axum::{
     extract::{FromRequestParts, Path, State},
     http::{header, request::Parts, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
@@ -41,6 +42,9 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
+        .route("/api/account", delete(delete_account))
+        .route("/api/account/name", patch(rename))
+        .route("/api/account/password", post(change_password))
         .route("/api/profile", get(profile))
         .route("/api/games", post(start_game))
         .route("/api/games/:id", get(game))
@@ -188,10 +192,33 @@ struct Credentials {
     password: String,
 }
 
-/// Body of a 409 from creating an account: which of its unique fields is taken.
+#[derive(Deserialize)]
+struct NewName {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordChange {
+    /// Required when the account already has a password.
+    current: Option<String>,
+    #[serde(rename = "new")]
+    new_password: String,
+}
+
+#[derive(Deserialize)]
+struct Deletion {
+    /// The player's name, typed again to confirm.
+    confirm_name: String,
+}
+
+/// Body of an error the frontend tells apart from others of the same status (`name_taken`, `wrong_password`…).
 #[derive(Serialize)]
-struct Conflict {
+struct ErrorCode {
     error: &'static str,
+}
+
+fn error_code(status: StatusCode, error: &'static str) -> Response {
+    (status, Json(ErrorCode { error })).into_response()
 }
 
 #[derive(Serialize)]
@@ -242,14 +269,13 @@ pub fn valid_name(name: &str) -> bool {
 /// `201 {name}` with the login cookie for a new account, or 409 `{"error": "email_taken" | "name_taken"}`
 /// when another account has the e-mail or the name.
 pub fn created_user(created: Result<i64, NewUserError>, jwt: &Jwt, name: String) -> Response {
-    let taken = |error| (StatusCode::CONFLICT, Json(Conflict { error })).into_response();
     match created {
         Ok(id) => match logged_in(StatusCode::CREATED, jwt, id, name) {
             Ok(response) => response.into_response(),
             Err(status) => status.into_response(),
         },
-        Err(NewUserError::EmailTaken) => taken("email_taken"),
-        Err(NewUserError::NameTaken) => taken("name_taken"),
+        Err(NewUserError::EmailTaken) => error_code(StatusCode::CONFLICT, "email_taken"),
+        Err(NewUserError::NameTaken) => error_code(StatusCode::CONFLICT, "name_taken"),
         Err(NewUserError::Db(e)) => internal_error(e).into_response(),
     }
 }
@@ -297,9 +323,77 @@ async fn user_name(state: &AppState, user_id: i64) -> Result<String, StatusCode>
     db::user_name(&state.db, user_id).await.map_err(internal_error)?.ok_or(StatusCode::UNAUTHORIZED)
 }
 
-/// `{name, email}`; 401 if the token names a user that no longer exists.
+/// `{name, email, has_password, google_linked}`; 401 if the token names a user that no longer exists.
 async fn me(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Account>, StatusCode> {
     db::account(&state.db, user_id).await.map_err(internal_error)?.map(Json).ok_or(StatusCode::UNAUTHORIZED)
+}
+
+/// `200 {name}`; 400 for an empty or too long name, 409 `{"error": "name_taken"}` when another player has it.
+async fn rename(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Json(n): Json<NewName>,
+) -> Result<Response, StatusCode> {
+    let name = n.name.trim().to_string();
+    if !valid_name(&name) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    match db::rename_user(&state.db, user_id, &name).await {
+        Ok(true) => Ok(Json(NameResponse { name }).into_response()),
+        Ok(false) => Err(StatusCode::UNAUTHORIZED),
+        Err(NewUserError::NameTaken) => Ok(error_code(StatusCode::CONFLICT, "name_taken")),
+        Err(NewUserError::EmailTaken) => {
+            eprintln!("renaming user {user_id} broke the e-mail index");
+            Err(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+        Err(NewUserError::Db(e)) => Err(internal_error(e)),
+    }
+}
+
+/// Whether a password change may go ahead: an account with a password needs the right current one,
+/// an account without one (made through Google) needs none.
+fn current_password_ok(stored_hash: Option<&str>, current: Option<&str>) -> bool {
+    match stored_hash {
+        Some(hash) => current.is_some_and(|c| verify_password(c, hash)),
+        None => true,
+    }
+}
+
+/// `204`; 400 for a short new password, 401 `{"error": "wrong_password"}` when the current one is wrong or missing.
+async fn change_password(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Json(p): Json<PasswordChange>,
+) -> Result<Response, StatusCode> {
+    if p.new_password.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let stored = db::password_hash(&state.db, user_id).await.map_err(internal_error)?;
+    let stored = stored.ok_or(StatusCode::UNAUTHORIZED)?;
+    let hashed = blocking(move || {
+        current_password_ok(stored.as_deref(), p.current.as_deref()).then(|| hash_password(&p.new_password))
+    });
+    let Some(hash) = hashed.await? else { return Ok(error_code(StatusCode::UNAUTHORIZED, "wrong_password")) };
+    let hash = hash.map_err(|e| {
+        eprintln!("{e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    let found = db::set_password_hash(&state.db, user_id, &hash).await.map_err(internal_error)?;
+    Ok(if found { StatusCode::NO_CONTENT } else { StatusCode::UNAUTHORIZED }.into_response())
+}
+
+/// `204`, deleting the player with their games and answers and dropping the login cookie; 400 when
+/// `confirm_name` is not their player name (ignoring case).
+async fn delete_account(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Json(d): Json<Deletion>,
+) -> Result<impl IntoResponse, StatusCode> {
+    let deleted = db::delete_user(&state.db, user_id, d.confirm_name.trim()).await.map_err(internal_error)?;
+    if !deleted {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie())]))
 }
 
 async fn profile(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Profile>, StatusCode> {
@@ -411,6 +505,17 @@ mod tests {
         let (user, hash) = login_target(Some(UserLogin { id: 7, name: "Ala".into(), password_hash: Some("h".into()) }));
         assert_eq!((user, hash.as_str()), (Some((7, "Ala".to_string())), "h"));
         assert!(login_target(None).0.is_none());
+    }
+
+    #[test]
+    fn a_new_password_needs_the_current_one_only_when_there_is_one() {
+        let hash = hash_password("stare hasło").unwrap();
+        assert!(current_password_ok(Some(&hash), Some("stare hasło")));
+        assert!(!current_password_ok(Some(&hash), Some("złe hasło")));
+        assert!(!current_password_ok(Some(&hash), None));
+        // an account made through Google sets its first password
+        assert!(current_password_ok(None, None));
+        assert!(current_password_ok(None, Some("cokolwiek")));
     }
 
     #[test]

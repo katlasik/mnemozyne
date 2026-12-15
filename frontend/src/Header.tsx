@@ -7,8 +7,8 @@ import { useSession } from "./account/session";
 import { useTheme } from "./theme";
 
 /**
- * Page header: a link back to the game (on the other pages), right-hand content, the theme button and the
- * account links.
+ * Page header: a link back to the game (on the other pages), right-hand content, the theme button, the ranking
+ * link (for everyone) and the account links.
  */
 export function Header({ back = false, children }: { back?: boolean; children?: ReactNode }) {
   const { t } = useTranslation();
@@ -22,6 +22,9 @@ export function Header({ back = false, children }: { back?: boolean; children?: 
       <div className="header-right">
         {children}
         <ThemeToggle />
+        <Link className="account" to="/ranking">
+          {t("header.ranking")}
+        </Link>
         <Account />
       </div>
     </header>

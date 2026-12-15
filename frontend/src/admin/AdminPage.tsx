@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 
 import { Header } from "../Header";
 import {
@@ -49,13 +50,14 @@ export function AdminPage() {
   const [adding, setAdding] = useState(false);
 
   const reload = useCallback(() => setReloads((n) => n + 1), []);
-  /** Sources and tags offered by the filters and suggested in the form; they change when a question is saved. */
+  /** Sources and tags offered by the filters and suggested in the form (every tag, also unused ones); they change when
+   * a question is saved. */
   const reloadChoices = useCallback(() => {
     listSources()
       .then(setSources)
       .catch(() => {}); // the filter just stays as it was
     listTags()
-      .then(setTags)
+      .then((all) => setTags(all.map((tag) => tag.name)))
       .catch(() => {});
   }, []);
 
@@ -115,6 +117,9 @@ export function AdminPage() {
         <a className="secondary" href={exportUrl({ q, source, tag })} download>
           {t("admin.export")}
         </a>
+        <Link className="secondary" to="/admin/tags">
+          {t("admin.tagsLink")}
+        </Link>
         <button className="primary" type="button" onClick={() => setAdding(true)}>
           {t("admin.add")}
         </button>

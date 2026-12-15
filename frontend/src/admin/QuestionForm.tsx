@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AiTools } from "./AiTools";
 import { ApiError, type QuestionInput } from "./api";
 import { MAX_TAG_CHARS, TagInput } from "./TagInput";
 
@@ -56,7 +57,7 @@ export function QuestionForm({
     value: input[name],
     placeholder: t(`admin.form.${name}`),
     "aria-label": t(`admin.form.${name}`),
-    onChange: (e: { target: { value: string } }) => setInput({ ...input, [name]: e.target.value }),
+    onChange: (e: { target: { value: string } }) => setInput((prev) => ({ ...prev, [name]: e.target.value })),
   });
 
   async function submit(e: FormEvent) {
@@ -91,6 +92,7 @@ export function QuestionForm({
         </button>
       </div>
       <TagInput tags={input.tags} onChange={(tags) => setInput((prev) => ({ ...prev, tags }))} />
+      <AiTools input={input} onChange={setInput} />
       {error && <p className="error">{t(error.key, { message: error.message, max: MAX_TAG_CHARS })}</p>}
     </form>
   );

@@ -61,17 +61,16 @@ impl QuestionInput {
 /// Trims every tag and returns them sorted, without duplicates. `None` when a tag is empty, longer
 /// than `MAX_TAG_CHARS` or contains a comma (commas separate tags in query strings).
 pub fn valid_tags(tags: Vec<String>) -> Option<Vec<String>> {
-    let mut valid = Vec::with_capacity(tags.len());
-    for tag in tags {
-        let tag = tag.trim();
-        if tag.is_empty() || tag.chars().count() > MAX_TAG_CHARS || tag.contains(',') {
-            return None;
-        }
-        valid.push(tag.to_string());
-    }
+    let mut valid = tags.iter().map(|tag| valid_tag(tag)).collect::<Option<Vec<_>>>()?;
     valid.sort();
     valid.dedup();
     Some(valid)
+}
+
+/// The tag trimmed; `None` when it is empty, longer than `MAX_TAG_CHARS` or contains a comma.
+pub fn valid_tag(tag: &str) -> Option<String> {
+    let tag = tag.trim();
+    (!tag.is_empty() && tag.chars().count() <= MAX_TAG_CHARS && !tag.contains(',')).then(|| tag.to_string())
 }
 
 /// Query string of the admin list.
@@ -185,7 +184,8 @@ pub async fn tags(pool: &PgPool) -> Result<Vec<TagCount>, sqlx::Error> {
     sqlx::query_as("SELECT tag, COUNT(*) AS count FROM question_tags GROUP BY tag ORDER BY tag").fetch_all(pool).await
 }
 
-/// Replaces the question's tags with `tags` (already validated).
+/// Replaces the question's tags with `tags` (already validated); a tag that does not exist yet is created
+/// (by a trigger on `question_tags`).
 async fn replace_tags(tx: &mut sqlx::PgConnection, id: &str, tags: &[String]) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM question_tags WHERE question_id = $1").bind(id).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO question_tags (question_id, tag) SELECT $1, UNNEST($2::text[])")
@@ -335,13 +335,17 @@ pub struct Account {
     pub name: String,
     /// Private. `None` for an account made before e-mail login.
     pub email: Option<String>,
+    /// False for an account made through Google, until the player sets a password.
+    pub has_password: bool,
+    pub google_linked: bool,
 }
 
-/// Unique indexes on `users` (migration `20261215200000_user_email.sql`).
+/// Unique indexes on `users` (migrations `20261215200000_user_email.sql` and `20261215300000_google_sso.sql`).
 const USERS_EMAIL_INDEX: &str = "users_email_lower_key";
 const USERS_NAME_INDEX: &str = "users_name_lower_key";
+const USERS_GOOGLE_SUB_INDEX: &str = "users_google_sub_key";
 
-/// Why `create_user` failed.
+/// Why `create_user` or `rename_user` failed.
 #[derive(Debug)]
 pub enum NewUserError {
     /// Another account has this e-mail, ignoring case.
@@ -412,7 +416,74 @@ pub async fn user_name(pool: &PgPool, user_id: i64) -> Result<Option<String>, sq
 }
 
 pub async fn account(pool: &PgPool, user_id: i64) -> Result<Option<Account>, sqlx::Error> {
-    sqlx::query_as("SELECT name, email FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
+    sqlx::query_as(
+        "SELECT name, email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS google_linked
+         FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Gives the user a new player name, stored as given; the same uniqueness rule as `create_user`, so only
+/// the user's own name may come back in another case. False when the user does not exist.
+pub async fn rename_user(pool: &PgPool, user_id: i64, name: &str) -> Result<bool, NewUserError> {
+    let updated = sqlx::query("UPDATE users SET name = $2 WHERE id = $1").bind(user_id).bind(name).execute(pool).await?;
+    Ok(updated.rows_affected() > 0)
+}
+
+/// The user's password hash: `None` when the user does not exist, `Some(None)` for an account without a password.
+pub async fn password_hash(pool: &PgPool, user_id: i64) -> Result<Option<Option<String>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
+}
+
+/// Replaces (or sets the first) password hash of the user; false when the user does not exist.
+pub async fn set_password_hash(pool: &PgPool, user_id: i64, hash: &str) -> Result<bool, sqlx::Error> {
+    let updated =
+        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1").bind(user_id).bind(hash).execute(pool).await?;
+    Ok(updated.rows_affected() > 0)
+}
+
+/// What linking a Google account to a logged-in user did.
+#[derive(Debug, PartialEq)]
+pub enum GoogleLink {
+    /// The user is now (or already was) linked to this Google account.
+    Linked,
+    /// Another user is linked to this Google account.
+    Taken,
+    /// The user does not exist or is linked to another Google account.
+    Refused,
+}
+
+/// Links the Google account to the user, unless they are linked to another one or the Google account to
+/// another user.
+pub async fn link_google_sub(pool: &PgPool, user_id: i64, google_sub: &str) -> Result<GoogleLink, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE users SET google_sub = $2 WHERE id = $1 AND (google_sub IS NULL OR google_sub = $2)",
+    )
+    .bind(user_id)
+    .bind(google_sub)
+    .execute(pool)
+    .await;
+    match updated {
+        Ok(done) if done.rows_affected() > 0 => Ok(GoogleLink::Linked),
+        Ok(_) => Ok(GoogleLink::Refused),
+        Err(e) if e.as_database_error().and_then(|d| d.constraint()) == Some(USERS_GOOGLE_SUB_INDEX) => {
+            Ok(GoogleLink::Taken)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Deletes the user, with their games and answers, if `name` is their player name ignoring case;
+/// false (nothing deleted) otherwise.
+pub async fn delete_user(pool: &PgPool, user_id: i64, name: &str) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM users WHERE id = $1 AND lower(name) = lower($2)")
+        .bind(user_id)
+        .bind(name)
+        .execute(pool)
+        .await?;
+    Ok(deleted.rows_affected() > 0)
 }
 
 /// Starts a game for the user and returns its id.
@@ -876,6 +947,80 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_account_tells_whether_it_has_a_password_and_google(pool: PgPool) {
+        let ala = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        let ola = create_google_user(&pool, "ola@example.com", "Ola", "g-1").await.unwrap();
+        let flags = |a: Account| (a.has_password, a.google_linked);
+        assert_eq!(flags(account(&pool, ala).await.unwrap().unwrap()), (true, false));
+        assert_eq!(flags(account(&pool, ola).await.unwrap().unwrap()), (false, true));
+    }
+
+    #[sqlx::test]
+    async fn a_rename_to_another_players_name_in_any_case_is_taken(pool: PgPool) {
+        let ala = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        create_user(&pool, "ola@example.com", "Ola", "h").await.unwrap();
+        let renamed = rename_user(&pool, ala, "oLA").await;
+        assert!(matches!(renamed, Err(NewUserError::NameTaken)), "{renamed:?}");
+        assert_eq!(user_name(&pool, ala).await.unwrap().as_deref(), Some("Ala"));
+    }
+
+    #[sqlx::test]
+    async fn a_player_may_change_the_case_of_their_own_name(pool: PgPool) {
+        let ala = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        assert!(rename_user(&pool, ala, "ALA").await.unwrap());
+        assert_eq!(user_name(&pool, ala).await.unwrap().as_deref(), Some("ALA"));
+        assert!(rename_user(&pool, ala, "Alicja").await.unwrap());
+        assert_eq!(user_name(&pool, ala).await.unwrap().as_deref(), Some("Alicja"));
+        assert!(!rename_user(&pool, ala + 1, "Ktoś").await.unwrap());
+    }
+
+    #[sqlx::test]
+    async fn a_password_is_changed_or_set_for_the_first_time(pool: PgPool) {
+        let ala = create_user(&pool, "ala@example.com", "Ala", "h1").await.unwrap();
+        assert!(set_password_hash(&pool, ala, "h2").await.unwrap());
+        assert_eq!(password_hash(&pool, ala).await.unwrap(), Some(Some("h2".to_string())));
+        let ola = create_google_user(&pool, "ola@example.com", "Ola", "g-1").await.unwrap();
+        assert_eq!(password_hash(&pool, ola).await.unwrap(), Some(None));
+        assert!(set_password_hash(&pool, ola, "h3").await.unwrap());
+        let login = find_user_by_email(&pool, "ola@example.com").await.unwrap().unwrap();
+        assert_eq!(login.password_hash.as_deref(), Some("h3"));
+        assert_eq!(password_hash(&pool, ola + 1).await.unwrap(), None);
+        assert!(!set_password_hash(&pool, ola + 1, "h4").await.unwrap());
+    }
+
+    #[sqlx::test]
+    async fn deleting_a_user_removes_their_games_and_answers_only(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let ola = player(&pool, "Ola").await;
+        for user in [ala, ola] {
+            let game = create_game(&pool, user).await.unwrap();
+            assert!(save_answer(&pool, user, game, &question("a1"), "x", true).await.unwrap());
+        }
+        assert!(!delete_user(&pool, ala, "Ola").await.unwrap());
+        assert!(delete_user(&pool, ala, "aLA").await.unwrap());
+        assert!(account(&pool, ala).await.unwrap().is_none());
+        let games: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM games").fetch_all(&pool).await.unwrap();
+        assert_eq!(games, vec![ola]);
+        let answers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM game_answers").fetch_one(&pool).await.unwrap();
+        assert_eq!(answers, 1);
+        assert_eq!(count_users(&pool).await, 1);
+    }
+
+    #[sqlx::test]
+    async fn google_links_to_the_current_user_unless_another_user_has_it(pool: PgPool) {
+        let ala = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        let ola = create_google_user(&pool, "ola@example.com", "Ola", "g-ola").await.unwrap();
+        assert_eq!(link_google_sub(&pool, ala, "g-ola").await.unwrap(), GoogleLink::Taken);
+        assert_eq!(link_google_sub(&pool, ala, "g-ala").await.unwrap(), GoogleLink::Linked);
+        assert_eq!(find_user_by_google_sub(&pool, "g-ala").await.unwrap().map(|u| u.id), Some(ala));
+        // linking again is harmless; linking another Google account is not allowed
+        assert_eq!(link_google_sub(&pool, ala, "g-ala").await.unwrap(), GoogleLink::Linked);
+        assert_eq!(link_google_sub(&pool, ola, "g-new").await.unwrap(), GoogleLink::Refused);
+        assert_eq!(link_google_sub(&pool, ola + 100, "g-new").await.unwrap(), GoogleLink::Refused);
+        assert_eq!(find_user_by_google_sub(&pool, "g-ola").await.unwrap().map(|u| u.id), Some(ola));
+    }
+
+    #[sqlx::test]
     async fn games_are_listed_newest_first_with_correct_and_answered_counts(pool: PgPool) {
         let ala = player(&pool, "Ala").await;
         let older = create_game(&pool, ala).await.unwrap();
@@ -948,5 +1093,735 @@ mod tests {
         let game = create_game(&pool, ola).await.unwrap();
         assert!(game_detail(&pool, ala, game).await.unwrap().is_none());
         assert!(game_detail(&pool, ola, game + 100).await.unwrap().is_none());
+    }
+}
+
+// =====================================================================================================================
+// Statistics and ranking (`stats.rs`): a player's own statistics and the public ranking.
+//
+// Answers are grouped per question by its id, or by the copied question text once the question is deleted (its id is
+// then NULL). Tags are joined through `question_tags` only: an answer to a question with several tags counts in each
+// of them, and one to an untagged or deleted question counts in the untagged group (`tag` NULL). A `$1` user id of
+// NULL means every player's answers. Nothing here ever selects an e-mail or any other private account data.
+// =====================================================================================================================
+
+/// Answers to one tag; `tag` is `None` for untagged (and deleted) questions.
+#[derive(Debug, PartialEq, Serialize, sqlx::FromRow)]
+pub struct TagStat {
+    pub tag: Option<String>,
+    pub answered: i64,
+    pub correct: i64,
+}
+
+/// A question the player answered, with the newest answer's copied text, expected answer and transcript.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct PlayerQuestion {
+    pub question: String,
+    pub expected: String,
+    /// What was heard the last time the player answered it.
+    pub last_transcript: String,
+    pub last_correct: bool,
+    pub answered: i64,
+    pub wrong: i64,
+    pub last_answered_at: DateTime<Utc>,
+}
+
+/// A question as all players answered it. No transcripts: what one player said is not shown to others.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct GlobalQuestion {
+    pub question: String,
+    pub expected: String,
+    pub answered: i64,
+    pub correct: i64,
+    /// How many different players answered it.
+    pub players: i64,
+}
+
+/// A row of the player ranking. Only the public player name leaves the server.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct RankedPlayer {
+    /// Players with the same share of correct answers and the same number of them share a rank.
+    pub rank: i64,
+    pub name: String,
+    pub answered: i64,
+    pub correct: i64,
+    /// Games with at least one answer in the period.
+    pub games: i64,
+    #[serde(skip)]
+    pub user_id: i64,
+    /// The logged-in player's own row; set by the caller.
+    #[sqlx(skip)]
+    pub me: bool,
+}
+
+/// Per-question statistics of the answers of `$1` (everyone's when NULL), followed by `rest` (filter, order, limit;
+/// a fixed string, never user input). The text, expected answer and transcript are the newest answer's copies.
+fn question_stats_sql(rest: &str) -> String {
+    format!(
+        "WITH a AS (
+             SELECT COALESCE('id:' || a.question_id, 'text:' || a.question) AS key, a.id, a.question, a.expected,
+                    a.transcript, a.correct, a.answered_at, g.user_id
+             FROM game_answers a JOIN games g ON g.id = a.game_id
+             WHERE $1::bigint IS NULL OR g.user_id = $1
+         ), per_question AS (
+             SELECT key, COUNT(*) AS answered, COUNT(*) FILTER (WHERE correct) AS correct,
+                    COUNT(DISTINCT user_id) AS players, MAX(answered_at) AS last_answered_at
+             FROM a GROUP BY key
+         ), latest AS (
+             SELECT DISTINCT ON (key) key, question, expected, transcript, correct
+             FROM a ORDER BY key, answered_at DESC, id DESC
+         )
+         SELECT l.question, l.expected, l.transcript AS last_transcript, l.correct AS last_correct, p.answered,
+                p.correct, p.answered - p.correct AS wrong, p.players, p.last_answered_at
+         FROM per_question p JOIN latest l USING (key)
+         {rest}"
+    )
+}
+
+/// The player's questions answered wrong at least `min_wrong` times: most wrong answers first, then the most
+/// recently answered; at most `limit`.
+pub async fn hard_questions(
+    pool: &PgPool,
+    user_id: i64,
+    min_wrong: i64,
+    limit: i64,
+) -> Result<Vec<PlayerQuestion>, sqlx::Error> {
+    let sql = question_stats_sql(
+        "WHERE p.answered - p.correct >= $2 ORDER BY p.answered - p.correct DESC, p.last_answered_at DESC LIMIT $3",
+    );
+    sqlx::query_as(&sql).bind(user_id).bind(min_wrong).bind(limit).fetch_all(pool).await
+}
+
+/// The player's questions answered correctly every time and at least `min_answers` times: most answered first,
+/// then the most recently answered; at most `limit`.
+pub async fn mastered_questions(
+    pool: &PgPool,
+    user_id: i64,
+    min_answers: i64,
+    limit: i64,
+) -> Result<Vec<PlayerQuestion>, sqlx::Error> {
+    let sql = question_stats_sql(
+        "WHERE p.correct = p.answered AND p.answered >= $2 ORDER BY p.answered DESC, p.last_answered_at DESC LIMIT $3",
+    );
+    sqlx::query_as(&sql).bind(user_id).bind(min_answers).bind(limit).fetch_all(pool).await
+}
+
+/// Questions every player together answered at least `min_answers` times, by share of correct answers: lowest
+/// first when `hardest`, else highest first; ties by more answers, then the text. At most `limit`.
+pub async fn global_questions(
+    pool: &PgPool,
+    hardest: bool,
+    min_answers: i64,
+    limit: i64,
+) -> Result<Vec<GlobalQuestion>, sqlx::Error> {
+    let direction = if hardest { "ASC" } else { "DESC" };
+    let sql = question_stats_sql(&format!(
+        "WHERE p.answered >= $2
+         ORDER BY p.correct::float8 / p.answered {direction}, p.answered DESC, l.question LIMIT $3"
+    ));
+    sqlx::query_as(&sql).bind(None::<i64>).bind(min_answers).bind(limit).fetch_all(pool).await
+}
+
+/// Answers per tag of `user_id` (every player's when `None`), only tags with at least `min_answers`, best share of
+/// correct answers first; ties by more answers, then the tag, untagged last.
+pub async fn tag_stats(pool: &PgPool, user_id: Option<i64>, min_answers: i64) -> Result<Vec<TagStat>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT t.tag, COUNT(*) AS answered, COUNT(*) FILTER (WHERE a.correct) AS correct
+         FROM game_answers a JOIN games g ON g.id = a.game_id
+         LEFT JOIN question_tags t ON t.question_id = a.question_id
+         WHERE $1::bigint IS NULL OR g.user_id = $1
+         GROUP BY t.tag
+         HAVING COUNT(*) >= $2
+         ORDER BY COUNT(*) FILTER (WHERE a.correct)::float8 / COUNT(*) DESC, COUNT(*) DESC, t.tag NULLS LAST",
+    )
+    .bind(user_id)
+    .bind(min_answers)
+    .fetch_all(pool)
+    .await
+}
+
+/// Players with at least `min_answers` answers since `since` (ever when `None`), best share of correct answers
+/// first, ties by more correct answers, then by name.
+pub async fn player_ranking(
+    pool: &PgPool,
+    since: Option<DateTime<Utc>>,
+    min_answers: i64,
+) -> Result<Vec<RankedPlayer>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT rank, name, answered, correct, games, user_id FROM (
+             SELECT u.id AS user_id, u.name, COUNT(*) AS answered, COUNT(*) FILTER (WHERE a.correct) AS correct,
+                    COUNT(DISTINCT g.id) AS games,
+                    RANK() OVER (ORDER BY COUNT(*) FILTER (WHERE a.correct)::float8 / COUNT(*) DESC,
+                                          COUNT(*) FILTER (WHERE a.correct) DESC) AS rank
+             FROM users u JOIN games g ON g.user_id = u.id JOIN game_answers a ON a.game_id = g.id
+             WHERE $1::timestamptz IS NULL OR a.answered_at >= $1
+             GROUP BY u.id
+             HAVING COUNT(*) >= $2
+         ) r
+         ORDER BY rank, lower(name)",
+    )
+    .bind(since)
+    .bind(min_answers)
+    .fetch_all(pool)
+    .await
+}
+
+/// How many answers the player gave since `since` (ever when `None`).
+pub async fn answer_count(pool: &PgPool, user_id: i64, since: Option<DateTime<Utc>>) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM game_answers a JOIN games g ON g.id = a.game_id
+         WHERE g.user_id = $1 AND ($2::timestamptz IS NULL OR a.answered_at >= $2)",
+    )
+    .bind(user_id)
+    .bind(since)
+    .fetch_one(pool)
+    .await
+}
+
+#[cfg(test)]
+mod stats_tests {
+    use super::*;
+    use crate::stats::{player_stats, ranking, Period};
+
+    /// The questions "a" to "f" ("a" and "b" tagged "sport", "b" also "historia", "c" "historia", the rest untagged).
+    async fn questions(pool: &PgPool) {
+        for id in ["a", "b", "c", "d", "e", "f"] {
+            sqlx::query("INSERT INTO questions (id, question, answer) VALUES ($1, $1 || '?', $1 || '!')")
+                .bind(id)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        for (id, tag) in [("a", "sport"), ("b", "sport"), ("b", "historia"), ("c", "historia")] {
+            sqlx::query("INSERT INTO question_tags (question_id, tag) VALUES ($1, $2)")
+                .bind(id)
+                .bind(tag)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
+
+    async fn user(pool: &PgPool, name: &str) -> i64 {
+        create_user(pool, &format!("{name}@example.com"), name, "hash").await.unwrap()
+    }
+
+    /// A game of `user` with `answers` as (question id, transcript, correct), finished unless `finished` is false.
+    async fn game(pool: &PgPool, user_id: i64, answers: &[(&str, &str, bool)], finished: bool) -> i64 {
+        let game = create_game(pool, user_id).await.unwrap();
+        for (id, transcript, correct) in answers {
+            let q = get_question(pool, id).await.unwrap().unwrap();
+            assert!(save_answer(pool, user_id, game, &q, transcript, *correct).await.unwrap());
+        }
+        if finished {
+            finish_game(pool, user_id, game).await.unwrap();
+        }
+        game
+    }
+
+    /// Moves every answer and the start of `game` `days` days into the past.
+    async fn age(pool: &PgPool, game: i64, days: i32) {
+        sqlx::query("UPDATE games SET started_at = started_at - make_interval(days => $2) WHERE id = $1")
+            .bind(game)
+            .bind(days)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE game_answers SET answered_at = answered_at - make_interval(days => $2) WHERE game_id = $1")
+            .bind(game)
+            .bind(days)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test]
+    async fn a_new_player_has_empty_statistics(pool: PgPool) {
+        let ala = user(&pool, "Ala").await;
+        let stats = player_stats(&pool, ala).await.unwrap();
+        let s = &stats.summary;
+        assert_eq!((s.games_finished, s.games_interrupted, s.answered, s.correct), (0, 0, 0, 0));
+        assert!(s.average_score.is_none() && s.best_game.is_none());
+        assert!(stats.recent_games.is_empty() && stats.tags.is_empty());
+        assert!(stats.hard_questions.is_empty() && stats.mastered_questions.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn the_summary_counts_games_answers_average_and_best_game(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        let first = game(&pool, ala, &[("a", "x", true), ("b", "x", false)], true).await;
+        age(&pool, first, 2).await;
+        let best = game(&pool, ala, &[("a", "x", true), ("b", "x", true), ("c", "x", false)], true).await;
+        age(&pool, best, 1).await;
+        game(&pool, ala, &[("a", "x", true), ("b", "x", true), ("c", "x", true)], false).await;
+        game(&pool, ala, &[], false).await;
+
+        let stats = player_stats(&pool, ala).await.unwrap();
+        let s = &stats.summary;
+        assert_eq!((s.games_finished, s.games_interrupted, s.answered, s.correct), (2, 2, 8, 6));
+        assert_eq!(s.average_score, Some(1.5));
+        let b = s.best_game.as_ref().unwrap();
+        assert_eq!((b.correct, b.answered), (2, 3));
+        // oldest first; the game without answers is left out
+        let recent: Vec<_> = stats.recent_games.iter().map(|g| (g.correct, g.answered)).collect();
+        assert_eq!(recent, vec![(1, 2), (2, 3), (3, 3)]);
+    }
+
+    #[sqlx::test]
+    async fn tags_count_every_tag_of_a_question_and_untagged_answers(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        game(&pool, ala, &[("a", "x", true), ("b", "x", false), ("c", "x", true), ("d", "x", false)], true).await;
+        let tags = player_stats(&pool, ala).await.unwrap().tags;
+        let stat = |tag: Option<&str>, answered, correct| TagStat { tag: tag.map(String::from), answered, correct };
+        // sorted by share of correct answers; "b" counts in both of its tags
+        assert_eq!(
+            tags,
+            vec![stat(Some("historia"), 2, 1), stat(Some("sport"), 2, 1), stat(None, 1, 0)]
+        );
+    }
+
+    #[sqlx::test]
+    async fn a_deleted_question_counts_as_untagged(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        game(&pool, ala, &[("a", "x", true)], true).await;
+        delete(&pool, "a").await.unwrap();
+        assert_eq!(tag_stats(&pool, Some(ala), 0).await.unwrap(), vec![TagStat { tag: None, answered: 1, correct: 1 }]);
+    }
+
+    #[sqlx::test]
+    async fn the_tag_threshold_drops_tags_with_too_few_answers(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        let five = [("a", "x", true), ("a", "x", true), ("a", "x", false), ("a", "x", true), ("a", "x", true)];
+        game(&pool, ala, &five, true).await;
+        game(&pool, ala, &[("c", "x", true), ("c", "x", true), ("c", "x", true), ("c", "x", true)], true).await;
+        let ranked = tag_stats(&pool, Some(ala), 5).await.unwrap();
+        assert_eq!(ranked, vec![TagStat { tag: Some("sport".into()), answered: 5, correct: 4 }]);
+    }
+
+    #[sqlx::test]
+    async fn hard_questions_need_two_wrong_answers_and_group_deleted_ones_by_text(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        let old = game(&pool, ala, &[("a", "pierwsza", false), ("b", "x", false), ("c", "x", false)], true).await;
+        age(&pool, old, 1).await;
+        game(&pool, ala, &[("a", "druga", false), ("a", "trzecia", true), ("b", "ostatnia", false)], true).await;
+        game(&pool, ala, &[("c", "x", false), ("c", "x", true)], true).await;
+        game(&pool, ala, &[("d", "x", false)], true).await;
+        // "b" is deleted: its answers now have no id and are grouped by the copied text
+        delete(&pool, "b").await.unwrap();
+
+        let hard = player_stats(&pool, ala).await.unwrap().hard_questions;
+        let rows: Vec<_> = hard
+            .iter()
+            .map(|q| (q.question.as_str(), q.expected.as_str(), q.wrong, q.answered, q.last_transcript.as_str()))
+            .collect();
+        // "a" and "b" both have 2 wrong answers; "c" was answered last, then "a" (after "b" in the same game)
+        assert_eq!(rows, vec![("c?", "c!", 2, 3, "x"), ("b?", "b!", 2, 2, "ostatnia"), ("a?", "a!", 2, 3, "trzecia")]);
+        assert!(hard[2].last_correct);
+    }
+
+    #[sqlx::test]
+    async fn mastered_questions_are_always_right_and_answered_at_least_three_times(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        game(&pool, ala, &[("a", "x", true), ("a", "x", true), ("a", "x", true), ("a", "x", true)], true).await;
+        game(&pool, ala, &[("b", "x", true), ("b", "x", true)], true).await;
+        game(&pool, ala, &[("c", "x", true), ("c", "x", true), ("c", "x", false)], true).await;
+        game(&pool, ala, &[("d", "x", true), ("d", "x", true), ("d", "x", true)], true).await;
+        let mastered = player_stats(&pool, ala).await.unwrap().mastered_questions;
+        let rows: Vec<_> = mastered.iter().map(|q| (q.question.as_str(), q.answered)).collect();
+        assert_eq!(rows, vec![("a?", 4), ("d?", 3)]);
+    }
+
+    #[sqlx::test]
+    async fn another_players_answers_never_reach_the_statistics(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        let ola = user(&pool, "Ola").await;
+        let olas = [("a", "x", false), ("a", "x", false), ("b", "x", true), ("b", "x", true), ("b", "x", true)];
+        game(&pool, ola, &olas, true).await;
+        game(&pool, ala, &[("c", "moja", false)], false).await;
+
+        let stats = player_stats(&pool, ala).await.unwrap();
+        assert_eq!((stats.summary.answered, stats.summary.games_finished, stats.summary.games_interrupted), (1, 0, 1));
+        assert_eq!(stats.tags, vec![TagStat { tag: Some("historia".into()), answered: 1, correct: 0 }]);
+        assert!(stats.hard_questions.is_empty() && stats.mastered_questions.is_empty());
+        assert_eq!(stats.recent_games.len(), 1);
+        let json = serde_json::to_string(&stats).unwrap();
+        assert!(!json.contains("Ola") && !json.contains("a?"), "{json}");
+    }
+
+    /// `n` answers of `user` in one finished game, the first `correct` of them right, all to question "a".
+    async fn answers(pool: &PgPool, user_id: i64, n: usize, correct: usize) -> i64 {
+        let list: Vec<_> = (0..n).map(|i| ("a", "x", i < correct)).collect();
+        game(pool, user_id, &list, true).await
+    }
+
+    #[sqlx::test]
+    async fn the_ranking_needs_enough_answers_and_sorts_ties_by_correct_answers(pool: PgPool) {
+        questions(&pool).await;
+        let (ala, ola) = (user(&pool, "Ala").await, user(&pool, "Ola").await);
+        let (ela, iza) = (user(&pool, "Ela").await, user(&pool, "Iza").await);
+        answers(&pool, ala, 50, 40).await; // 80 %
+        answers(&pool, ola, 60, 48).await; // 80 %, more correct answers
+        answers(&pool, ela, 30, 30).await;
+        answers(&pool, ela, 30, 0).await; // 50 % over two games
+        answers(&pool, iza, 49, 49).await; // too few answers
+
+        let r = ranking(&pool, Some(iza), Period::All, Utc::now()).await.unwrap();
+        let rows: Vec<_> =
+            r.players.iter().map(|p| (p.rank, p.name.as_str(), p.correct, p.answered, p.games)).collect();
+        assert_eq!(rows, vec![(1, "Ola", 48, 60, 1), (2, "Ala", 40, 50, 1), (3, "Ela", 30, 60, 2)]);
+        assert!(r.players.iter().all(|p| !p.me));
+        let me = r.me.unwrap();
+        assert_eq!((me.answered, me.missing), (49, 1));
+
+        let r = ranking(&pool, Some(ala), Period::All, Utc::now()).await.unwrap();
+        let mine: Vec<_> = r.players.iter().filter(|p| p.me).map(|p| p.name.as_str()).collect();
+        assert_eq!(mine, vec!["Ala"]);
+        assert_eq!(r.me.unwrap().missing, 0);
+        assert!(ranking(&pool, None, Period::All, Utc::now()).await.unwrap().me.is_none());
+    }
+
+    #[sqlx::test]
+    async fn equal_results_share_a_rank(pool: PgPool) {
+        questions(&pool).await;
+        let (ala, ola) = (user(&pool, "Ala").await, user(&pool, "Ola").await);
+        answers(&pool, ola, 50, 25).await;
+        answers(&pool, ala, 50, 25).await;
+        let r = ranking(&pool, None, Period::All, Utc::now()).await.unwrap();
+        let rows: Vec<_> = r.players.iter().map(|p| (p.rank, p.name.as_str())).collect();
+        assert_eq!(rows, vec![(1, "Ala"), (1, "Ola")]);
+    }
+
+    #[sqlx::test]
+    async fn the_week_ranking_counts_only_the_last_seven_days(pool: PgPool) {
+        questions(&pool).await;
+        let (ala, ola) = (user(&pool, "Ala").await, user(&pool, "Ola").await);
+        let old = answers(&pool, ala, 50, 50).await;
+        age(&pool, old, 8).await;
+        answers(&pool, ala, 20, 10).await;
+        answers(&pool, ola, 19, 19).await;
+
+        let week = ranking(&pool, Some(ola), Period::Week, Utc::now()).await.unwrap();
+        assert_eq!(week.min_answers, 20);
+        let rows: Vec<_> = week.players.iter().map(|p| (p.name.as_str(), p.correct, p.answered, p.games)).collect();
+        assert_eq!(rows, vec![("Ala", 10, 20, 1)]);
+        assert_eq!(week.me.unwrap().missing, 1);
+
+        let all = ranking(&pool, None, Period::All, Utc::now()).await.unwrap();
+        assert_eq!(all.min_answers, 50);
+        let rows: Vec<_> = all.players.iter().map(|p| (p.name.as_str(), p.correct, p.answered)).collect();
+        assert_eq!(rows, vec![("Ala", 60, 70)]);
+    }
+
+    #[sqlx::test]
+    async fn global_questions_need_five_answers_and_count_distinct_players(pool: PgPool) {
+        questions(&pool).await;
+        let (ala, ola) = (user(&pool, "Ala").await, user(&pool, "Ola").await);
+        let alas = [("a", "x", false), ("a", "x", false), ("a", "x", true), ("b", "x", true), ("b", "x", true)];
+        game(&pool, ala, &alas, true).await;
+        let olas = [("a", "x", false), ("a", "x", true), ("b", "x", true), ("b", "x", true), ("b", "x", false)];
+        game(&pool, ola, &olas, true).await;
+        game(&pool, ola, &[("c", "x", false), ("c", "x", false), ("c", "x", false), ("c", "x", false)], true).await;
+
+        let r = ranking(&pool, None, Period::All, Utc::now()).await.unwrap();
+        let hardest: Vec<_> =
+            r.hardest_questions.iter().map(|q| (q.question.as_str(), q.correct, q.answered, q.players)).collect();
+        assert_eq!(hardest, vec![("a?", 2, 5, 2), ("b?", 4, 5, 2)]);
+        let easiest: Vec<_> = r.easiest_questions.iter().map(|q| q.question.as_str()).collect();
+        assert_eq!(easiest, vec!["b?", "a?"]);
+        // hardest first: "historia" is "b" (5 answers) and "c" (4); nothing untagged
+        let tags: Vec<_> = r.tags.iter().map(|t| (t.tag.as_deref(), t.correct, t.answered)).collect();
+        assert_eq!(tags, vec![(Some("historia"), 4, 9), (Some("sport"), 6, 10)]);
+    }
+
+    #[sqlx::test]
+    async fn the_ranking_never_shows_emails(pool: PgPool) {
+        questions(&pool).await;
+        let ala = user(&pool, "Ala").await;
+        answers(&pool, ala, 50, 50).await;
+        let json = serde_json::to_string(&ranking(&pool, Some(ala), Period::All, Utc::now()).await.unwrap()).unwrap();
+        assert!(json.contains("\"Ala\""), "{json}");
+        assert!(!json.contains("example.com") && !json.contains("user_id") && !json.contains("email"), "{json}");
+    }
+}
+
+// =====================================================================================================================
+// Tags (the admin tag screen) and auto-tagging (`admin/ai.rs`).
+//
+// A tag is a row of `tags`; `question_tags.tag` references it with ON UPDATE / ON DELETE CASCADE, so renaming or
+// deleting a tag carries over to every question that has it, and a trigger creates a tag the first time a question
+// gets it. Names are compared exactly and follow `valid_tag`.
+// =====================================================================================================================
+
+/// Longest tag description accepted, in characters.
+pub const MAX_TAG_DESCRIPTION_CHARS: usize = 200;
+
+/// A tag with how many questions have it (also 0).
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+pub struct TagInfo {
+    pub name: String,
+    pub description: Option<String>,
+    pub count: i64,
+}
+
+/// Body of a tag create/update.
+#[derive(Debug, Deserialize)]
+pub struct TagInput {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+impl TagInput {
+    /// The name must pass `valid_tag`; the description is trimmed, a blank one becomes `None`.
+    fn validated(self) -> Result<TagInput, DbError> {
+        let name = valid_tag(&self.name).ok_or(DbError::Invalid("name"))?;
+        let description = self.description.map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+        if description.as_ref().is_some_and(|d| d.chars().count() > MAX_TAG_DESCRIPTION_CHARS) {
+            return Err(DbError::Invalid("description"));
+        }
+        Ok(TagInput { name, description })
+    }
+}
+
+const TAG_INFO: &str = "SELECT t.name, t.description, COUNT(qt.question_id) AS count
+                        FROM tags t LEFT JOIN question_tags qt ON qt.tag = t.name";
+
+/// Every tag, used or not, sorted by name.
+pub async fn all_tags(pool: &PgPool) -> Result<Vec<TagInfo>, sqlx::Error> {
+    sqlx::query_as(&format!("{TAG_INFO} GROUP BY t.name ORDER BY t.name")).fetch_all(pool).await
+}
+
+async fn tag_info(tx: &mut sqlx::PgConnection, name: &str) -> Result<TagInfo, sqlx::Error> {
+    sqlx::query_as(&format!("{TAG_INFO} WHERE t.name = $1 GROUP BY t.name")).bind(name).fetch_one(tx).await
+}
+
+/// Adds a tag without questions; `Duplicate` when the name is taken.
+pub async fn create_tag(pool: &PgPool, input: TagInput) -> Result<TagInfo, DbError> {
+    let input = input.validated()?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO tags (name, description) VALUES ($1, $2)")
+        .bind(&input.name)
+        .bind(&input.description)
+        .execute(&mut *tx)
+        .await?;
+    let created = tag_info(&mut tx, &input.name).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Renames a tag (on every question that has it) and sets its description; `Duplicate` when the new name is
+/// another tag's.
+pub async fn update_tag(pool: &PgPool, name: &str, input: TagInput) -> Result<TagInfo, DbError> {
+    let input = input.validated()?;
+    let mut tx = pool.begin().await?;
+    let updated = sqlx::query("UPDATE tags SET name = $2, description = $3 WHERE name = $1")
+        .bind(name)
+        .bind(&input.name)
+        .bind(&input.description)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if updated == 0 {
+        return Err(DbError::NotFound);
+    }
+    let tag = tag_info(&mut tx, &input.name).await?;
+    tx.commit().await?;
+    Ok(tag)
+}
+
+/// Deletes a tag and takes it off every question.
+pub async fn delete_tag(pool: &PgPool, name: &str) -> Result<(), DbError> {
+    let deleted = sqlx::query("DELETE FROM tags WHERE name = $1").bind(name).execute(pool).await?.rows_affected();
+    if deleted == 0 {
+        return Err(DbError::NotFound);
+    }
+    Ok(())
+}
+
+/// Ids of the questions without any tag, in the admin list's order.
+pub async fn untagged_question_ids(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(&format!(
+        "SELECT id FROM questions
+         WHERE NOT EXISTS (SELECT 1 FROM question_tags t WHERE t.question_id = questions.id) {LIST_ORDER}"
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// Gives the question those of `tags` that exist, but only if it still has no tags (the admin may have tagged it
+/// in the meantime). Returns how many tags it got.
+pub async fn tag_untagged_question(pool: &PgPool, id: &str, tags: &[String]) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "INSERT INTO question_tags (question_id, tag)
+         SELECT q.id, t.name FROM questions q JOIN tags t ON t.name = ANY ($2)
+         WHERE q.id = $1 AND NOT EXISTS (SELECT 1 FROM question_tags qt WHERE qt.question_id = $1)",
+    )
+    .bind(id)
+    .bind(tags)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+#[cfg(test)]
+mod tags_tests {
+    use super::*;
+
+    fn tag(name: &str, description: Option<&str>) -> TagInput {
+        TagInput { name: name.into(), description: description.map(str::to_string) }
+    }
+
+    fn tagged(question: &str, tags: &[&str]) -> QuestionInput {
+        let tags = tags.iter().map(|t| t.to_string()).collect();
+        QuestionInput { source: None, question: question.into(), answer: "a".into(), tags }
+    }
+
+    async fn names_and_counts(pool: &PgPool) -> Vec<(String, i64)> {
+        all_tags(pool).await.unwrap().into_iter().map(|t| (t.name, t.count)).collect()
+    }
+
+    async fn tags_of(pool: &PgPool, question: &str) -> Vec<String> {
+        let f = ListFilter { q: Some(question.into()), ..ListFilter::default() };
+        list(pool, &f).await.unwrap().items.remove(0).tags
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_migration_backfills_tags_from_question_tags(pool: PgPool) {
+        // every migration before the tags table, then a tagged question, then the rest
+        let migrator = sqlx::migrate!();
+        let (before, after): (Vec<_>, Vec<_>) = migrator.iter().partition(|m| m.version < 20261215600000);
+        let mut conn = pool.acquire().await.unwrap();
+        for m in before {
+            sqlx::raw_sql(&m.sql).execute(&mut *conn).await.unwrap();
+        }
+        sqlx::query("INSERT INTO questions (id, question, answer) VALUES ('a', 'A?', 'a'), ('b', 'B?', 'b')")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO question_tags VALUES ('a', 'sport'), ('b', 'sport'), ('b', 'historia')")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        for m in after {
+            sqlx::raw_sql(&m.sql).execute(&mut *conn).await.unwrap();
+        }
+        drop(conn);
+        assert_eq!(names_and_counts(&pool).await, vec![("historia".into(), 1), ("sport".into(), 2)]);
+        assert!(all_tags(&pool).await.unwrap().iter().all(|t| t.description.is_none()));
+    }
+
+    #[sqlx::test]
+    async fn a_tag_can_exist_without_questions_and_is_not_public(pool: PgPool) {
+        let created = create_tag(&pool, tag(" kino ", Some("  filmy i aktorzy "))).await.unwrap();
+        assert_eq!(created, TagInfo { name: "kino".into(), description: Some("filmy i aktorzy".into()), count: 0 });
+        assert!(matches!(create_tag(&pool, tag("kino", None)).await, Err(DbError::Duplicate)));
+        // names are exact: another case is another tag (a blank description is none)
+        let other = create_tag(&pool, tag("Kino", Some("  "))).await.unwrap();
+        assert_eq!(other, TagInfo { name: "Kino".into(), description: None, count: 0 });
+        assert_eq!(all_tags(&pool).await.unwrap().len(), 2);
+        // the public list has only tags in use
+        assert!(tags(&pool).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn a_tag_name_and_description_are_validated(pool: PgPool) {
+        for bad in ["", "  ", "a,b", &"x".repeat(MAX_TAG_CHARS + 1)] {
+            assert!(matches!(create_tag(&pool, tag(bad, None)).await, Err(DbError::Invalid("name"))), "{bad:?}");
+        }
+        let long = "d".repeat(MAX_TAG_DESCRIPTION_CHARS + 1);
+        assert!(matches!(create_tag(&pool, tag("ok", Some(&long))).await, Err(DbError::Invalid("description"))));
+        assert!(all_tags(&pool).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn creating_a_question_with_a_new_tag_creates_the_tag(pool: PgPool) {
+        create_tag(&pool, tag("sport", Some("dyscypliny"))).await.unwrap();
+        create(&pool, tagged("A?", &["sport", "nowy"])).await.unwrap();
+        let all = all_tags(&pool).await.unwrap();
+        assert_eq!(all[0], TagInfo { name: "nowy".into(), description: None, count: 1 });
+        // an existing tag keeps its description
+        assert_eq!(all[1], TagInfo { name: "sport".into(), description: Some("dyscypliny".into()), count: 1 });
+        // taking a tag off its last question keeps the tag
+        let b = create(&pool, tagged("B?", &["nowy"])).await.unwrap();
+        update(&pool, &b.id, tagged("B?", &[])).await.unwrap();
+        assert_eq!(names_and_counts(&pool).await, vec![("nowy".into(), 1), ("sport".into(), 1)]);
+    }
+
+    #[sqlx::test]
+    async fn renaming_a_tag_renames_it_on_every_question(pool: PgPool) {
+        create(&pool, tagged("A?", &["sport", "historia"])).await.unwrap();
+        create(&pool, tagged("B?", &["sport"])).await.unwrap();
+        let renamed = update_tag(&pool, "sport", tag("sporty", Some("dyscypliny"))).await.unwrap();
+        assert_eq!(renamed, TagInfo { name: "sporty".into(), description: Some("dyscypliny".into()), count: 2 });
+        assert_eq!(tags_of(&pool, "A?").await, ["historia", "sporty"]);
+        assert_eq!(tags_of(&pool, "B?").await, ["sporty"]);
+        assert_eq!(tags(&pool).await.unwrap(), vec![
+            TagCount { tag: "historia".into(), count: 1 },
+            TagCount { tag: "sporty".into(), count: 2 },
+        ]);
+        // only the description
+        let same = update_tag(&pool, "sporty", tag("sporty", None)).await.unwrap();
+        assert_eq!((same.description, same.count), (None, 2));
+    }
+
+    #[sqlx::test]
+    async fn renaming_onto_another_tag_or_a_missing_tag_fails_and_changes_nothing(pool: PgPool) {
+        create(&pool, tagged("A?", &["sport", "historia"])).await.unwrap();
+        assert!(matches!(update_tag(&pool, "sport", tag("historia", None)).await, Err(DbError::Duplicate)));
+        assert!(matches!(update_tag(&pool, "nope", tag("x", None)).await, Err(DbError::NotFound)));
+        assert!(matches!(update_tag(&pool, "sport", tag("a,b", None)).await, Err(DbError::Invalid("name"))));
+        assert_eq!(tags_of(&pool, "A?").await, ["historia", "sport"]);
+    }
+
+    #[sqlx::test]
+    async fn deleting_a_tag_takes_it_off_its_questions(pool: PgPool) {
+        create(&pool, tagged("A?", &["sport", "historia"])).await.unwrap();
+        create(&pool, tagged("B?", &["sport"])).await.unwrap();
+        delete_tag(&pool, "sport").await.unwrap();
+        assert_eq!(tags_of(&pool, "A?").await, ["historia"]);
+        assert!(tags_of(&pool, "B?").await.is_empty());
+        assert_eq!(names_and_counts(&pool).await, vec![("historia".into(), 1)]);
+        assert!(matches!(delete_tag(&pool, "sport").await, Err(DbError::NotFound)));
+    }
+
+    #[sqlx::test]
+    async fn a_tag_given_directly_in_question_tags_is_created(pool: PgPool) {
+        let a = create(&pool, tagged("A?", &[])).await.unwrap();
+        let b = create(&pool, tagged("B?", &[])).await.unwrap();
+        sqlx::query("INSERT INTO question_tags (question_id, tag) VALUES ($1, 'sport'), ($1, 'historia'), ($2, 'sport')")
+            .bind(&a.id)
+            .bind(&b.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(names_and_counts(&pool).await, vec![("historia".into(), 1), ("sport".into(), 2)]);
+    }
+
+    #[sqlx::test]
+    async fn auto_tagging_sees_only_untagged_questions_and_gives_only_existing_tags(pool: PgPool) {
+        create_tag(&pool, tag("sport", None)).await.unwrap();
+        let a = create(&pool, tagged("A?", &[])).await.unwrap();
+        create(&pool, tagged("B?", &["historia"])).await.unwrap();
+        let c = create(&pool, tagged("C?", &[])).await.unwrap();
+        assert_eq!(untagged_question_ids(&pool).await.unwrap(), [a.id.clone(), c.id.clone()]);
+
+        let given = tag_untagged_question(&pool, &a.id, &["sport".into(), "wymyślony".into()]).await.unwrap();
+        assert_eq!(given, 1);
+        assert_eq!(tags_of(&pool, "A?").await, ["sport"]);
+        assert!(all_tags(&pool).await.unwrap().iter().all(|t| t.name != "wymyślony"));
+        // a question tagged meanwhile is left as it is
+        assert_eq!(tag_untagged_question(&pool, &a.id, &["historia".into()]).await.unwrap(), 0);
+        assert_eq!(tags_of(&pool, "A?").await, ["sport"]);
+        // a deleted question gets nothing
+        delete(&pool, &c.id).await.unwrap();
+        assert_eq!(tag_untagged_question(&pool, &c.id, &["sport".into()]).await.unwrap(), 0);
+        assert!(untagged_question_ids(&pool).await.unwrap().is_empty());
     }
 }

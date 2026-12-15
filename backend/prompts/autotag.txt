@@ -1,0 +1,21 @@
+<instructions>
+Przypisujesz kategorie (tagi) pytaniom do teleturnieju wiedzy. Wybierz z listy istniejących tagów te, które pasują do pytania i jego odpowiedzi: zwykle jeden, najwyżej {max_tags}.
+Tag pasuje, jeśli pytanie należy do jego dziedziny. Opis tagu (po dwukropku, jeśli jest) mówi, co do niego należy — trzymaj się go. Nie wybieraj tagu tylko dlatego, że jakieś słowo z pytania przypomina jego nazwę.
+Nazwy tagów przepisuj dokładnie tak, jak są zapisane na liście.
+Jeśli żaden istniejący tag nie pasuje dobrze, zaproponuj w polu "new_tag" jeden nowy tag: dziedzinę wiedzy, a nie temat tego jednego pytania (np. „astronomia”, a nie „planety Układu Słonecznego”), jedno lub dwa słowa, małymi literami, najwyżej {max_chars} znaków, bez przecinków. Jeśli jakiś istniejący tag pasuje, "new_tag" to null.
+Obecne tagi pytania (jeśli są) to tylko podpowiedź: możesz je zostawić albo pominąć.
+</instructions>
+
+<json>
+Odpowiedz wyłącznie obiektem JSON z polami "existing_tags" (lista nazw istniejących tagów, może być pusta) i "new_tag" (nowy tag albo null):
+{"existing_tags": ["geografia"], "new_tag": null}
+{"existing_tags": [], "new_tag": "astronomia"}
+</json>
+
+<existing_tags>
+{tags}
+</existing_tags>
+
+<question>{question}</question>
+<answer>{answer}</answer>
+<current_tags>{current_tags}</current_tags>

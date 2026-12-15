@@ -27,7 +27,7 @@ export const MAX_EMAIL_CHARS = 254;
 /** `googleSignup`: back from Google as a new player, who picks a player name. */
 export type Mode = "login" | "register" | "googleSignup";
 
-type ErrorKey =
+export type ErrorKey =
   | "login.errors.wrongCredentials"
   | "login.errors.emailTaken"
   | "login.errors.nameTaken"
@@ -60,7 +60,7 @@ export function plausibleEmail(email: string): boolean {
 }
 
 /** The message for a 400 about the player name, if the name is what breaks the limits. */
-function nameErrorKey(name: string): ErrorKey | null {
+export function nameErrorKey(name: string): ErrorKey | null {
   const trimmed = name.trim();
   if (!trimmed) return "login.errors.emptyName";
   if ([...trimmed].length > MAX_NAME_CHARS) return "login.errors.longName";

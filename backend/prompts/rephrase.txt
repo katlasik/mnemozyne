@@ -1,0 +1,27 @@
+<instructions>
+Pytanie z polskiego teleturnieju wiedzy przeczyta na głos syntezator mowy, a gracz odpowie ustnie w kilka sekund. Przeformułuj pytanie tak, żeby dobrze brzmiało czytane na głos: jasno, naturalnie i jednoznacznie, możliwie krótko (najlepiej jedno zdanie), bez nawiasów, skrótów i zapisu, który trudno przeczytać.
+Zachowaj sens pytania: odpowiedź wzorcowa musi pozostać poprawną i jedyną odpowiedzią na nowe pytanie. Nie dodawaj podpowiedzi, które zdradzają odpowiedź.
+Nie zmieniaj odpowiedzi: w "right_answer" przepisz odpowiedź wzorcową. Jedyny wyjątek: jeśli nowe pytanie wymaga innej formy gramatycznej odpowiedzi (np. innego przypadku), podaj ją w tej formie — te same słowa, tylko odmienione.
+Podaj od {min_options} do {max_options} wersji, wyraźnie różnych od siebie.
+</instructions>
+
+<json>
+Odpowiedz wyłącznie obiektem JSON z polem "options": listą wersji, każda z polami "question" (nowe pytanie) i "right_answer" (odpowiedź do niego):
+{"options": [{"question": "Które miasto jest stolicą Australii?", "right_answer": "Canberra"}, {"question": "Jak nazywa się stolica Australii?", "right_answer": "Canberra"}]}
+</json>
+
+<examples>
+<example>
+<question>Stolica Australii (miasto)?</question>
+<answer>Canberra</answer>
+<reply>{"options": [{"question": "Które miasto jest stolicą Australii?", "right_answer": "Canberra"}, {"question": "Jak nazywa się stolica Australii?", "right_answer": "Canberra"}]}</reply>
+</example>
+<example>
+<question>Kto jest autorem „Lalki”?</question>
+<answer>Bolesław Prus</answer>
+<reply>{"options": [{"question": "Kto napisał „Lalkę”?", "right_answer": "Bolesław Prus"}, {"question": "Spod czyjego pióra wyszła powieść „Lalka”?", "right_answer": "Bolesława Prusa"}, {"question": "Który pisarz jest autorem powieści „Lalka”?", "right_answer": "Bolesław Prus"}]}</reply>
+</example>
+</examples>
+
+<question>{question}</question>
+<answer>{answer}</answer>
