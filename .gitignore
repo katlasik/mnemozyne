@@ -1,5 +1,8 @@
 # Build output
 /target/
+node_modules/
+/frontend/dist/
+*.tsbuildinfo
 
 # Large local models (download steps in README.md)
 /models/
@@ -8,10 +11,20 @@
 /questions.jsonl
 /pytania/
 
+# Reports from the game's dev bar (recordings of your voice)
+/inbox/
+
 # Local scratch and tool state
 /.work/
 /.superpowers/
 /.claude/.lint-stamp
 /.claude/settings.local.json
-piper.log
+*.log
 .DS_Store
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
