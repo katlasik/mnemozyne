@@ -13,16 +13,18 @@ All commands run from `frontend/`.
 
 | Path | What |
 |---|---|
-| `src/Header.tsx` | Shared header. Page-specific items (e.g. the score) are passed as `Header` children and land in `.header-right`. |
-| `src/main.tsx` | Router: `/` → `GamePage`, `/admin` → `AdminPage`, `*` → redirect to `/`. Sets `document.title`. |
+| `src/Header.tsx` | Shared header, no app name. `back` adds the "← Wróć do gry" link on the left (every page but the game). Page-specific items (e.g. the score) are passed as `Header` children and land in `.header-right`. |
+| `src/main.tsx` | Router: `/` → `GamePage`, `/admin` → `AdminPage`, `/login` → `LoginPage`, `/profile` → `ProfilePage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
+| `src/account/` | Login and profile: `session.tsx` (`useSession()`: who is logged in, from `GET /api/me`), `LoginPage`, `ProfilePage`. The token is an HttpOnly cookie the frontend never touches. |
 | `src/game/engine.ts` | `Game` class: the whole game loop, independent of React. |
-| `src/game/GamePage.tsx` | Renders `Game` state. Also `domView`, which drives the timer bar and mic dot directly on the DOM. |
+| `src/game/GamePage.tsx` | Renders `Game` state. Also `domView`, which drives the timer bar (ten LED segments, a CSS mask over one bar) directly on the DOM. |
 | `src/game/mic.ts` | Mic capture → mono f32 PCM at 16 kHz, voice-activity end detection. |
 | `src/game/speech.ts` | Piper TTS via `/api/tts` (no fallback voice: if Piper fails the line is skipped). Verdict tones. |
-| `src/game/api.ts`, `src/admin/api.ts` | The only places that call `fetch`. |
+| `src/game/api.ts`, `src/admin/api.ts`, `src/account/api.ts` | The only places that call `fetch`. |
 | `src/admin/` | Question editor: `AdminPage`, `QuestionForm`, `Pager`. |
 | `src/i18n/` | i18next setup, typed keys, `locales/pl.json`, `locales/speech.pl.json`. The app is Polish only. |
-| `src/styles/app.css` | All styles. One file, with CSS variables in `:root` and dark mode. |
+| `src/styles/app.css` | All styles. One file, with CSS variables in `:root` and `:root[data-theme="dark"]`. |
+| `src/theme.ts` | Light/dark theme: `useTheme()`, the stored choice, the system preference. |
 | `public/recorder-worklet.js` | AudioWorklet, served as-is (plain JS, not bundled). |
 
 ## Verify a change, in this order
@@ -51,7 +53,7 @@ To see a change live: `npm run dev` on :5173 with hot reload. It forwards `/api`
 - `start()` must be called directly from a click handler, because it unlocks audio playback. Don't move it behind an `await` or a `useEffect`.
 
 **API calls.**
-- Only in `game/api.ts` or `admin/api.ts`, as small typed functions. Components never call `fetch` themselves.
+- Only in `game/api.ts`, `admin/api.ts` or `account/api.ts`, as small typed functions. Components never call `fetch` themselves.
 - URLs are relative (`/api/...`). Path params go through `encodeURIComponent`.
 - Admin calls go through the `api<T>()` helper, which throws `ApiError` with the HTTP `status` and the server's `error` message.
 - Keep TS interfaces in step with the Rust structs (`snake_case` query params like `per_page`, fields as the server serializes them). If you change one side, check the other in `backend/src/`.
@@ -67,7 +69,10 @@ To see a change live: `npm run dev` on :5173 with hot reload. It forwards `/api`
 
 **Styling.**
 - Plain class names in `src/styles/app.css`. No CSS modules, no inline style objects (except the per-frame DOM writes in `domView`).
-- Use the colour variables (`--bg`, `--card`, `--text`, `--muted`, `--accent`, `--good`, `--bad`, `--track`), not new hex literals, so dark mode keeps working. The one exception is the `#fff` text on the accent-coloured button. A new colour needs a value in both the light `:root` and the `prefers-color-scheme: dark` block.
+- The look is "Teleturniej" (a TV quiz studio): violet with marquee gold, dark as the native mode. Fonts come from the Google Fonts `<link>` in `index.html`: `--font-display` (Big Shoulders Display 900) for numbers and headings, `--font-body` (Archivo, variable width via `font-stretch`) for the rest.
+- Use the colour variables (`--bg`, `--spot`, `--card`, `--text`, `--muted`, `--accent`, `--on-accent`, `--gold`, `--on-gold`, `--gold-edge`, `--board`, `--on-board`, `--good`, `--bad`, `--track`, `--line`, `--overlay`), not hex literals, so dark mode keeps working. A new colour needs a value in both the light `:root` and the `:root[data-theme="dark"]` block, and text pairs must keep a contrast of at least 4.5:1 in both. `--accent` is violet in light and gold in dark; main buttons are gold (`--gold` / `--on-gold`) in both.
+- No bouncing, chasing or pulsing decoration: the player asked for still dots. Motion only where it answers an action.
+- The theme (`src/theme.ts`) follows `prefers-color-scheme` until the player picks one with the header button; the choice is in `localStorage`. The inline script in `index.html` sets `data-theme` on `<html>` before the first paint and must stay in step with `theme.ts`.
 - Reuse the existing classes: `screen`, `primary`/`secondary`/`danger` buttons, `warning`, `muted`.
 
 **React.**
