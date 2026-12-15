@@ -6,9 +6,9 @@
 // an answer is being judged lets the verdict through and stops before the next question.
 
 import { speechT } from "../i18n";
-import { fetchQuestions, submitAnswer, type PublicQuestion } from "./api";
-import { Mic } from "./mic";
-import { Speech } from "./speech";
+import { fetchQuestions, sendReport, submitAnswer, type PublicQuestion } from "./api";
+import { Mic, WHISPER_RATE } from "./mic";
+import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
 
 export const ROUND_SIZE = 40;
 export const ANSWER_MS = 3000;
@@ -17,13 +17,58 @@ const AFTER_VERDICT_MS = 600;
 
 export type Screen = "start" | "game" | "end";
 export type Status = "listening" | "checking" | "paused" | null;
-export type Verdict = { kind: "good" } | { kind: "bad"; expected: string } | { kind: "error" } | null;
+export type Verdict =
+  | { kind: "good" }
+  | { kind: "bad"; expected: string; explanation?: string }
+  | { kind: "error" }
+  | null;
 export type GameError = "microphone" | "unsupported" | "loadQuestions" | null;
 
 export interface WrongAnswer {
   question: string;
   given: string;
   expected: string;
+  explanation?: string;
+}
+
+/** The most recent answer, kept for the dev tools (play it back, report it). */
+export interface LastAnswer {
+  questionId: string;
+  question: string;
+  audio: Float32Array<ArrayBuffer>;
+  /** undefined: the answer has not been (or could not be) judged. */
+  transcript?: string;
+  /** null: not judged yet, or judging failed. */
+  correct: boolean | null;
+  explanation?: string;
+}
+
+export type ReportStatus = "sending" | "sent" | "failed" | null;
+
+const DEBUG_KEY = "mnemozyne.debug";
+
+/** Debug mode exists only on the Vite dev server; it is remembered between visits. */
+export function loadDebug(
+  storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage,
+  dev: boolean = import.meta.env.DEV,
+): boolean {
+  try {
+    return dev && storage?.getItem(DEBUG_KEY) === "1";
+  } catch {
+    return false; // storage blocked (e.g. private mode)
+  }
+}
+
+export function saveDebug(
+  debug: boolean,
+  storage: Pick<Storage, "setItem" | "removeItem"> | undefined = globalThis.localStorage,
+) {
+  try {
+    if (debug) storage?.setItem(DEBUG_KEY, "1");
+    else storage?.removeItem(DEBUG_KEY);
+  } catch {
+    // storage blocked: the setting just isn't remembered
+  }
 }
 
 export interface GameState {
@@ -42,6 +87,13 @@ export interface GameState {
   verdict: Verdict;
   error: GameError;
   starting: boolean;
+  /** Voice and tone volume, 0..1; remembered between visits. */
+  volume: number;
+  /** Dev only: shows what Whisper heard and keeps the question readable while paused. */
+  debug: boolean;
+  lastAnswer: LastAnswer | null;
+  /** Of the report about `lastAnswer`. */
+  reportStatus: ReportStatus;
 }
 
 export interface GameView {
@@ -57,7 +109,7 @@ const ABORTED = Symbol("aborted");
 
 export const browserSupported = () =>
   typeof window !== "undefined" &&
-  "speechSynthesis" in window &&
+  "AudioContext" in window &&
   !!navigator.mediaDevices &&
   "AudioWorkletNode" in window;
 
@@ -90,8 +142,12 @@ export class Game {
       verdict: null,
       error: supported ? null : "unsupported",
       starting: false,
+      volume: loadVolume(),
+      debug: loadDebug(),
+      lastAnswer: null,
+      reportStatus: null,
     };
-    this.speech = supported ? new Speech(() => this.state.paused || this.stopped) : null;
+    this.speech = supported ? new Speech(() => this.state.paused || this.stopped, this.state.volume) : null;
     this.mic = new Mic((level) => this.view.level(level));
   }
 
@@ -123,8 +179,53 @@ export class Game {
     if (this.interrupted) throw ABORTED;
   }
 
+  setVolume(volume: number) {
+    const v = clampVolume(volume);
+    this.speech?.setVolume(v);
+    saveVolume(v);
+    this.set({ volume: v });
+  }
+
   togglePause() {
     this.setPaused(!this.state.paused);
+  }
+
+  pause() {
+    this.setPaused(true);
+  }
+
+  // --- dev tools ---
+
+  setDebug(debug: boolean) {
+    saveDebug(debug);
+    this.set({ debug });
+  }
+
+  playLastRecording() {
+    const last = this.state.lastAnswer;
+    if (last) void this.speech?.playRecording(last.audio, WHISPER_RATE);
+  }
+
+  /** Sends `note` about the last answer, with its recording, to the server's inbox. */
+  async report(note: string) {
+    const last = this.state.lastAnswer;
+    if (!last || this.state.reportStatus === "sending") return;
+    this.set({ reportStatus: "sending" });
+    try {
+      await sendReport({
+        question_id: last.questionId,
+        transcript: last.transcript,
+        correct: last.correct,
+        explanation: last.explanation,
+        note,
+        audio: Array.from(last.audio),
+      });
+      // the next answer may have replaced lastAnswer meanwhile; its status starts fresh
+      if (this.state.lastAnswer === last) this.set({ reportStatus: "sent" });
+    } catch (e) {
+      console.error(e);
+      if (this.state.lastAnswer === last) this.set({ reportStatus: "failed" });
+    }
   }
 
   private setPaused(paused: boolean) {
@@ -234,7 +335,8 @@ export class Game {
     }
     this.checkInterrupted(); // recording cut short — drop it
 
-    this.set({ status: "checking" });
+    const last: LastAnswer = { questionId: q.id, question: q.question, audio, correct: null };
+    this.set({ status: "checking", lastAnswer: last, reportStatus: null });
     let result;
     try {
       result = await submitAnswer(q.id, audio);
@@ -245,20 +347,27 @@ export class Game {
       await sleep(AFTER_VERDICT_MS);
       return;
     }
-    this.set({ status: this.state.paused ? "paused" : null, transcript: result.transcript });
+    this.set({
+      status: this.state.paused ? "paused" : null,
+      transcript: result.transcript,
+      lastAnswer: { ...last, transcript: result.transcript, correct: result.correct, explanation: result.explanation },
+    });
 
     if (result.correct) {
       this.set({ score: this.state.score + 1, verdict: { kind: "good" } });
       await speech.playGood();
     } else {
+      const { expected, explanation } = result;
       this.set({
-        wrong: [...this.state.wrong, { question: q.question, given: result.transcript, expected: result.expected }],
-        verdict: { kind: "bad", expected: result.expected },
+        wrong: [...this.state.wrong, { question: q.question, given: result.transcript, expected, explanation }],
+        verdict: { kind: "bad", expected, explanation },
       });
-      const answerSpeech = speech.fetch(result.expected); // synthesize while the horn plays
+      // the explanation is a full sentence that already contains the correct answer, so say only one
+      const correction = explanation || expected;
+      const correctionSpeech = speech.fetch(correction); // synthesize while the horn plays
       await speech.playBad();
-      await answerSpeech;
-      await speech.speak(result.expected);
+      await correctionSpeech;
+      await speech.speak(correction);
     }
     await sleep(AFTER_VERDICT_MS);
   }

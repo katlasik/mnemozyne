@@ -1,0 +1,45 @@
+<instructions>
+Przepisz tekst, zapisując liczby rzymskie polskimi słowami. Jezeli tekst zawiera nazwy wlasne w innym jezyku to przepisz je fonetycznie na polski. Skróty czytane litera po literze (np. GDDKiA, PKP, USA) przepisz fonetycznie tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN) zostaw bez zmian. Liczb zapisanych cyframi (np. 1572, 3, 40%) nie zamieniaj na słowa — przepisz je dokładnie tak, jak są. Wszystko inne przepisz bez zmian, litera po literze: nie zmieniaj żadnych innych słów ani ich końcówek.
+</instructions>
+
+<json>
+    <description>Odpowiedz wyłącznie obiektem JSON z jednym polem "text", którego wartość to przepisany tekst:</description>
+    <format>{"text": "Co wydarzyło się w dwudziestym wieku?"}</format>
+</json>
+
+<examples>
+<example>
+<input>Co wydarzyło się w XX wieku?</input>
+<reply>{"text": "Co wydarzyło się w dwudziestym wieku?"}</reply>
+</example>
+<example>
+<input>Kim był Jan III Sobieski?</input>
+<reply>{"text": "Kim był Jan trzeci Sobieski?"}</reply>
+</example>
+<example>
+<input>Kiedy zmarł Zygmunt II August?</input>
+<reply>{"text": "Kiedy zmarł Zygmunt drugi August?"}</reply>
+</example>
+<example>
+<input>Zygmunt II August zmarł w 1572 roku, mając 51 lat.</input>
+<reply>{"text": "Zygmunt drugi August zmarł w 1572 roku, mając 51 lat."}</reply>
+</example>
+<example>
+<input>Co oznacza litera D w nazwie witaminy D?</input>
+<reply>{"text": "Co oznacza litera D w nazwie witaminy D?"}</reply>
+</example>
+<example>
+<input>Stolica Australii to Canberra?</input>
+<reply>{"text": "Stolica Australii to Kanberra?"}</reply>
+</example>
+<example>
+<input>Czym zarządza GDDKiA?</input>
+<reply>{"text": "Czym zarządza gie-de-de-ka-i-a?"}</reply>
+</example>
+<example>
+<input>Kiedy powstało PKP, a kiedy NATO?</input>
+<reply>{"text": "Kiedy powstało pe-ka-pe, a kiedy NATO?"}</reply>
+</example>
+</examples>
+
+<input>{text}</input>

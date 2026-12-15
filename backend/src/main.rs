@@ -1,6 +1,5 @@
 mod admin;
 mod db;
-mod polish;
 mod stt;
 
 use std::{env, sync::Arc};
@@ -29,6 +28,15 @@ const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:543
 const MAX_AUDIO_SECS: usize = 15;
 /// Longest text accepted by /api/tts, in characters.
 const MAX_TTS_CHARS: usize = 1000;
+/// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
+const MAX_EXPLANATION_CHARS: usize = 300;
+/// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
+/// Slots such as `{question}` are filled by `fill_prompt`.
+const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
+const FACT_PROMPT: &str = include_str!("../prompts/fact.txt");
+const SPEAKABLE_PROMPT: &str = include_str!("../prompts/speakable.txt");
+/// Spoken before the correct answer when the player's answer was too broad.
+const TOO_GENERAL_PREFIX: &str = "Za mało konkretnie — ";
 /// The repo's questions.jsonl, for tests: they run with backend/ as the working directory.
 #[cfg(test)]
 const BUNDLED_QUESTIONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../questions.jsonl");
@@ -116,6 +124,8 @@ struct AppState {
     piper_url: String,
     piper_voice: String,
     transcriber: Transcriber,
+    /// Where /api/reports saves the reports (INBOX_DIR).
+    inbox_dir: std::path::PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +149,25 @@ struct JudgeRequest {
 struct JudgeResponse {
     correct: bool,
     expected: String,
+    /// A sentence giving the correct answer, read aloud instead of `expected`. Absent when the answer was
+    /// correct, empty, or the explanation could not be generated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    explanation: Option<String>,
+}
+
+/// Dev tool: the player flags their last answer as mishandled and says what went wrong.
+#[derive(Deserialize)]
+struct ReportRequest {
+    question_id: String,
+    /// What Whisper heard; absent when the answer never reached the judge.
+    transcript: Option<String>,
+    /// The verdict shown; absent when judging failed.
+    correct: Option<bool>,
+    explanation: Option<String>,
+    note: String,
+    /// The recording as sent to /api/answer: mono f32 at 16 kHz. Empty when there is none.
+    #[serde(default)]
+    audio: Vec<f32>,
 }
 
 #[derive(Serialize)]
@@ -171,7 +200,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let piper_url = env::var("PIPER_URL").unwrap_or_else(|_| "http://127.0.0.1:5005".into());
-    let piper_voice = env::var("PIPER_VOICE").unwrap_or_else(|_| "pl_PL-gosia-medium".into());
+    let piper_voice = env::var("PIPER_VOICE").unwrap_or_else(|_| "pl_PL-mc_speech-medium".into());
     ensure_piper(&piper_url, &piper_voice).await;
 
     let whisper_model = env::var("WHISPER_MODEL")
@@ -185,10 +214,11 @@ async fn main() -> anyhow::Result<()> {
         db,
         http: reqwest::Client::new(),
         ollama_url: env::var("OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
-        ollama_model: env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:7b".into()),
+        ollama_model: env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen4".into()),
         piper_url,
         piper_voice,
         transcriber,
+        inbox_dir: env::var("INBOX_DIR").unwrap_or_else(|_| "inbox".into()).into(),
     });
 
     let app = Router::new()
@@ -196,6 +226,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/judge", post(judge_handler))
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
+        .route("/api/reports", post(report_handler))
         .merge(admin::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
@@ -225,51 +256,59 @@ async fn main() -> anyhow::Result<()> {
 /// It is left running on purpose: it outlives server restarts (e.g. under bacon), and the next
 /// start finds and reuses it. Set PIPER_PYTHON to "" to never start it.
 async fn ensure_piper(url: &str, voice: &str) {
-    let reachable = |url: String| async move {
-        reqwest::Client::new()
-            .get(&url)
-            .timeout(std::time::Duration::from_millis(500))
-            .send()
-            .await
-            .is_ok()
-    };
-    if reachable(url.to_string()).await {
+    if reachable(url).await {
         return;
     }
     let python = env::var("PIPER_PYTHON").unwrap_or_else(|_| {
         format!("{}/.local/share/uv/tools/piper-tts/bin/python", env::var("HOME").unwrap_or_default())
     });
     if python.is_empty() || !std::path::Path::new(&python).exists() {
-        eprintln!("Piper not running at {url} and {python:?} not found — using the browser voice");
+        eprintln!("Piper not running at {url} and {python:?} not found — the game will be silent");
         return;
     }
-    let Some(port) = url.rsplit(':').next().map(|p| p.trim_end_matches('/')).filter(|p| p.parse::<u16>().is_ok()) else {
+    let Some(port) = url_port(url) else {
         eprintln!("cannot read a port from PIPER_URL={url}; start Piper yourself");
         return;
     };
-    let log = std::fs::File::create("piper.log");
-    let mut cmd = std::process::Command::new(&python);
-    cmd.args(["-m", "piper.http_server", "--data-dir", "models", "-m", voice])
-        .args(["--host", "127.0.0.1", "--port", port])
-        .stdin(std::process::Stdio::null());
-    if let Ok(log) = log {
-        if let Ok(err) = log.try_clone() {
-            cmd.stdout(log).stderr(err);
-        }
-    }
-    if let Err(e) = cmd.spawn() {
-        eprintln!("cannot start Piper ({python}): {e}");
+    let args = ["-m", "piper.http_server", "--data-dir", "models", "-m", voice, "--host", "127.0.0.1", "--port", port];
+    if !spawn_logged("Piper", &python, &args, "piper.log") {
         return;
     }
     // the voice model takes a moment to load
     for _ in 0..40 {
-        if reachable(url.to_string()).await {
+        if reachable(url).await {
             println!("Piper started at {url} (voice {voice}, log in piper.log)");
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    eprintln!("Piper did not come up within 10 s — see piper.log; using the browser voice until it does");
+    eprintln!("Piper did not come up within 10 s — see piper.log; the game is silent until it does");
+}
+
+async fn reachable(url: &str) -> bool {
+    reqwest::Client::new().get(url).timeout(std::time::Duration::from_millis(500)).send().await.is_ok()
+}
+
+fn url_port(url: &str) -> Option<&str> {
+    url.rsplit(':').next().map(|p| p.trim_end_matches('/')).filter(|p| p.parse::<u16>().is_ok())
+}
+
+/// Spawns a detached helper process with stdout and stderr going to `log`; false (and logged) on failure.
+fn spawn_logged(name: &str, program: &str, args: &[&str], log: &str) -> bool {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args).stdin(std::process::Stdio::null());
+    if let Ok(out) = std::fs::File::create(log) {
+        if let Ok(err) = out.try_clone() {
+            cmd.stdout(out).stderr(err);
+        }
+    }
+    match cmd.spawn() {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("cannot start {name} ({program}): {e}");
+            false
+        }
+    }
 }
 
 fn internal_error(e: sqlx::Error) -> StatusCode {
@@ -292,12 +331,12 @@ async fn find_question(state: &AppState, id: &str) -> Result<Question, StatusCod
 /// prefers spellings it has just "seen", which is what fixes misheard country/person names.
 /// whisper.cpp truncates long prompts from the front, so the answer at the end is never cut off.
 fn whisper_prompt(q: &Question) -> String {
-    let answer = q.answer.split('(').next().unwrap_or("").trim().trim_end_matches('.');
-    format!("{} {}.", q.question, answer)
+    format!("{} {}", q.question, q.answer)
 }
 
 /// Speech for `text` as WAV, synthesized by the local Piper server. 503 when Piper is not running
-/// (the browser then falls back to its built-in voice).
+/// (the line is then not spoken). The LLM first rewrites the text into the
+/// words to say (Piper spells "XX" letter by letter); without Ollama the text is spoken as it is.
 async fn tts_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TtsRequest>,
@@ -308,7 +347,12 @@ async fn tts_handler(
     if req.text.chars().count() > MAX_TTS_CHARS {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let text = polish::expand_roman_numerals(&req.text);
+    let text = speakable(&state, &req.text).await.unwrap_or_else(|e| {
+        eprintln!("cannot prepare text for speech: {e:#}");
+        req.text.clone()
+    });
+    // one line per spoken text, to tell a bad rewrite from bad pronunciation
+    println!("[tts] {:?} -> {:?}", req.text, text);
     let body = serde_json::json!({ "text": text, "voice": state.piper_voice });
     let wav = async {
         state
@@ -321,12 +365,17 @@ async fn tts_handler(
             .bytes()
             .await
     }
-    .await
-    .map_err(|e| {
-        eprintln!("piper unavailable: {e}");
-        StatusCode::SERVICE_UNAVAILABLE
-    })?;
-    Ok(([(header::CONTENT_TYPE, "audio/wav")], wav))
+    .await;
+    match wav {
+        Ok(wav) => Ok(([(header::CONTENT_TYPE, "audio/wav")], wav)),
+        Err(e) => {
+            // not running (or still loading) is expected; say only what else went wrong
+            if !e.is_connect() {
+                eprintln!("Piper failed: {e}");
+            }
+            Err(StatusCode::SERVICE_UNAVAILABLE)
+        }
+    }
 }
 
 /// Text answer — handy for testing the judge without a microphone.
@@ -350,6 +399,7 @@ async fn answer_handler(
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
 
+    let (secs, rms) = (audio.len() as f32 / stt::SAMPLE_RATE as f32, stt::rms(&audio));
     let st = state.clone();
     let hint = whisper_prompt(&q);
     let transcript = tokio::task::spawn_blocking(move || st.transcriber.transcribe(&audio, &hint))
@@ -363,7 +413,7 @@ async fn answer_handler(
     let verdict = judge(&state, &q, &transcript).await?;
     // one line per answer, to spot transcription errors
     println!(
-        "[{}] {} | heard: {:?} | expected: {}",
+        "[{}] {} | heard: {:?} | expected: {} | {secs:.1} s, rms {rms:.3}",
         if verdict.correct { "ok" } else { "wrong" },
         q.question,
         transcript,
@@ -372,35 +422,179 @@ async fn answer_handler(
     Ok(Json(AnswerResponse { transcript, verdict }))
 }
 
+/// Dev tool: saves a report about the last answer to the inbox as `<time>-<question id>.json`, with the
+/// recording next to it as `.wav`. The question and reference answer come from the database.
+async fn report_handler(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ReportRequest>,
+) -> Result<StatusCode, StatusCode> {
+    if req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let q = find_question(&state, &req.question_id).await?;
+    let now = chrono::Local::now();
+    let stem = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), q.id);
+    let report = report_json(&q, &req, &stem, &now.to_rfc3339());
+    let dir = state.inbox_dir.clone();
+    tokio::task::spawn_blocking(move || save_report(&dir, &stem, &report, &req.audio))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|e| {
+            eprintln!("cannot save report: {e:#}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    Ok(StatusCode::CREATED)
+}
+
+fn report_json(q: &Question, req: &ReportRequest, stem: &str, created_at: &str) -> serde_json::Value {
+    let has_audio = !req.audio.is_empty();
+    serde_json::json!({
+        "created_at": created_at,
+        "question_id": q.id,
+        "question": q.question,
+        "expected": q.answer,
+        "transcript": req.transcript,
+        "correct": req.correct,
+        "explanation": req.explanation,
+        "note": req.note.trim(),
+        "audio": has_audio.then(|| format!("{stem}.wav")),
+        "audio_secs": has_audio.then(|| req.audio.len() as f32 / stt::SAMPLE_RATE as f32),
+        "audio_rms": has_audio.then(|| stt::rms(&req.audio)),
+    })
+}
+
+fn save_report(dir: &std::path::Path, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    if !audio.is_empty() {
+        let wav = dir.join(format!("{stem}.wav"));
+        std::fs::write(&wav, stt::wav_f32(audio)).with_context(|| format!("cannot write {}", wav.display()))?;
+    }
+    let json = dir.join(format!("{stem}.json"));
+    std::fs::write(&json, serde_json::to_string_pretty(report)? + "\n")
+        .with_context(|| format!("cannot write {}", json.display()))?;
+    println!("report saved: {}", json.display());
+    Ok(())
+}
+
 /// The judge is the LLM only — if Ollama is unreachable the answer cannot be judged (503).
 async fn judge(state: &AppState, q: &Question, answer: &str) -> Result<JudgeResponse, StatusCode> {
-    let correct = if answer.trim().is_empty() {
-        false
+    let grade = if answer.trim().is_empty() {
+        Grade::Wrong
     } else {
         ask_ollama(state, q, answer).await.map_err(|e| {
             eprintln!("ollama unavailable: {e:#}");
             StatusCode::SERVICE_UNAVAILABLE
         })?
     };
-    Ok(JudgeResponse { correct, expected: q.answer.clone() })
+    // the verdict stands even if the explanation fails — the player still hears the correct answer
+    let explanation = if grade == Grade::Correct || answer.trim().is_empty() {
+        None
+    } else {
+        match explain_mistake(state, q).await {
+            Ok(fact) => Some(explanation(&fact, grade)).filter(|t| !t.is_empty()),
+            Err(e) => {
+                eprintln!("explanation failed: {e:#}");
+                None
+            }
+        }
+    };
+    Ok(JudgeResponse { correct: grade == Grade::Correct, expected: q.answer.clone(), explanation })
 }
 
-async fn ask_ollama(state: &AppState, q: &Question, answer: &str) -> anyhow::Result<bool> {
-    let prompt = format!(
-        "Jesteś sędzią w teleturnieju. Oceń, czy odpowiedź gracza jest merytorycznie poprawna.\n\
-         Odpowiedź gracza pochodzi z rozpoznawania mowy, więc ignoruj literówki, brak polskich znaków \
-         i drobne przekręcenia słów. Odpowiedź może być sformułowana inaczej niż wzorcowa — liczy się sens.\n\
-         Jeśli pytanie wymienia opcje do wyboru (np. „A czy B?”), gracz może wskazać opcję przez jej \
-         kolejność w pytaniu, np. „pierwsza”, „ta druga opcja”, „ostatnia”. Ustal wtedy, którą opcję \
-         wskazał, licząc od początku pytania, i oceń tę opcję.\n\n\
-         Pytanie: {}\nPoprawna odpowiedź: {}\nOdpowiedź gracza: {}\n\n\
-         Odpowiedz jednym słowem: TAK jeśli poprawna, NIE jeśli niepoprawna. Odpowiadaj jak najkrócej.",
-        q.question, q.answer, answer
-    );
+/// The judge's grade. "Too general" is a wrong answer that is a broader term containing the correct one
+/// ("Europa" for "Polska"); the player is told so before the correct answer.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Grade {
+    Correct,
+    TooGeneral,
+    Wrong,
+}
 
+const GRADES: [&str; 3] = ["correct", "too_general", "wrong"];
+
+#[derive(Deserialize)]
+struct Verdict {
+    verdict: Grade,
+}
+
+#[derive(Deserialize)]
+struct Sentence {
+    sentence: String,
+}
+
+#[derive(Deserialize)]
+struct Speakable {
+    text: String,
+}
+
+async fn ask_ollama(state: &AppState, q: &Question, answer: &str) -> anyhow::Result<Grade> {
+    let schema = object_schema("verdict", serde_json::json!({ "type": "string", "enum": GRADES }));
+    Ok(ollama_json::<Verdict>(state, &judge_prompt(q, answer), schema).await?.verdict)
+}
+
+/// One sentence stating the correct answer.
+async fn explain_mistake(state: &AppState, q: &Question) -> anyhow::Result<String> {
+    Ok(ollama_json::<Sentence>(state, &fact_prompt(q), string_schema("sentence")).await?.sentence)
+}
+
+fn explanation(fact: &str, grade: Grade) -> String {
+    if grade == Grade::TooGeneral && !fact.is_empty() { format!("{TOO_GENERAL_PREFIX}{fact}") } else { fact.to_string() }
+}
+
+/// Text rewritten by the LLM into the words to say.
+async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
+    Ok(ollama_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
+}
+
+/// One sentence stating the correct answer. The reference answer is authoritative: the model must not
+/// "correct" it from its own knowledge (it once claimed elephant tusks are canines).
+fn fact_prompt(q: &Question) -> String {
+    let max_chars = MAX_EXPLANATION_CHARS.to_string();
+    fill_prompt(FACT_PROMPT, &[("question", &q.question), ("answer", &q.answer), ("max_chars", &max_chars)])
+}
+
+fn judge_prompt(q: &Question, answer: &str) -> String {
+    fill_prompt(JUDGE_PROMPT, &[("question", &q.question), ("answer", &q.answer), ("player_answer", answer)])
+}
+
+/// Rewrites text into the words a speech synthesizer should say (Roman numerals as words). Only for
+/// speech: what is shown on screen keeps the original text.
+fn speakable_prompt(text: &str) -> String {
+    fill_prompt(SPEAKABLE_PROMPT, &[("text", text)])
+}
+
+/// Puts the values in a prompt template's `{name}` slots.
+fn fill_prompt(template: &str, values: &[(&str, &str)]) -> String {
+    values.iter().fold(template.to_string(), |prompt, (name, value)| prompt.replace(&format!("{{{name}}}"), value))
+}
+
+/// JSON schema of an object with one required field.
+fn object_schema(field: &str, field_schema: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": { field: field_schema },
+        "required": [field]
+    })
+}
+
+fn string_schema(field: &str) -> serde_json::Value {
+    object_schema(field, serde_json::json!({ "type": "string" }))
+}
+
+/// One non-streaming chat turn whose reply Ollama constrains to `schema`, so the code reads fields
+/// and never has to pick words out of free text.
+async fn ollama_json<T: serde::de::DeserializeOwned>(
+    state: &AppState,
+    prompt: &str,
+    schema: serde_json::Value,
+) -> anyhow::Result<T> {
     let body = serde_json::json!({
         "model": state.ollama_model,
         "messages": [{ "role": "user", "content": prompt }],
+        "format": schema,
+        // thinking models would reason before the JSON, which only adds latency here
+        "think": false,
         "stream": false,
         "keep_alive": "30m",
         "options": { "temperature": 0 }
@@ -418,17 +612,123 @@ async fn ask_ollama(state: &AppState, q: &Question, answer: &str) -> anyhow::Res
         .await
         .context("invalid ollama response")?;
 
-    let text = resp["message"]["content"]
-        .as_str()
-        .context("missing message content")?
-        .trim()
-        .to_uppercase();
-    Ok(text.starts_with("TAK"))
+    let content = resp["message"]["content"].as_str().context("missing message content")?;
+    serde_json::from_str(content).with_context(|| format!("reply does not match the schema: {content}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tour_de_ski() -> Question {
+        Question {
+            id: String::new(),
+            source: None,
+            question: "Tour de Ski to turniej w której dyscyplinie?".into(),
+            answer: "w biegach narciarskich".into(),
+        }
+    }
+
+    #[test]
+    fn fact_prompt_ends_with_question_and_answer_and_omits_players_answer() {
+        let p = fact_prompt(&tour_de_ski());
+        assert!(p.ends_with(
+            "<question>Tour de Ski to turniej w której dyscyplinie?</question>\n\
+             <correct_answer>w biegach narciarskich</correct_answer>\n"
+        ));
+        assert!(p.contains(&format!("najwyżej {MAX_EXPLANATION_CHARS} znaków")));
+        assert!(!p.contains("<player_answer>"));
+    }
+
+    #[test]
+    fn prompts_have_every_slot_filled() {
+        let q = tour_de_ski();
+        for p in [fact_prompt(&q), judge_prompt(&q, "narciarstwo"), speakable_prompt("w XX wieku")] {
+            for slot in ["{question}", "{answer}", "{player_answer}", "{max_chars}", "{text}"] {
+                assert!(!p.contains(slot), "{slot} left in: {p}");
+            }
+        }
+    }
+
+    #[test]
+    fn report_json_takes_question_from_the_database_and_names_the_wav() {
+        let req = ReportRequest {
+            question_id: "ignored".into(),
+            transcript: Some("dzień dobry".into()),
+            correct: Some(false),
+            explanation: None,
+            note: "  powiedziałem żeromski \n".into(),
+            audio: vec![0.5; stt::SAMPLE_RATE],
+        };
+        let r = report_json(&tour_de_ski(), &req, "20261214-170000-abc", "2026-12-14T17:00:00+01:00");
+        assert_eq!(r["question"], "Tour de Ski to turniej w której dyscyplinie?");
+        assert_eq!(r["expected"], "w biegach narciarskich");
+        assert_eq!(r["transcript"], "dzień dobry");
+        assert_eq!(r["correct"], false);
+        assert_eq!(r["note"], "powiedziałem żeromski");
+        assert_eq!(r["audio"], "20261214-170000-abc.wav");
+        assert_eq!(r["audio_secs"], 1.0);
+    }
+
+    #[test]
+    fn report_json_without_audio_has_no_wav() {
+        let req = ReportRequest {
+            question_id: String::new(),
+            transcript: None,
+            correct: None,
+            explanation: None,
+            note: "serwer nie odpowiedział".into(),
+            audio: Vec::new(),
+        };
+        let r = report_json(&tour_de_ski(), &req, "stem", "now");
+        assert!(r["audio"].is_null());
+        assert!(r["correct"].is_null());
+    }
+
+    #[test]
+    fn explanation_prefixes_only_too_general_answers() {
+        let fact = "Kraków leży w Polsce.";
+        assert_eq!(explanation(fact, Grade::Wrong), fact);
+        assert_eq!(explanation(fact, Grade::TooGeneral), "Za mało konkretnie — Kraków leży w Polsce.");
+        assert_eq!(explanation("", Grade::TooGeneral), "");
+    }
+
+    #[test]
+    fn judge_prompt_names_every_grade_and_contains_the_players_answer() {
+        let p = judge_prompt(&tour_de_ski(), "biegi narciarskie");
+        assert!(p.contains("liczba mnoga zamiast pojedynczej"));
+        assert!(p.ends_with("<player_answer>biegi narciarskie</player_answer>\n"));
+        for grade in GRADES {
+            assert!(p.contains(&format!(r#"{{"verdict": "{grade}"}}"#)), "{grade}");
+        }
+    }
+
+    #[test]
+    fn speakable_prompt_ends_with_the_text_unchanged() {
+        assert!(speakable_prompt("Kto rządził w XVI wieku?").ends_with("<input>Kto rządził w XVI wieku?</input>\n"));
+    }
+
+    #[test]
+    fn url_port_reads_the_port_and_rejects_urls_without_one() {
+        assert_eq!(url_port("http://127.0.0.1:5006"), Some("5006"));
+        assert_eq!(url_port("http://127.0.0.1:5006/"), Some("5006"));
+        assert_eq!(url_port("http://localhost"), None);
+    }
+
+    #[test]
+    fn schemas_require_their_single_field() {
+        let schema = string_schema("sentence");
+        assert_eq!(schema["properties"]["sentence"]["type"], "string");
+        assert_eq!(schema["required"], serde_json::json!(["sentence"]));
+    }
+
+    #[test]
+    fn replies_matching_the_schemas_deserialize() {
+        let grade = |v: &str| serde_json::from_str::<Verdict>(&format!(r#"{{"verdict": "{v}"}}"#)).unwrap().verdict;
+        assert_eq!(GRADES.map(grade), [Grade::Correct, Grade::TooGeneral, Grade::Wrong]);
+        let fact: Sentence = serde_json::from_str(r#"{"sentence": "Stolicą Australii jest Canberra."}"#).unwrap();
+        assert_eq!(fact.sentence, "Stolicą Australii jest Canberra.");
+    }
 
     #[tokio::test]
     async fn spa_fallback_and_api_catch_all() {
@@ -466,9 +766,8 @@ mod tests {
         let bank = load_questions(crate::BUNDLED_QUESTIONS).unwrap();
         for q in bank.iter().take(50) {
             let prompt = whisper_prompt(q);
-            let answer = q.answer.split('(').next().unwrap().trim().trim_end_matches('.');
             assert!(prompt.starts_with(&q.question), "{prompt}");
-            assert!(prompt.ends_with(&format!("{answer}.")), "{prompt}");
+            assert!(prompt.ends_with(&q.answer), "{prompt}");
         }
     }
 

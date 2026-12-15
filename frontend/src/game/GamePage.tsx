@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { Header } from "../Header";
+import { DevBar } from "./DevBar";
 import { ANSWER_MS, Game, ROUND_SIZE, type GameState, type GameView } from "./engine";
 
 export function GamePage() {
@@ -17,6 +18,7 @@ export function GamePage() {
     if (!state.playing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return; // typing
       e.preventDefault(); // don't scroll or re-click a focused button
       game.togglePause();
     };
@@ -28,7 +30,21 @@ export function GamePage() {
 
   return (
     <main>
-      <Header>{showScore && <div className="score">{`${state.score} / ${state.questions.length}`}</div>}</Header>
+      <Header>
+        <label className="volume" title={t("game.volume")}>
+          <span aria-hidden="true">🔊</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={state.volume}
+            aria-label={t("game.volume")}
+            onChange={(e) => game.setVolume(Number(e.target.value))}
+          />
+        </label>
+        {showScore && <div className="score">{`${state.score} / ${state.questions.length}`}</div>}
+      </Header>
 
       {state.screen === "start" && (
         <section className="screen">
@@ -54,7 +70,7 @@ export function GamePage() {
       )}
 
       {state.screen === "game" && (
-        <section className={`screen game${state.paused ? " paused" : ""}`}>
+        <section className={`screen game${state.paused && !state.debug ? " hidden-while-paused" : ""}`}>
           <div className="game-top">
             <div className="progress">
               {t("game.progress", { current: state.index + 1, total: state.questions.length })}
@@ -71,9 +87,11 @@ export function GamePage() {
             <span ref={levelRef} className={`level${state.listening ? " on" : ""}`} />
             <span className="status">{state.status && t(`game.status.${state.status}`)}</span>
           </div>
-          <div className="transcript">
-            {state.transcript !== undefined && (state.transcript || t("game.nothingHeard"))}
-          </div>
+          {state.debug && (
+            <div className="transcript">
+              {state.transcript !== undefined && (state.transcript || t("game.nothingHeard"))}
+            </div>
+          )}
           <VerdictLine verdict={state.verdict} />
         </section>
       )}
@@ -88,8 +106,10 @@ export function GamePage() {
                 {state.wrong.map((w, i) => (
                   <li key={i}>
                     <div className="q">{w.question}</div>
-                    <div className="given">{t("game.yourAnswer", { answer: w.given || t("game.noAnswer") })}</div>
-                    <div className="expected">{t("game.correctAnswer", { answer: w.expected })}</div>
+                    {state.debug && (
+                      <div className="given">{t("game.yourAnswer", { answer: w.given || t("game.noAnswer") })}</div>
+                    )}
+                    <div className="expected">{w.explanation || t("game.correctAnswer", { answer: w.expected })}</div>
                   </li>
                 ))}
               </ul>
@@ -101,6 +121,8 @@ export function GamePage() {
           </button>
         </section>
       )}
+
+      {import.meta.env.DEV && <DevBar game={game} state={state} />}
     </main>
   );
 }
@@ -112,7 +134,9 @@ function VerdictLine({ verdict }: { verdict: GameState["verdict"] }) {
     case "good":
       return <div className="verdict good">{t("game.verdict.good")}</div>;
     case "bad":
-      return <div className="verdict bad">{t("game.verdict.bad", { expected: verdict.expected })}</div>;
+      return (
+        <div className="verdict bad">{verdict.explanation || t("game.verdict.bad", { expected: verdict.expected })}</div>
+      );
     case "error":
       return <div className="verdict bad">{t("game.verdict.error")}</div>;
   }

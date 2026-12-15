@@ -11,6 +11,8 @@ allow_warnings = true
 background = false
 on_change_strategy = "kill_then_restart"
 env = { APP_ENV = "dev" }
+# the LLM prompts are compiled in with include_str!, so editing one must rebuild too
+watch = ["backend/prompts"]
 
 [jobs.test]
 command = ["cargo", "test"]

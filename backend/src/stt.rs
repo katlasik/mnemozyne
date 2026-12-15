@@ -100,7 +100,7 @@ fn normalize_gain(audio: &[f32]) -> Vec<f32> {
     audio.iter().map(|s| s * gain).collect()
 }
 
-fn rms(audio: &[f32]) -> f32 {
+pub fn rms(audio: &[f32]) -> f32 {
     if audio.is_empty() {
         return 0.0;
     }
@@ -112,4 +112,45 @@ pub fn decode_f32le(bytes: &[u8]) -> Vec<f32> {
         .chunks_exact(4)
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect()
+}
+
+/// The recording as a mono 32-bit float WAV at SAMPLE_RATE: lossless, and any audio player opens it.
+pub fn wav_f32(audio: &[f32]) -> Vec<u8> {
+    const FORMAT_IEEE_FLOAT: u16 = 3;
+    const BYTES_PER_SAMPLE: u32 = 4;
+    let data_len = audio.len() as u32 * BYTES_PER_SAMPLE;
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&FORMAT_IEEE_FLOAT.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&(SAMPLE_RATE as u32).to_le_bytes());
+    wav.extend_from_slice(&(SAMPLE_RATE as u32 * BYTES_PER_SAMPLE).to_le_bytes()); // byte rate
+    wav.extend_from_slice(&(BYTES_PER_SAMPLE as u16).to_le_bytes()); // block align
+    wav.extend_from_slice(&32u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    for s in audio {
+        wav.extend_from_slice(&s.to_le_bytes());
+    }
+    wav
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wav_f32_has_a_44_byte_header_and_the_samples_unchanged() {
+        let audio = [0.5f32, -0.25, 1.0];
+        let wav = wav_f32(&audio);
+        assert_eq!(wav.len(), 44 + audio.len() * 4);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..16], b"WAVEfmt ");
+        assert_eq!(u32::from_le_bytes(wav[4..8].try_into().unwrap()) as usize, wav.len() - 8);
+        assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), SAMPLE_RATE as u32);
+        assert_eq!(decode_f32le(&wav[44..]), audio);
+    }
 }

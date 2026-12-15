@@ -18,10 +18,10 @@ All commands run from `frontend/`.
 | `src/game/engine.ts` | `Game` class: the whole game loop, independent of React. |
 | `src/game/GamePage.tsx` | Renders `Game` state. Also `domView`, which drives the timer bar and mic dot directly on the DOM. |
 | `src/game/mic.ts` | Mic capture → mono f32 PCM at 16 kHz, voice-activity end detection. |
-| `src/game/speech.ts` | Piper TTS via `/api/tts`, with browser `speechSynthesis` as the fallback. Verdict tones. |
+| `src/game/speech.ts` | Piper TTS via `/api/tts` (no fallback voice: if Piper fails the line is skipped). Verdict tones. |
 | `src/game/api.ts`, `src/admin/api.ts` | The only places that call `fetch`. |
 | `src/admin/` | Question editor: `AdminPage`, `QuestionForm`, `Pager`. |
-| `src/i18n/` | i18next setup, typed keys, `locales/{pl,en}.json`, `locales/speech.pl.json`. |
+| `src/i18n/` | i18next setup, typed keys, `locales/pl.json`, `locales/speech.pl.json`. The app is Polish only. |
 | `src/styles/app.css` | All styles. One file, with CSS variables in `:root` and dark mode. |
 | `public/recorder-worklet.js` | AudioWorklet, served as-is (plain JS, not bundled). |
 
@@ -58,13 +58,12 @@ To see a change live: `npm run dev` on :5173 with hot reload. It forwards `/api`
 - Effects that fetch create an `AbortController` and abort it in the cleanup (see `AdminPage`).
 
 **UI text and i18n.**
-- Every visible string goes through `t("...")` and lives in **both** `locales/pl.json` and `locales/en.json`, under the same key. Keys are type-checked from `pl.json`, so add the key there first.
-- Plurals are triggered only by the `count` variable. Use `count` when the noun must agree with the number ("3 pytania"). Polish then needs `_one`, `_few`, `_many` and `_other` (`_other` is for fractions), English needs `_one` and `_other`, and the key goes into the plural list in `i18n.test.ts`. For a bare number with no agreeing noun ("Seria: 5"), use another variable name (`{{streak}}`), which needs no plural forms.
-- `i18n.test.ts` enforces that both locales have the same keys and the plural forms.
+- The app is Polish only: no other locales, no language switch. Every visible string goes through `t("...")` and lives in `locales/pl.json`, where keys are type-checked.
+- Plurals are triggered only by the `count` variable. Use `count` when the noun must agree with the number ("3 pytania"). It then needs `_one`, `_few`, `_many` and `_other` (`_other` is for fractions), and the key goes into the plural list in `i18n.test.ts`. For a bare number with no agreeing noun ("Seria: 5"), use another variable name (`{{streak}}`), which needs no plural forms.
+- `i18n.test.ts` enforces the plural forms.
 - Text with markup uses `<Trans i18nKey components={{ strong: <strong /> }} />`. Don't concatenate translated fragments.
-- **Anything spoken aloud is always Polish:** use `speechT("...")` and `locales/speech.pl.json`, never `t()`. The questions, the Piper voice and the judge are Polish whatever the UI language. Speech keys are type-checked too (the `speech` namespace in `i18next.d.ts`), and there are no English speech lines to add. Add a spoken-line assertion to the "speak in Polish" test in `i18n.test.ts`.
+- **Anything spoken aloud** uses `speechT("...")` and `locales/speech.pl.json`, never `t()`. Speech keys are type-checked too (the `speech` namespace in `i18next.d.ts`). Add a spoken-line assertion to the "speak the spoken lines" test in `i18n.test.ts`.
 - TTS reads whatever text it gets. For a fixed phrase, write the words out ("Pięć z rzędu!"). Use an interpolated digit only when the number varies, as in `gameOver`.
-- New language: add `locales/<code>.json`, then register it in `LANGUAGES` and `resources` in `src/i18n/index.ts`.
 
 **Styling.**
 - Plain class names in `src/styles/app.css`. No CSS modules, no inline style objects (except the per-frame DOM writes in `domView`).
@@ -84,15 +83,15 @@ To see a change live: `npm run dev` on :5173 with hot reload. It forwards `/api`
 ## Tests
 
 - Vitest, with test files next to the code: `foo.ts` → `foo.test.ts`. Use `describe`/`it`, with names that read as sentences (`it("marks gaps around the current window")`).
-- Test pure logic by exporting it from the module (`pageItems`, `speechEndDetector`, `downsample`, `voiceScore`) and calling it directly. Prefer this over rendering components.
-- jsdom has no `AudioContext`, `getUserMedia`, `speechSynthesis` or audio playback. Don't test `Mic.open`, `Speech.speak` or `Game.start` end to end. Pull the logic out into a pure function and test that. For timing use `vi.fn()` / `vi.useFakeTimers()`.
+- Test pure logic by exporting it from the module (`pageItems`, `speechEndDetector`, `downsample`, `clampVolume`) and calling it directly. Prefer this over rendering components.
+- jsdom has no `AudioContext`, `getUserMedia` or audio playback. Don't test `Mic.open`, `Speech.speak` or `Game.start` end to end. Pull the logic out into a pure function and test that. For timing use `vi.fn()` / `vi.useFakeTimers()`.
 - No network in tests. If you need to test an API helper, stub `fetch` with `vi.stubGlobal("fetch", vi.fn(...))`.
 
 ## Common mistakes
 
 | Mistake | Instead |
 |---|---|
-| Hard-coded UI string | `t("key")`, with the key in both `pl.json` and `en.json` |
+| Hard-coded UI string | `t("key")`, with the key in `pl.json` |
 | `t()` for something spoken aloud | `speechT()` + `speech.pl.json` |
 | Game logic in `GamePage` with `useState` | A field on `GameState`, updated in `Game` via `set()` |
 | Mic level / timer in React state | `GameView` callback writing to a ref |

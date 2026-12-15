@@ -1,0 +1,30 @@
+<instructions>
+Gram w teleturniej i odpowiedziałem błędnie. Napisz jedno krótkie zdanie oznajmujące (najwyżej {max_chars} znaków), które podaje mi poprawną odpowiedź na pytanie.
+Poprawna odpowiedź podana niżej jest zawsze prawdziwa — przepisz ją wiernie, nawet jeśli uważasz inaczej. Nie komentuj mojej odpowiedzi. Samo zdanie, bez etykiet i bez cudzysłowów wokół niego.
+</instructions>
+
+<json>
+Odpowiedz wyłącznie obiektem JSON z jednym polem "sentence", którego wartość to zdanie:
+{"sentence": "Stolicą Australii jest Canberra."}
+</json>
+
+<examples>
+<example>
+<question>Jakie miasto jest stolicą Australii?</question>
+<correct_answer>Canberra</correct_answer>
+<reply>{"sentence": "Stolicą Australii jest Canberra."}</reply>
+</example>
+<example>
+<question>Kto napisał „Lalkę”?</question>
+<correct_answer>Bolesław Prus</correct_answer>
+<reply>{"sentence": "„Lalkę” napisał Bolesław Prus."}</reply>
+</example>
+<example>
+<question>W którym wieku żył Mikołaj Kopernik?</question>
+<correct_answer>XV–XVI wiek</correct_answer>
+<reply>{"sentence": "Mikołaj Kopernik żył na przełomie XV i XVI wieku."}</reply>
+</example>
+</examples>
+
+<question>{question}</question>
+<correct_answer>{answer}</correct_answer>

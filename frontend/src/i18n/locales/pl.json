@@ -1,9 +1,4 @@
 {
-  "language": {
-    "label": "Język",
-    "pl": "Polski",
-    "en": "English"
-  },
   "game": {
     "questionCount_one": "{{count}} pytanie",
     "questionCount_few": "{{count}} pytania",
@@ -36,10 +31,27 @@
     "noAnswer": "(brak)",
     "correctAnswer": "Poprawna: {{answer}}",
     "playAgain": "Zagraj jeszcze raz",
+    "volume": "Głośność lektora",
     "errors": {
       "microphone": "Potrzebny jest dostęp do mikrofonu.",
       "unsupported": "Ta przeglądarka nie obsługuje mowy lub nagrywania. Użyj Chrome, Edge lub Safari.",
       "loadQuestions": "Nie udało się pobrać pytań."
+    }
+  },
+  "dev": {
+    "debugOn": "Debug: włączony",
+    "debugOff": "Debug: wyłączony",
+    "playRecording": "▶ Odtwórz nagranie",
+    "recordingInfo": "Ostatnie nagranie: {{seconds}} s, RMS {{rms}}",
+    "report": "Coś poszło nie tak",
+    "reportAbout": "Zgłoszenie do pytania: {{question}}",
+    "notePlaceholder": "Co poszło nie tak?",
+    "send": "Wyślij",
+    "cancel": "Anuluj",
+    "reportStatus": {
+      "sending": "Wysyłam zgłoszenie…",
+      "sent": "Zgłoszenie zapisane w inbox/",
+      "failed": "Nie udało się zapisać zgłoszenia."
     }
   },
   "admin": {

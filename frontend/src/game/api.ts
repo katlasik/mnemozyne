@@ -7,12 +7,35 @@ export interface AnswerResult {
   transcript: string;
   correct: boolean;
   expected: string;
+  /** Why the answer is wrong; only on wrong answers, and absent if the judge could not explain. */
+  explanation?: string;
 }
 
 export async function fetchQuestions(): Promise<PublicQuestion[]> {
   const res = await fetch("/api/questions");
   if (!res.ok) throw new Error(`questions failed: ${res.status}`);
   return res.json();
+}
+
+/** Dev tool: "something went wrong" with an answer; the server saves it to its inbox folder. */
+export interface AnswerReport {
+  question_id: string;
+  transcript?: string;
+  /** null: judging failed. */
+  correct: boolean | null;
+  explanation?: string;
+  note: string;
+  /** The recording as sent to /api/answer: mono f32 PCM at 16 kHz. */
+  audio: number[];
+}
+
+export async function sendReport(report: AnswerReport): Promise<void> {
+  const res = await fetch("/api/reports", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(report),
+  });
+  if (!res.ok) throw new Error(`report failed: ${res.status}`);
 }
 
 /** `audio`: mono f32 PCM at 16 kHz. */

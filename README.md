@@ -16,16 +16,29 @@ Everything runs on your machine — no audio or text leaves it.
 The root `Cargo.toml` is a workspace. Run `cargo` and `bacon` from the repo root, because the server finds
 `models/`, `questions.jsonl` and `frontend/dist` relative to the directory it's started in.
 
+## Quick start (just)
+
+With [`just`](https://github.com/casey/just) (`brew install just`) and Docker running:
+
+```sh
+just setup   # once: cmake, bacon, Ollama model, Whisper model, Piper voices, npm install
+just dev     # database + Ollama + live-reloading backend and frontend → http://localhost:5173
+just start   # or: build the UI and run the release server → http://127.0.0.1:3000
+```
+
+`just` alone lists every recipe (`check`, `lint`, `test`, `test-fast`, `db-reset`, …). The sections
+below describe the same steps by hand.
+
 ## Setup (once)
 
 ```sh
 brew install cmake           # needed to build whisper.cpp
-ollama pull qwen2.5:7b
+ollama pull qwen4             # ~37 GB; needs Ollama 0.40.21 or newer
 curl -L --create-dirs -o models/ggml-large-v3-turbo-q5_0.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
 uv tool install --python 3.12 "piper-tts[http]"
 ~/.local/share/uv/tools/piper-tts/bin/python -m piper.download_voices --data-dir models \
-  pl_PL-gosia-medium pl_PL-darkman-medium
+  pl_PL-mc_speech-medium
 ```
 
 ## Run
@@ -43,10 +56,10 @@ running at `PIPER_URL`; it stays running across server restarts and is reused. T
 
 ```sh
 ~/.local/share/uv/tools/piper-tts/bin/python -m piper.http_server \
-  --data-dir models -m pl_PL-gosia-medium --host 127.0.0.1 --port 5005
+  --data-dir models -m pl_PL-mc_speech-medium --host 127.0.0.1 --port 5005
 ```
 
-If Piper isn't running, the game falls back to the browser's built-in voice.
+Piper is the only voice: if it isn't running, the game stays silent.
 Port 5005 avoids macOS AirPlay, which occupies 5000.
 
 Open http://127.0.0.1:3000 (Chrome, Edge or Safari) and allow microphone access.
@@ -68,6 +81,15 @@ hot-reloads on every edit and forwards `/api` to the Rust server on :3000:
 cd frontend && npm run dev
 ```
 
+The dev server also shows a dev bar under the game:
+
+- **Debug** shows what Whisper heard, the length and level of the last recording, and a button to play it
+  back. It also stops the pause from blurring the question.
+- **Something went wrong** pauses the game and takes a note about the last answer. The server saves the note
+  with the question, the transcript, the verdict and the recording to `inbox/<time>-<question id>.json` + `.wav`
+  (`POST /api/reports`). A Claude Code hook (`.claude/hooks/inbox.sh`) shows open reports to Claude with
+  every prompt. Handled ones are moved to `inbox/done/`.
+
 ## Frontend
 
 `frontend/` is a React + TypeScript app built with Vite, with react-router (`/` game, `/admin`
@@ -82,17 +104,12 @@ question editor) and i18next for translations.
 
 ### Translations
 
-UI text lives in `src/i18n/locales/{pl,en}.json`. The language is detected from the browser,
-can be switched in the header, and is remembered in `localStorage`. You can also force it with
-`?lang=en`. Keys are type-checked, so a typo or a missing key in `t("…")` fails the build. A test
-checks that both locales define the same keys. Polish plurals use i18next's `_one`/`_few`/`_many`
-suffixes.
+The app is Polish only. UI text lives in `src/i18n/locales/pl.json`, lines the game *speaks* in
+`speech.pl.json`. Keys are type-checked, so a typo or a missing key in `t("…")` fails the build.
+Plurals use i18next's `_one`/`_few`/`_many` suffixes.
 
-Lines the game *speaks* (`speech.pl.json`) are always Polish. The voice, the questions and the
-judge are Polish whatever the UI language.
-
-To add a language, add `locales/<code>.json`, register it in `src/i18n/index.ts` (`LANGUAGES` and
-`resources`), and the switcher picks it up.
+LLM prompts (judge, explanation, text for speech) live in `backend/prompts/*.txt`; `{name}` slots
+are filled in by the server. They are compiled in, so rebuild the backend after editing one.
 
 ## Configuration (env vars)
 
@@ -101,11 +118,12 @@ To add a language, add `locales/<code>.json`, register it in `src/i18n/index.ts`
 | `QUESTIONS_FILE` | `questions.jsonl`                        |
 | `WHISPER_MODEL`  | `models/ggml-large-v3-turbo-q5_0.bin`    |
 | `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster) |
-| `OLLAMA_MODEL`   | `qwen2.5:7b`                             |
+| `OLLAMA_MODEL`   | `qwen4`                                  |
 | `OLLAMA_URL`     | `http://localhost:11434`                 |
 | `PIPER_URL`      | `http://127.0.0.1:5005`                  |
-| `PIPER_VOICE`    | `pl_PL-gosia-medium` (or `pl_PL-darkman-medium`, male) |
+| `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper) |
+| `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 
@@ -146,3 +164,5 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
+- `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
+  dev-bar report to the inbox

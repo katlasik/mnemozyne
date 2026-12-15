@@ -1,7 +1,5 @@
-// Speech output: Piper (neural, local) via /api/tts, falling back to the browser's own speech
-// synthesis for the rest of the session if Piper is unavailable. Also plays the verdict tones.
-
-import { SPEECH_LANGUAGE } from "../i18n";
+// Speech output: Piper (neural, local) via /api/tts. If Piper fails, the line is skipped. Also plays the
+// verdict tones.
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -12,53 +10,67 @@ interface Tone {
   dur: number;
 }
 
-/** Ranks system voices: local over online (online voices send the text away), then quality. */
-export function voiceScore(v: Pick<SpeechSynthesisVoice, "name" | "lang" | "localService">): number {
-  const name = v.name.toLowerCase();
-  let score = 0;
-  if (/premium/.test(name)) score += 4;
-  if (/enhanced|ulepszon|neural|natural/.test(name)) score += 3;
-  if (v.localService) score += 10;
-  if (v.lang === SPEECH_LANGUAGE) score += 1;
-  return score;
+export const DEFAULT_VOLUME = 0.8;
+const VOLUME_KEY = "mnemozyne.volume";
+
+/** A volume in 0..1; anything unreadable falls back to the default. */
+export function clampVolume(v: unknown): number {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : DEFAULT_VOLUME;
+}
+
+export function loadVolume(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): number {
+  try {
+    return clampVolume(storage?.getItem(VOLUME_KEY));
+  } catch {
+    return DEFAULT_VOLUME; // storage blocked (e.g. private mode)
+  }
+}
+
+export function saveVolume(v: number, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage) {
+  try {
+    storage?.setItem(VOLUME_KEY, String(clampVolume(v)));
+  } catch {
+    // storage blocked: the setting just isn't remembered
+  }
 }
 
 export class Speech {
-  private piperAvailable = true;
   private readonly cache = new Map<string, Promise<Blob | null>>();
   /** Source node while Piper audio is playing. */
   private currentAudio: AudioBufferSourceNode | null = null;
-  /** Holds utterances being spoken so Chrome doesn't garbage-collect them and drop their onend. */
-  private readonly utterances = new Set<SpeechSynthesisUtterance>();
   /**
    * Created on the Start click: an AudioContext unlocked by a user gesture plays later audio
    * without tripping autoplay rules (Safari blocks Audio.play() outside a gesture).
    */
   private ctx: AudioContext | null = null;
-  private voice: SpeechSynthesisVoice | null = null;
+  /** Everything (voice and verdict tones) goes through this, so the volume applies to all of it. */
+  private master: GainNode | null = null;
 
   /** `silenced()` true means: don't start new sound (the game is paused or stopped). */
-  constructor(private readonly silenced: () => boolean) {
-    this.pickVoice();
-    speechSynthesis.addEventListener("voiceschanged", this.pickVoice);
-  }
+  constructor(
+    private readonly silenced: () => boolean,
+    private volume = DEFAULT_VOLUME,
+  ) {}
 
   /** Must run synchronously inside a user gesture. */
   unlock() {
-    if (!this.ctx) this.ctx = new AudioContext();
+    if (!this.ctx) {
+      this.ctx = new AudioContext();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(this.ctx.destination);
+    }
     void this.ctx.resume();
   }
 
-  private pickVoice = () => {
-    const voices = speechSynthesis
-      .getVoices()
-      .filter((v) => v.lang.toLowerCase().startsWith("pl"))
-      .sort((a, b) => voiceScore(b) - voiceScore(a));
-    this.voice = voices[0] ?? null;
-  };
+  /** 0..1; applies at once to Piper audio and tones. */
+  setVolume(volume: number) {
+    this.volume = clampVolume(volume);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
+  }
 
   fetch(text: string): Promise<Blob | null> {
-    if (!this.piperAvailable) return Promise.resolve(null);
     let p = this.cache.get(text);
     if (!p) {
       p = fetch("/api/tts", {
@@ -71,8 +83,7 @@ export class Speech {
           return res.blob();
         })
         .catch((e) => {
-          console.warn("Piper unavailable, using browser voice", e);
-          this.piperAvailable = false;
+          console.error("Piper unavailable, line not spoken", e);
           this.cache.delete(text);
           return null;
         });
@@ -87,7 +98,6 @@ export class Speech {
   }
 
   stop() {
-    speechSynthesis.cancel();
     this.currentAudio?.stop(); // fires onended, which resolves speak()
   }
 
@@ -96,15 +106,21 @@ export class Speech {
     if (this.silenced()) return;
     const wav = await this.fetch(text);
     this.cache.delete(text); // each text is spoken once; keep the cache small
-    if (this.silenced()) return;
-    if (wav && this.ctx) {
-      try {
-        return await this.playBuffer(await this.ctx.decodeAudioData(await wav.arrayBuffer()));
-      } catch (e) {
-        console.warn("cannot play Piper audio, using browser voice", e);
-      }
+    if (this.silenced() || !wav || !this.ctx) return;
+    try {
+      await this.playBuffer(await this.ctx.decodeAudioData(await wav.arrayBuffer()));
+    } catch (e) {
+      console.error("cannot play Piper audio", e);
     }
-    return this.speakWithBrowser(text);
+  }
+
+  /** Dev tool: plays a recording back. Plays while paused too, since that's when it is asked for. */
+  playRecording(samples: Float32Array<ArrayBuffer>, sampleRate: number): Promise<void> {
+    this.stop();
+    if (!this.ctx || samples.length === 0) return Promise.resolve();
+    const buffer = this.ctx.createBuffer(1, samples.length, sampleRate);
+    buffer.copyToChannel(samples, 0);
+    return this.playBuffer(buffer);
   }
 
   private playBuffer(buffer: AudioBuffer): Promise<void> {
@@ -112,29 +128,13 @@ export class Speech {
     return new Promise((resolve) => {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
-      src.connect(ctx.destination);
+      src.connect(this.master ?? ctx.destination);
       src.onended = () => {
         if (this.currentAudio === src) this.currentAudio = null;
         resolve();
       };
       this.currentAudio = src;
       src.start();
-    });
-  }
-
-  private speakWithBrowser(text: string): Promise<void> {
-    return new Promise((resolve) => {
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = SPEECH_LANGUAGE;
-      if (this.voice) u.voice = this.voice;
-      const done = () => {
-        this.utterances.delete(u);
-        resolve();
-      };
-      u.onend = done;
-      u.onerror = done;
-      this.utterances.add(u);
-      speechSynthesis.speak(u);
     });
   }
 
@@ -147,7 +147,7 @@ export class Speech {
         { freq: 880, start: 0, dur: 0.12 },
         { freq: 1320, start: 0.13, dur: 0.18 },
       ],
-      { type: "sine", volume: 0.3 },
+      { type: "sine", volume: 0.12 },
     );
   }
 
@@ -158,7 +158,7 @@ export class Speech {
         { freq: 160, endFreq: 120, start: 0, dur: 0.6 },
         { freq: 163, endFreq: 122, start: 0, dur: 0.6 }, // slight detune makes it buzz like a horn
       ],
-      { type: "sawtooth", volume: 0.18, lowpass: 1200 },
+      { type: "sawtooth", volume: 0.07, lowpass: 1200 },
     );
   }
 
@@ -170,7 +170,7 @@ export class Speech {
     const ctx = this.ctx;
     if (!ctx || this.silenced()) return Promise.resolve();
     const t0 = ctx.currentTime + 0.02;
-    let out: AudioNode = ctx.destination;
+    let out: AudioNode = this.master ?? ctx.destination;
     if (lowpass) {
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
@@ -200,6 +200,5 @@ export class Speech {
 
   dispose() {
     this.stop();
-    speechSynthesis.removeEventListener("voiceschanged", this.pickVoice);
   }
 }
