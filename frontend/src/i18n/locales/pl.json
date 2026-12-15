@@ -1,5 +1,14 @@
 {
+  "header": {
+    "backToGame": "← Wróć do gry"
+  },
   "game": {
+    "title": "Teleturniej",
+    "greeting": "Ile pytań, {{name}}?",
+    "quickGame_one": "<num>{{count}}</num> <noun>pytanie</noun>",
+    "quickGame_few": "<num>{{count}}</num> <noun>pytania</noun>",
+    "quickGame_many": "<num>{{count}}</num> <noun>pytań</noun>",
+    "quickGame_other": "<num>{{count}}</num> <noun>pytania</noun>",
     "questionCount_one": "{{count}} pytanie",
     "questionCount_few": "{{count}} pytania",
     "questionCount_many": "{{count}} pytań",
@@ -8,8 +17,19 @@
     "seconds_few": "{{count}} sekundy",
     "seconds_many": "{{count}} sekund",
     "seconds_other": "{{count}} sekundy",
-    "intro": "{{questions}}. Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
-    "start": "Zaczynamy",
+    "intro": "Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
+    "playAsGuest": "Zagraj bez logowania ({{questions}})",
+    "logIn": "Zaloguj się",
+    "customGame": "Własna gra",
+    "custom": {
+      "count": "Liczba pytań",
+      "tags": "Tagi",
+      "tagCount": "({{questions}})",
+      "available": "dostępne: {{available}}",
+      "availableAtMost": "dostępne: najwyżej {{available}}",
+      "play": "Graj",
+      "cancel": "Anuluj"
+    },
     "pause": "Pauza",
     "resume": "Wznów",
     "pauseShortcut": "Spacja",
@@ -31,12 +51,86 @@
     "noAnswer": "(brak)",
     "correctAnswer": "Poprawna: {{answer}}",
     "playAgain": "Zagraj jeszcze raz",
+    "newGame": "Nowa gra",
     "volume": "Głośność lektora",
+    "rules": {
+      "title": "Zasady",
+      "answerTime": "Na odpowiedź masz {{seconds}} s",
+      "speakAfterQuestion": "Odpowiadaj na głos po przeczytaniu pytania",
+      "saved": "Wynik zapisze się w Twoim profilu",
+      "notSaved": "Gra bez logowania nie jest zapisywana",
+      "start": "Zaczynamy"
+    },
+    "dots": {
+      "label": "Postęp gry",
+      "good": "Pytanie {{number}}: dobrze",
+      "bad": "Pytanie {{number}}: źle",
+      "unjudged": "Pytanie {{number}}: nie oceniono",
+      "current": "Pytanie {{number}}: bieżące",
+      "upcoming": "Pytanie {{number}}: jeszcze nie zadane"
+    },
+    "review": {
+      "heading": "Pytanie {{number}}",
+      "good": "✓ Dobrze",
+      "bad": "✗ Źle",
+      "unjudged": "Nie udało się ocenić odpowiedzi.",
+      "heard": "Usłyszano: {{answer}}",
+      "reread": "Przeczytaj ponownie",
+      "resume": "Wznów grę"
+    },
     "errors": {
       "microphone": "Potrzebny jest dostęp do mikrofonu.",
       "unsupported": "Ta przeglądarka nie obsługuje mowy lub nagrywania. Użyj Chrome, Edge lub Safari.",
-      "loadQuestions": "Nie udało się pobrać pytań."
+      "loadQuestions": "Nie udało się pobrać pytań.",
+      "loadTags": "Nie udało się pobrać tagów."
     }
+  },
+  "theme": {
+    "toLight": "Włącz jasny motyw",
+    "toDark": "Włącz ciemny motyw"
+  },
+  "account": {
+    "logIn": "Zaloguj",
+    "logOut": "Wyloguj"
+  },
+  "login": {
+    "title": "Logowanie",
+    "heading": "Logowanie",
+    "registerHeading": "Rejestracja",
+    "email": "E-mail",
+    "name": "Nazwa gracza",
+    "password": "Hasło",
+    "register": "Załóż konto",
+    "toRegister": "Nie masz konta? <switch>Załóż konto</switch>",
+    "toLogin": "Masz już konto? <switch>Zaloguj się</switch>",
+    "or": "lub",
+    "google": "Zaloguj przez Google",
+    "pickNameHeading": "Wybierz nazwę gracza",
+    "pickNameNote": "Tę nazwę zobaczą inni gracze.",
+    "save": "Zapisz",
+    "errors": {
+      "wrongCredentials": "Zły e-mail lub hasło.",
+      "emailTaken": "Ten e-mail jest już zajęty.",
+      "nameTaken": "Ta nazwa gracza jest już zajęta.",
+      "badEmail": "Podaj poprawny adres e-mail.",
+      "emptyName": "Podaj nazwę gracza.",
+      "longName": "Nazwa gracza może mieć najwyżej {{max}} znaków.",
+      "shortPassword": "Hasło musi mieć co najmniej {{min}} znaków.",
+      "failed": "Nie udało się połączyć z serwerem.",
+      "google": "Logowanie przez Google nie powiodło się."
+    }
+  },
+  "profile": {
+    "title": "Profil",
+    "gameCount_one": "{{count}} gra",
+    "gameCount_few": "{{count}} gry",
+    "gameCount_many": "{{count}} gier",
+    "gameCount_other": "{{count}} gry",
+    "summary": "{{games}}, średni wynik: {{average}}",
+    "unfinished": "przerwana",
+    "heard": "Usłyszano: {{answer}}",
+    "loadError": "Nie udało się wczytać profilu.",
+    "gameLoadError": "Nie udało się wczytać gry."
   },
   "dev": {
     "debugOn": "Debug: włączony",
@@ -55,18 +149,21 @@
     }
   },
   "admin": {
-    "title": "pytania",
+    "title": "Pytania",
     "total_one": "{{count}} pytanie",
     "total_few": "{{count}} pytania",
     "total_many": "{{count}} pytań",
     "total_other": "{{count}} pytania",
     "search": "Szukaj…",
     "allSources": "Źródło: wszystkie",
+    "allTags": "Tag: wszystkie",
     "add": "+ Dodaj",
+    "export": "Eksportuj",
     "columns": {
       "source": "Źródło",
       "question": "Pytanie",
-      "answer": "Odpowiedź"
+      "answer": "Odpowiedź",
+      "tags": "Tagi"
     },
     "empty": "Brak pytań.",
     "loadError": "Nie udało się wczytać pytań ({{message}}).",
@@ -81,6 +178,8 @@
       "source": "Źródło",
       "question": "Pytanie",
       "answer": "Odpowiedź",
+      "tags": "Tagi",
+      "removeTag": "Usuń tag {{tag}}",
       "save": "Zapisz",
       "cancel": "Anuluj"
     },
@@ -88,6 +187,7 @@
       "duplicate": "Takie pytanie już istnieje.",
       "emptyQuestion": "Pytanie nie może być puste.",
       "emptyAnswer": "Odpowiedź nie może być pusta.",
+      "invalidTag": "Tag może mieć najwyżej {{max}} znaków i nie może zawierać przecinka.",
       "notFound": "To pytanie zostało już usunięte.",
       "saveFailed": "Nie udało się zapisać ({{message}})."
     }

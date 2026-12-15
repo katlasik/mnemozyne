@@ -1,6 +1,8 @@
 mod admin;
+mod auth;
 mod config;
 mod db;
+mod google;
 mod stt;
 
 use std::sync::Arc;
@@ -8,7 +10,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, StatusCode},
     response::IntoResponse,
     routing::{any, get, post},
@@ -23,7 +25,10 @@ use tower_http::{
 use config::{Config, Llm};
 use stt::Transcriber;
 
-const ROUND_SIZE: usize = 40;
+/// Questions in a round when /api/questions is not given a count.
+const ROUND_SIZE: i64 = 40;
+/// Most questions /api/questions hands out at once.
+const MAX_ROUND_SIZE: i64 = 100;
 /// Longest recording accepted by /api/answer, in seconds.
 const MAX_AUDIO_SECS: usize = 15;
 /// Longest text accepted by /api/tts, in characters.
@@ -92,6 +97,9 @@ struct AppState {
     transcriber: Transcriber,
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
+    jwt: auth::Jwt,
+    /// `None` when Google sign-in is off (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET unset).
+    google: Option<google::Google>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +144,22 @@ struct ReportRequest {
     audio: Vec<f32>,
 }
 
+/// Query string of /api/questions.
+#[derive(Deserialize)]
+struct RoundQuery {
+    /// 1 to MAX_ROUND_SIZE; ROUND_SIZE when absent.
+    count: Option<i64>,
+    /// Comma-separated; a question matches if it has any of them. All questions when absent or empty.
+    tags: Option<String>,
+}
+
+/// Query string of /api/answer.
+#[derive(Deserialize)]
+struct AnswerQuery {
+    /// The logged-in player's game to save the answer to.
+    game: Option<i64>,
+}
+
 #[derive(Serialize)]
 struct AnswerResponse {
     transcript: String,
@@ -178,15 +202,20 @@ async fn main() -> anyhow::Result<()> {
         piper_voice: config.piper_voice,
         transcriber,
         inbox_dir: config.inbox_dir.into(),
+        jwt: auth::Jwt::from_env()?,
+        google: google::Google::from_env(),
     });
 
     let app = Router::new()
         .route("/api/questions", get(questions_handler))
+        .route("/api/tags", get(tags_handler))
         .route("/api/judge", post(judge_handler))
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
         .route("/api/reports", post(report_handler))
         .merge(admin::router())
+        .merge(auth::router())
+        .merge(google::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(frontend(&config.static_dir))
@@ -272,8 +301,23 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
 
 async fn questions_handler(
     State(state): State<Arc<AppState>>,
+    Query(query): Query<RoundQuery>,
 ) -> Result<Json<Vec<PublicQuestion>>, StatusCode> {
-    Ok(Json(db::random_round(&state.db, ROUND_SIZE as i64).await.map_err(internal_error)?))
+    let count = query.count.unwrap_or(ROUND_SIZE);
+    if !(1..=MAX_ROUND_SIZE).contains(&count) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let tags = tag_list(query.tags.as_deref().unwrap_or_default());
+    Ok(Json(db::random_round(&state.db, count, &tags).await.map_err(internal_error)?))
+}
+
+/// The tags of a `tags=a,b` query parameter, trimmed; empty items are skipped.
+fn tag_list(raw: &str) -> Vec<String> {
+    raw.split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()
+}
+
+async fn tags_handler(State(state): State<Arc<AppState>>) -> Result<Json<Vec<db::TagCount>>, StatusCode> {
+    Ok(Json(db::tags(&state.db).await.map_err(internal_error)?))
 }
 
 /// 404 when the question is gone (e.g. deleted in the admin panel mid-round).
@@ -341,10 +385,13 @@ async fn judge_handler(
     Ok(Json(judge(&state, &q, &req.answer).await?))
 }
 
-/// Spoken answer: body is mono f32 little-endian PCM at 16 kHz.
+/// Spoken answer: body is mono f32 little-endian PCM at 16 kHz. With `?game=<id>` and a logged-in
+/// player, the judged answer is also saved to that game when it is theirs and unfinished.
 async fn answer_handler(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
+    Query(query): Query<AnswerQuery>,
+    user: Option<auth::AuthUser>,
     body: Bytes,
 ) -> Result<Json<AnswerResponse>, StatusCode> {
     let q = find_question(&state, &id).await?;
@@ -373,6 +420,14 @@ async fn answer_handler(
         transcript,
         q.answer
     );
+    if let (Some(auth::AuthUser(user_id)), Some(game_id)) = (user, query.game) {
+        // the player still gets the verdict when saving fails
+        match db::save_answer(&state.db, user_id, game_id, &q, &transcript, verdict.correct).await {
+            Ok(true) => {}
+            Ok(false) => eprintln!("answer not saved: game {game_id} is not user {user_id}'s or is finished"),
+            Err(e) => eprintln!("cannot save answer to game {game_id}: {e}"),
+        }
+    }
     Ok(Json(AnswerResponse { transcript, verdict }))
 }
 
@@ -498,7 +553,25 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
+    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), speakable_schema()).await?.text)
+}
+
+/// The rewritten text, preceded by every proper name with its spoken spelling. Listing the names first makes
+/// the model respell each one; asked for the text alone it left most foreign names as written. Only `text`
+/// is read.
+fn speakable_schema() -> serde_json::Value {
+    let name = serde_json::json!({
+        "type": "object",
+        "properties": { "word": { "type": "string" }, "spoken": { "type": "string" } },
+        "required": ["word", "spoken"],
+        "additionalProperties": false
+    });
+    serde_json::json!({
+        "type": "object",
+        "properties": { "names": { "type": "array", "items": name }, "text": { "type": "string" } },
+        "required": ["names", "text"],
+        "additionalProperties": false
+    })
 }
 
 /// One sentence stating the correct answer. The reference answer is authoritative: the model must not
@@ -512,8 +585,8 @@ fn judge_prompt(q: &Question, answer: &str) -> String {
     fill_prompt(JUDGE_PROMPT, &[("question", &q.question), ("answer", &q.answer), ("player_answer", answer)])
 }
 
-/// Rewrites text into the words a speech synthesizer should say (Roman numerals as words). Only for
-/// speech: what is shown on screen keeps the original text.
+/// Rewrites text into the words a speech synthesizer should say (numbers as words, foreign names in Polish
+/// spelling). Only for speech: what is shown on screen keeps the original text.
 fn speakable_prompt(text: &str) -> String {
     fill_prompt(SPEAKABLE_PROMPT, &[("text", text)])
 }
@@ -612,6 +685,13 @@ mod tests {
     }
 
     #[test]
+    fn tag_list_splits_on_commas_trims_and_skips_empty_items() {
+        assert_eq!(tag_list(" sport , historia,,  ,Polska "), vec!["sport", "historia", "Polska"]);
+        assert!(tag_list("").is_empty());
+        assert!(tag_list(" , ").is_empty());
+    }
+
+    #[test]
     fn fact_prompt_ends_with_question_and_answer_and_omits_players_answer() {
         let p = fact_prompt(&tour_de_ski());
         assert!(p.ends_with(
@@ -691,6 +771,15 @@ mod tests {
     }
 
     #[test]
+    fn speakable_schema_asks_for_the_names_before_the_text() {
+        let schema = speakable_schema();
+        assert_eq!(schema["required"], serde_json::json!(["names", "text"]));
+        // the model writes fields in the order the schema lists them
+        let keys: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["names", "text"]);
+    }
+
+    #[test]
     fn url_port_reads_the_port_and_rejects_urls_without_one() {
         assert_eq!(url_port("http://127.0.0.1:5006"), Some("5006"));
         assert_eq!(url_port("http://127.0.0.1:5006/"), Some("5006"));
@@ -711,6 +800,10 @@ mod tests {
         assert_eq!(GRADES.map(grade), [Grade::Correct, Grade::TooGeneral, Grade::Wrong]);
         let fact: Sentence = serde_json::from_str(r#"{"sentence": "Stolicą Australii jest Canberra."}"#).unwrap();
         assert_eq!(fact.sentence, "Stolicą Australii jest Canberra.");
+        let speech: Speakable =
+            serde_json::from_str(r#"{"names": [{"word": "Canberra", "spoken": "Kanberra"}], "text": "To Kanberra."}"#)
+                .unwrap();
+        assert_eq!(speech.text, "To Kanberra.");
     }
 
     #[tokio::test]

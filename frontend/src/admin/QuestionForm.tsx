@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApiError, type QuestionInput } from "./api";
+import { MAX_TAG_CHARS, TagInput } from "./TagInput";
 
 export const SOURCE_LIST_ID = "source-list";
 
@@ -9,20 +10,30 @@ type ErrorKey =
   | "admin.errors.duplicate"
   | "admin.errors.emptyQuestion"
   | "admin.errors.emptyAnswer"
+  | "admin.errors.invalidTag"
   | "admin.errors.notFound"
   | "admin.errors.saveFailed";
+
+/** The server's 400 messages, naming the field it refused. */
+const INVALID_FIELD_KEYS = new Map<string, ErrorKey>([
+  ["invalid question", "admin.errors.emptyQuestion"],
+  ["invalid answer", "admin.errors.emptyAnswer"],
+  ["invalid tags", "admin.errors.invalidTag"],
+]);
 
 /** Maps an API failure to a message key (+ the raw message for the generic case). */
 export function saveErrorKey(err: unknown): { key: ErrorKey; message: string } {
   const message = err instanceof Error ? err.message : String(err);
   if (err instanceof ApiError) {
     if (err.status === 409) return { key: "admin.errors.duplicate", message };
-    if (err.status === 400)
-      return { key: message.startsWith("question") ? "admin.errors.emptyQuestion" : "admin.errors.emptyAnswer", message };
+    const invalidKey = err.status === 400 ? INVALID_FIELD_KEYS.get(message) : undefined;
+    if (invalidKey) return { key: invalidKey, message };
     if (err.status === 404) return { key: "admin.errors.notFound", message };
   }
   return { key: "admin.errors.saveFailed", message };
 }
+
+type TextField = "source" | "question" | "answer";
 
 /** Add/edit form. `onSave` may throw an API error, which is shown under the form. */
 export function QuestionForm({
@@ -41,7 +52,7 @@ export function QuestionForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ReturnType<typeof saveErrorKey> | null>(null);
 
-  const field = (name: keyof QuestionInput) => ({
+  const field = (name: TextField) => ({
     value: input[name],
     placeholder: t(`admin.form.${name}`),
     "aria-label": t(`admin.form.${name}`),
@@ -79,7 +90,8 @@ export function QuestionForm({
           {t("admin.form.cancel")}
         </button>
       </div>
-      {error && <p className="error">{t(error.key, { message: error.message })}</p>}
+      <TagInput tags={input.tags} onChange={(tags) => setInput((prev) => ({ ...prev, tags }))} />
+      {error && <p className="error">{t(error.key, { message: error.message, max: MAX_TAG_CHARS })}</p>}
     </form>
   );
 }

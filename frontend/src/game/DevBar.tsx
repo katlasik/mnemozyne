@@ -10,6 +10,8 @@ export function DevBar({ game, state }: { game: Game; state: GameState }) {
   /** null: the report form is closed. */
   const [note, setNote] = useState<string | null>(null);
   const last = state.lastAnswer;
+  /** The current question may not have been answered yet. */
+  const recorded = !!last && last.audio.length > 0;
 
   const openReport = () => {
     game.pause(); // the next question would otherwise replace the answer being reported
@@ -33,7 +35,7 @@ export function DevBar({ game, state }: { game: Game; state: GameState }) {
           {t(state.debug ? "dev.debugOn" : "dev.debugOff")}
         </button>
         {state.debug && (
-          <button type="button" className="secondary" disabled={!last} onClick={() => game.playLastRecording()}>
+          <button type="button" className="secondary" disabled={!recorded} onClick={() => game.playLastRecording()}>
             {t("dev.playRecording")}
           </button>
         )}
@@ -42,7 +44,7 @@ export function DevBar({ game, state }: { game: Game; state: GameState }) {
         </button>
         {state.reportStatus && <span className="muted">{t(`dev.reportStatus.${state.reportStatus}`)}</span>}
       </div>
-      {state.debug && last && (
+      {state.debug && last && recorded && (
         <div className="muted">
           {t("dev.recordingInfo", {
             seconds: (last.audio.length / WHISPER_RATE).toFixed(1),

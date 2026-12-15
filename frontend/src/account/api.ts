@@ -1,0 +1,123 @@
+// Client for logging in and the player's profile. The token is an HttpOnly cookie the browser sends
+// by itself; this code never sees it.
+
+export interface User {
+  /** The public player name. */
+  name: string;
+}
+
+/** `GET /api/me`: the player's own account. */
+export interface Account extends User {
+  /** Private, never shown to other players. null for an account made before e-mail login. */
+  email: string | null;
+}
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+export interface Registration extends Credentials {
+  name: string;
+}
+
+export interface GameSummary {
+  id: number;
+  started_at: string;
+  /** null: the game was not played to the end. */
+  finished_at: string | null;
+  correct: number;
+  answered: number;
+}
+
+export interface Profile {
+  name: string;
+  /** Newest first. */
+  games: GameSummary[];
+}
+
+export interface GameAnswer {
+  question: string;
+  expected: string;
+  transcript: string;
+  correct: boolean;
+}
+
+export interface GameDetails {
+  id: number;
+  started_at: string;
+  finished_at: string | null;
+  /** In answer order. */
+  answers: GameAnswer[];
+}
+
+/**
+ * A failed request, with its HTTP status (0: the server could not be reached) and the `error` code from
+ * the response body when the server sent one (register's 409: `email_taken` or `name_taken`).
+ */
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** The `error` field of a JSON error body, if there is one. */
+async function errorCode(res: Response): Promise<string | undefined> {
+  try {
+    const body: unknown = await res.json();
+    if (body && typeof body === "object" && "error" in body && typeof body.error === "string") return body.error;
+  } catch {
+    // no JSON body
+  }
+  return undefined;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new HttpError(0);
+  }
+  if (!res.ok) throw new HttpError(res.status, await errorCode(res));
+  if (res.status === 204) return null as T;
+  return res.json();
+}
+
+/** The logged-in player, or null when logged out (401). */
+export async function fetchMe(signal?: AbortSignal): Promise<Account | null> {
+  try {
+    return await request<Account>("GET", "/api/me", undefined, signal);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 401) return null;
+    throw e;
+  }
+}
+
+/** `GET /api/auth/config`: the ways of logging in the server offers besides e-mail and password. */
+export interface AuthConfig {
+  google: boolean;
+}
+
+export const login = (credentials: Credentials) => request<User>("POST", "/api/auth/login", credentials);
+export const register = (registration: Registration) => request<User>("POST", "/api/auth/register", registration);
+export const logout = () => request<null>("POST", "/api/auth/logout");
+
+export const fetchAuthConfig = (signal?: AbortSignal) =>
+  request<AuthConfig>("GET", "/api/auth/config", undefined, signal);
+/** A full-page link, not a fetch: the server sends the browser on to Google and back. */
+export const GOOGLE_LOGIN_URL = "/api/auth/google";
+/** Creates the account of a new player who came back from Google; needs the server's signup cookie. */
+export const completeGoogleSignup = (name: string) => request<User>("POST", "/api/auth/google/complete", { name });
+
+export const fetchProfile = (signal?: AbortSignal) => request<Profile>("GET", "/api/profile", undefined, signal);
+export const fetchGame = (id: number) => request<GameDetails>("GET", `/api/games/${encodeURIComponent(id)}`);

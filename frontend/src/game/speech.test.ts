@@ -1,6 +1,77 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clampVolume, DEFAULT_VOLUME, loadVolume, saveVolume } from "./speech";
+import { clampVolume, DEFAULT_VOLUME, loadVolume, saveVolume, Speech } from "./speech";
+
+describe("speech prefetch", () => {
+  /** A fake /api/tts: each request waits until the test answers it. */
+  let requests: { text: string; signal: AbortSignal; answer: () => void }[];
+
+  beforeEach(() => {
+    requests = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            const signal = init.signal!;
+            signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+            const text = JSON.parse(init.body as string).text as string;
+            requests.push({ text, signal, answer: () => resolve(new Response(text)) });
+          }),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+  const texts = () => requests.map((r) => r.text);
+
+  it("reuses a prefetched line when it is spoken instead of requesting it again", async () => {
+    const speech = new Speech(() => false);
+    speech.prefetch("pytanie 1");
+    await flush();
+    const spoken = speech.speak("pytanie 1"); // still in flight: waits for the same request
+    requests[0].answer();
+    await spoken;
+    expect(texts()).toEqual(["pytanie 1"]);
+  });
+
+  it("requests the lines one after another, in order", async () => {
+    const speech = new Speech(() => false);
+    speech.prefetch("pytanie 1", "pytanie 2");
+    await flush();
+    expect(texts()).toEqual(["pytanie 1"]);
+    requests[0].answer();
+    await flush();
+    expect(texts()).toEqual(["pytanie 1", "pytanie 2"]);
+  });
+
+  it("skips missing lines", async () => {
+    const speech = new Speech(() => false);
+    speech.prefetch("pytanie 1", undefined);
+    await flush();
+    requests[0].answer();
+    await flush();
+    expect(texts()).toEqual(["pytanie 1"]);
+  });
+
+  it("aborts pending requests and starts no more of them once cancelled", async () => {
+    const speech = new Speech(() => false);
+    speech.prefetch("pytanie 1", "pytanie 2");
+    await flush();
+    speech.cancelFetches();
+    await flush();
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(texts()).toEqual(["pytanie 1"]);
+    // a later request for the same line is made afresh
+    void speech.fetch("pytanie 1");
+    expect(texts()).toEqual(["pytanie 1", "pytanie 1"]);
+    expect(requests[1].signal.aborted).toBe(false);
+  });
+});
 
 describe("volume", () => {
   it("clamps to 0..1 and reads numeric strings", () => {

@@ -140,6 +140,14 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
+| `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
+| `GOOGLE_CLIENT_ID` | unset (with `GOOGLE_CLIENT_SECRET` unset too, "Sign in with Google" is off) — the OAuth client id from Google Cloud |
+| `GOOGLE_CLIENT_SECRET` | unset — that client's secret; Google sign-in is on only when both are set |
+| `GOOGLE_REDIRECT_URL` | the request's origin + `/api/auth/google/callback` (e.g. `http://localhost:5173/api/auth/google/callback` via Vite, `http://127.0.0.1:3000/...` directly; `https` when the proxy sends `X-Forwarded-Proto: https`) |
+
+For Google sign-in, create an OAuth client of type "Web application" in Google Cloud (APIs & Services →
+Credentials) and add every address you open the app at as an authorized redirect URI, e.g.
+`http://localhost:5173/api/auth/google/callback` and `http://127.0.0.1:3000/api/auth/google/callback`.
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
@@ -293,14 +301,21 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 ## Questions
 
 The app starts with no questions: add them in the question editor at `/admin`, locally and on AWS
-([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Each question has a text, a reference answer and an optional
-source. Its id is a 64-bit FNV-1a hash of the text (hex), set when the question is added and kept when the text is
-edited later. Each game picks up to 40 at random.
+([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Each question has a text, a reference answer, an optional
+source and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
+hash of the text (hex), set when the question is added and kept when the text is edited later. Each game picks up
+to 40 at random (or the requested number, optionally only from some tags).
 The `answer` is the reference answer given to the judge — players may phrase it differently.
 
 ## API
 
-- `GET /api/questions` — shuffled round (without answers)
+- `GET /api/questions?count=N&tags=a,b` — shuffled round (without answers); `count` 1–100, default 40
+  (out of range → `400`); with `tags`, only questions carrying any of them
+- `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
+- `/api/admin/questions` — admin list (`?q=&source=&tag=&page=&per_page=`), create, update, delete;
+  a question carries `tags: string[]` (sorted), which create and update replace (`400` on an invalid tag)
+- `GET /api/admin/questions/export` — every question matching the list's filters (`?q=&source=&tag=`), in its
+  order, as a `questions.jsonl` download that loads back with the same ids
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
