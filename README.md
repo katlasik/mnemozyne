@@ -176,8 +176,10 @@ assigned). Until it is set up, Claude still answers new issues, but mentions sta
    `you+mnemozyne-bot@example.com` works) and two-factor authentication.
 2. From the maintainer account, invite it as a collaborator with write access and accept the invitation as the bot:
    `gh api -X PUT repos/<owner>/mnemozyne/collaborators/mnemozyne-bot -f permission=push`
-3. As the bot, create a fine-grained token for this repository only, with Contents, Issues, Pull requests and
-   Workflows set to read and write.
+3. As the bot, create a classic token (Settings → Developer settings → Personal access tokens → Tokens (classic))
+   with the `repo` and `workflow` scopes and an expiry you'll remember to renew. A fine-grained token won't do: it
+   only reaches repositories its own account or organization owns, and the bot is just a collaborator here. The
+   classic token reaches no more than the bot can, which is this repository.
 4. Store both in this repository:
    `gh variable set BOT_USER --body mnemozyne-bot` and `gh secret set BOT_TOKEN` (paste the token).
 
