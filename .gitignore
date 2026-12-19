@@ -21,3 +21,9 @@ node_modules/
 /.claude/settings.local.json
 *.log
 .DS_Store
+
+# Terraform (infra/)
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfvars

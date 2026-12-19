@@ -1,0 +1,50 @@
+# The test environment on the EC2 instance. deploy.sh writes .env next to this file and runs `docker compose up`.
+# Caddy (HTTPS + login) → app (Rust server, Whisper on the CPU) → piper; the database is on RDS and the LLM is a
+# hosted API (Groq).
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - app
+
+  app:
+    image: ${APP_IMAGE}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      # seeds an empty database from questions.jsonl on startup
+      APP_ENV: dev
+      QUESTIONS_FILE: /app/questions.jsonl
+      WHISPER_MODEL: /app/models/ggml-large-v3-turbo-q5_0.bin
+      # greedy decoding: beam search is too slow on the CPU
+      WHISPER_BEAM: "1"
+      PIPER_URL: http://piper:5005
+      LLM_API_URL: ${LLM_API_URL}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_API_MODEL: ${LLM_API_MODEL}
+      LLM_API_REASONING_EFFORT: ${LLM_API_REASONING_EFFORT}
+      INBOX_DIR: /app/inbox
+    volumes:
+      - ./data/models:/app/models:ro
+      - ./data/questions.jsonl:/app/questions.jsonl:ro
+      - ./data/inbox:/app/inbox
+    depends_on:
+      - piper
+
+  piper:
+    image: ${PIPER_IMAGE}
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

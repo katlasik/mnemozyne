@@ -1,0 +1,23 @@
+#!/bin/bash
+# First boot: install Docker with the compose plugin, record where settings live, and deploy if images exist.
+set -euxo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
+  "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64"
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+cat > /etc/mnemozyne.env <<ENV
+ENV_NAME=${env_name}
+AWS_REGION=${region}
+BUCKET=${bucket}
+ECR_REGISTRY=${ecr_registry}
+ENV
+
+mkdir -p /opt/mnemozyne
+aws s3 sync --only-show-errors "s3://${bucket}/deploy/" /opt/mnemozyne/ || true
+if [ -f /opt/mnemozyne/deploy.sh ]; then
+  bash /opt/mnemozyne/deploy.sh || echo "first deploy failed — the GitHub workflow will retry" >&2
+fi
