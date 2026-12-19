@@ -1,6 +1,6 @@
 # 0010. Production database
 
-- Status: Proposed (issue #1, decision 2)
+- Status: Accepted (issue #1, decision 2)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
@@ -15,4 +15,9 @@ Fargate tasks have no lasting disk. Test and previews use a Postgres container (
 
 ## Decision
 
-Pending.
+We will use RDS PostgreSQL (`db.t4g.micro`) for production (option 2). Test keeps a Postgres task with data on EFS; previews use a throwaway Postgres container.
+
+## Consequences
+
+- Managed backups with point-in-time restore; the release workflow takes a snapshot before each deploy ([0014](0014-production-releases.md)).
+- Production differs from test and previews in its database; migrations must run against both kinds.
