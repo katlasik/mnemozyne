@@ -153,6 +153,54 @@ curl -L -o models/ggml-large-v3.bin \
 WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 ```
 
+## Deploying the test environment (AWS)
+
+The test environment is one EC2 instance (`c7i.xlarge`, about $165/month running 24/7 in eu-central-1) running
+`deploy/docker-compose.yml`: Caddy (HTTPS from Let's Encrypt plus a login), the server with Whisper on the CPU,
+and Piper. Postgres is on RDS (`db.t4g.micro`, about $17/month more, or paid from free-tier credits). Answers are judged by a hosted LLM (Groq) instead of Ollama, so the players'
+answers (as text, not audio) leave the machine. **Groq's free tier (10 requests/minute, 100/day) runs out after a game or
+two** — each answer makes a judge call, plus an explanation call when wrong, plus a call per spoken line — after which
+answers fail with "cannot judge"; use a paid key for more than a quick check. This draft predates the ECS plan in
+[ADR 0003](docs/adr/0003-ecs-fargate-scale-to-zero.md), which judges with a local model instead ([ADR 0008](docs/adr/0008-judge-with-local-model.md)). The hostname is a free `<ip>.sslip.io` name.
+
+- `infra/`: Terraform for the instance, Elastic IP, security group (80/443 only, no SSH), RDS, ECR, an S3
+  bucket, SSM parameters and the GitHub deploy role
+- `Dockerfile`, `deploy/piper/Dockerfile`: the server and Piper images
+- `deploy/`: the compose file, `Caddyfile` and `deploy.sh`, which runs on the instance
+- `.github/workflows/deploy.yml`: on every push to `main`, builds the images, pushes them to ECR and runs
+  `deploy.sh` on the instance through SSM
+
+### Setting it up (once)
+
+```sh
+cd infra
+terraform init
+terraform apply                      # -var budget_email=you@example.com for a monthly cost alert
+
+# the Groq API key (console.groq.com → API Keys), kept out of Terraform state
+aws ssm put-parameter --name /mnemozyne/test/llm_api_key --type SecureString --value '<key>'
+
+# the questions the empty database is seeded from
+aws s3 cp ../questions.jsonl "s3://$(terraform output -raw deploy_bucket)/questions.jsonl"
+
+# the variables the deploy workflow reads
+terraform output -json github_variables | jq -r 'to_entries[] | "\(.key) \(.value)"' |
+  while read -r name value; do gh variable set "$name" --body "$value"; done
+```
+
+Then push to `main` (or run the workflow from the Actions tab). The first deploy also downloads the Whisper model.
+
+- Site: `terraform output url`, log in as `terraform output basic_auth_user` with
+  `terraform output -raw basic_auth_password`
+- Shell on the instance: `aws ssm start-session --target $(terraform output -raw instance_id)`, then
+  `cd /opt/mnemozyne && sudo docker compose logs -f app`
+- Changing `questions.jsonl` in S3 doesn't touch an existing database: edit questions in `/admin`. To start over,
+  empty the `questions` table (it's re-seeded on the next restart) or recreate the RDS instance with
+  `terraform apply -replace=aws_db_instance.db`
+- Don't run `docker compose down -v` on the instance: it deletes Caddy's certificates, and Let's Encrypt limits
+  how often they can be reissued
+- Tear down: `terraform destroy` (deletes the database, without a final snapshot, and the images)
+
 ## Questions
 
 `questions.jsonl` is JSON Lines — one `{ "id", "source", "question", "answer" }` object per line, so

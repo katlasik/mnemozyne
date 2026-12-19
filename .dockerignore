@@ -1,0 +1,10 @@
+target/
+**/node_modules/
+frontend/dist/
+models/
+inbox/
+questions.jsonl
+pytania/
+infra/
+.git/
+*.log

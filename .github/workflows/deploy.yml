@@ -1,0 +1,80 @@
+# Builds the images, pushes them to ECR and deploys them to the test environment on EC2 (see README → Deploying).
+# Reads repository variables set from `terraform output github_variables`; does nothing until they exist.
+name: Deploy to test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # AWS sign-in through OIDC, no stored keys
+  contents: read
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push the app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ vars.ECR_REGISTRY }}/mnemozyne-app:${{ github.sha }}
+            ${{ vars.ECR_REGISTRY }}/mnemozyne-app:latest
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+
+      - name: Build and push the Piper image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/piper
+          push: true
+          tags: |
+            ${{ vars.ECR_REGISTRY }}/mnemozyne-piper:${{ github.sha }}
+            ${{ vars.ECR_REGISTRY }}/mnemozyne-piper:latest
+          cache-from: type=gha,scope=piper
+          cache-to: type=gha,scope=piper,mode=max
+
+      - name: Upload the deploy files
+        run: aws s3 sync --delete --exclude 'piper/*' deploy/ "s3://${{ vars.DEPLOY_BUCKET }}/deploy/"
+
+      - name: Deploy on the instance
+        env:
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+          BUCKET: ${{ vars.DEPLOY_BUCKET }}
+          TAG: ${{ github.sha }}
+        run: |
+          script="export HOME=/root && aws s3 sync --only-show-errors s3://$BUCKET/deploy/ /opt/mnemozyne/ && bash /opt/mnemozyne/deploy.sh $TAG"
+          id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+            --comment "deploy $TAG" --parameters "commands=[\"$script\"],executionTimeout=[\"1800\"]" \
+            --query Command.CommandId --output text)
+          # the first deploy downloads the Whisper model, longer than `aws ssm wait` waits
+          status=Pending
+          for _ in $(seq 1 180); do
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2> /dev/null || echo Pending)
+            case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          echo "status: $status"
+          [ "$status" = Success ]
