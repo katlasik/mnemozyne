@@ -1,0 +1,20 @@
+# 0011. HTTPS entry point
+
+- Status: Proposed (issue #1, decision 3)
+- Date: 2026-12-19
+- Discussion: https://github.com/katlasik/mnemozyne/issues/1
+
+## Context
+
+Fargate tasks get a new IP on every start, so Caddy with Let's Encrypt on the task would request a new certificate each time and hit rate limits (5 duplicate certificates per week).
+
+## Options
+
+1. **API Gateway HTTP API → VPC link → Cloud Map → app**: no fixed cost, HTTPS on an AWS-provided URL, 30 s per-request limit (fine: the app has no websockets or streaming).
+2. **Application Load Balancer + ACM certificate + own domain**: simpler, ~$20/month even when idle.
+
+The per-environment password moves into an axum middleware in the app either way.
+
+## Decision
+
+Pending.
