@@ -45,8 +45,16 @@ Decisions live in `docs/adr/` (index in `docs/adr/README.md`, template in `docs/
 decision is made in an issue, update its ADR to Accepted (or add a new one) and its row in the index. Never
 rewrite an Accepted ADR: supersede it with a new one. Follow the Accepted ADRs when implementing.
 
-## Lint hook
+## Hooks
 
-When Claude finishes a turn, `.claude/hooks/lint.sh` runs `cargo clippy --all-targets -- -D warnings`
-(if `backend/` changed) and `npm run typecheck` (if `frontend/` changed). If either fails, the turn
-continues so the problems get fixed. It only checks; it never reformats.
+Claude Code runs these from `.claude/settings.json`, locally and in the GitHub workflow. They only check; they never
+reformat.
+
+- **Finishing a turn:** `.claude/hooks/lint.sh` runs `cargo clippy --all-targets -- -D warnings` (if `backend/`
+  changed) and `npm run typecheck` (if `frontend/` changed). If either fails, the turn continues so the problems
+  get fixed.
+- **`git push`:** `.claude/hooks/pr-gate.sh` runs the unit tests of the side that changed since the last push
+  (`cargo test -- --skip db::`, `npm test`) and blocks the push if they fail.
+- **`gh pr ready`:** the same hook first asks, once per branch, for a scout-rule cleanup pass over the whole PR,
+  then runs everything CI runs (clippy, all backend tests with Postgres, frontend type check, tests and build)
+  and blocks marking the PR ready until they pass.

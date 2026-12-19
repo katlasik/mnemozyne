@@ -56,7 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
-          STALE_MINUTES: 60
+          # longer than the claude job's timeout, so a run still in progress is never taken for a dead one
+          STALE_MINUTES: 75
         run: |
           if [ -n "$NUMBER" ]; then
             echo "numbers=[$NUMBER]" >> "$GITHUB_OUTPUT"
@@ -103,7 +104,23 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Claude's own limit is on its step, so the steps below still get time to record a failed run.
-    timeout-minutes: 50
+    timeout-minutes: 65
+    # The hooks in .claude/settings.json run the tests before `git push` and everything CI runs before
+    # `gh pr ready`; the db:: tests need this Postgres (DATABASE_URL in .cargo/config.toml points at it).
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: mnemozyne
+          POSTGRES_PASSWORD: mnemozyne
+          POSTGRES_DB: mnemozyne
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mnemozyne"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     env:
       GH_TOKEN: ${{ github.token }}
       NUMBER: ${{ matrix.number }}
@@ -111,6 +128,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      # The same toolchain as CI, so Claude and its hooks can build, lint and test
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake clang libclang-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
 
       - name: Announce the resume
         if: needs.targets.outputs.resume == 'true'
@@ -134,7 +164,7 @@ jobs:
 
       - id: claude
         uses: anthropics/claude-code-action@v1
-        timeout-minutes: 45
+        timeout-minutes: 60
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           exclude_comments_by_actor: "*[bot]"
@@ -159,7 +189,9 @@ jobs:
               step works, then work in small steps: after each one, verify it per the backend/frontend
               skills, commit, push, and post a short comment on the issue (what is done, what is next).
               Mark the PR ready (`gh pr ready`) when everything is done and verified, and only then: a ready
-              PR labels the issue "ready for review", anything else "waiting for feedback".
+              PR labels the issue "ready for review", anything else "waiting for feedback". Hooks run the unit
+              tests before each `git push` and, before `gh pr ready`, ask for a cleanup pass and then run all
+              of CI's checks: when one blocks the command, do what it says and run the command again.
             - Comment or review on a PR: apply the requested changes to that PR's branch, committing,
               pushing and commenting after each step in the same way.
             - Asked to continue: check out the existing `claude/issue-<n>` branch and pick up from the last
