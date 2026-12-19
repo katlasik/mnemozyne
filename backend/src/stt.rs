@@ -102,10 +102,7 @@ pub fn rms(audio: &[f32]) -> f32 {
 }
 
 pub fn decode_f32le(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect()
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
 }
 
 /// The recording as a mono 32-bit float WAV at SAMPLE_RATE: lossless, and any audio player opens it.
