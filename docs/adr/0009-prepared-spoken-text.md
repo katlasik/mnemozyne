@@ -1,6 +1,6 @@
 # 0009. Prepare spoken text and explanations in advance
 
-- Status: Proposed (issue #1, decision 5)
+- Status: Rejected in favour of [0015](0015-cached-llm-text-in-dynamodb.md) (issue #1, decision 5)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
@@ -14,8 +14,5 @@ Add three prepared fields per question (spoken question, explanation, spoken exp
 
 ## Decision
 
-Pending.
+Rejected: instead of prepared columns, LLM-generated text is cached on first use ([0015](0015-cached-llm-text-in-dynamodb.md)).
 
-## Consequences (if accepted)
-
-- A database migration and a `prepare` command; saving in `/admin` needs the model available.

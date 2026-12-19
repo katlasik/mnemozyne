@@ -1,6 +1,6 @@
 # 0011. HTTPS entry point
 
-- Status: Proposed (issue #1, decision 3)
+- Status: Accepted (issue #1, decision 3)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
@@ -17,4 +17,9 @@ The per-environment password moves into an axum middleware in the app either way
 
 ## Decision
 
-Pending.
+We will use API Gateway HTTP API → VPC link → Cloud Map → app (option 1), with the per-environment password checked by an axum middleware in the app. A custom domain can be attached later.
+
+## Consequences
+
+- No fixed cost while idle; an AWS-provided URL until a domain is attached.
+- Requests must finish within 30 s and stay under 10 MB.

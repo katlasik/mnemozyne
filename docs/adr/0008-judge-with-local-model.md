@@ -1,6 +1,6 @@
 # 0008. Judge answers with a small local model in Ollama
 
-- Status: Proposed (part of issue #1, decision 1)
+- Status: Accepted (part of issue #1, decision 1)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
@@ -17,8 +17,8 @@ Recommended: 1, with 2 kept as a configuration option.
 
 ## Decision
 
-Pending.
+We will judge with a small model in Ollama, running as the judge worker inside AWS (option 1). `OpenAiJudge` stays available as a configuration option for other deployments.
 
-## Consequences (if accepted)
+## Consequences
 
 - The judge model is baked into the worker image; model choice is a separate, later decision.

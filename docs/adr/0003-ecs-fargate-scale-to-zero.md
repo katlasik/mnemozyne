@@ -1,6 +1,6 @@
 # 0003. Run on AWS ECS Fargate, with Whisper and judge scaling to zero
 
-- Status: Proposed (issue #1, decision 1)
+- Status: Accepted (issue #1, decision 1)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
@@ -17,9 +17,9 @@ Recommended: 2.
 
 ## Decision
 
-Pending.
+We will run on ECS Fargate (ARM) in `eu-central-1`: a small always-on app service, with Whisper and the judge as separate worker services that scale between 0 and N tasks ([0004](0004-whisper-and-judge-requests-over-sqs.md)). The earlier EC2 drafts on `main` will be replaced.
 
-## Consequences (if accepted)
+## Consequences
 
 - Cost follows usage; the first game after idle waits for a cold start, hidden behind a "preparing…" screen.
 - More services and images to run; Whisper must move out of the app process (see [0004](0004-whisper-and-judge-requests-over-sqs.md)).

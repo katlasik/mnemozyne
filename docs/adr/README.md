@@ -6,15 +6,17 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted |
-| [0003](0003-ecs-fargate-scale-to-zero.md) | Run on AWS ECS Fargate, with Whisper and judge scaling to zero | Proposed |
+| [0003](0003-ecs-fargate-scale-to-zero.md) | Run on AWS ECS Fargate, with Whisper and judge scaling to zero | Accepted |
 | [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS | Accepted |
 | [0005](0005-audio-inline-in-messages.md) | Carry audio inline in SQS messages | Accepted |
 | [0006](0006-external-services-behind-traits.md) | Put speech-to-text, judge and job transport behind traits | Accepted |
 | [0007](0007-whisper-runs-on-the-server.md) | Run Whisper on the server, not in the browser | Accepted |
-| [0008](0008-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Proposed |
-| [0009](0009-prepared-spoken-text.md) | Prepare spoken text and explanations in advance | Proposed |
-| [0010](0010-production-database.md) | Production database | Proposed |
-| [0011](0011-https-entry-point.md) | HTTPS entry point | Proposed |
-| [0012](0012-whisper-model-and-size.md) | Whisper model and worker size | Proposed |
-| [0013](0013-environments-and-timers.md) | Environments: production, on-demand test, PR previews | Proposed |
-| [0014](0014-production-releases.md) | Production releases | Proposed |
+| [0008](0008-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted |
+| [0009](0009-prepared-spoken-text.md) | Prepare spoken text and explanations in advance | Rejected |
+| [0010](0010-production-database.md) | Production database | Accepted |
+| [0011](0011-https-entry-point.md) | HTTPS entry point | Accepted |
+| [0012](0012-whisper-model-and-size.md) | Whisper model and worker size | Accepted |
+| [0013](0013-environments-and-timers.md) | Environments: production, on-demand test, PR previews | Accepted |
+| [0014](0014-production-releases.md) | Production releases | Accepted |
+| [0015](0015-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
+| [0016](0016-infrastructure-changes-through-github-actions.md) | Change infrastructure only through GitHub Actions | Accepted |
