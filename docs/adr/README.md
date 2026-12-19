@@ -20,3 +20,4 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0014](0014-production-releases.md) | Production releases | Accepted |
 | [0015](0015-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
 | [0016](0016-infrastructure-changes-through-github-actions.md) | Change infrastructure only through GitHub Actions | Accepted |
+| [0017](0017-test-database-is-throwaway.md) | Test database is throwaway, no EFS | Accepted |
