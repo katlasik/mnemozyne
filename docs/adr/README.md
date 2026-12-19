@@ -17,7 +17,8 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0011](0011-https-entry-point.md) | HTTPS entry point | Accepted |
 | [0012](0012-whisper-model-and-size.md) | Whisper model and worker size | Accepted |
 | [0013](0013-environments-and-timers.md) | Environments: production, on-demand test, PR previews | Accepted |
-| [0014](0014-production-releases.md) | Production releases | Accepted |
+| [0014](0014-production-releases.md) | Production releases | Superseded by 0018 |
 | [0015](0015-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
-| [0016](0016-infrastructure-changes-through-github-actions.md) | Change infrastructure only through GitHub Actions | Accepted |
+| [0016](0016-infrastructure-changes-through-github-actions.md) | Change infrastructure only through GitHub Actions | Accepted (amended by 0018) |
 | [0017](0017-test-database-is-throwaway.md) | Test database is throwaway, no EFS | Accepted |
+| [0018](0018-releases-by-anyone-with-write-access.md) | Releases by anyone with write access; CODEOWNERS review for risky paths | Accepted |
