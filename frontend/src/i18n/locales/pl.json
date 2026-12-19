@@ -23,7 +23,7 @@
     "verdict": {
       "good": "Dobrze!",
       "bad": "Źle. Poprawna odpowiedź: {{expected}}",
-      "error": "Błąd serwera — nie udało się ocenić odpowiedzi (czy Ollama działa?)"
+      "error": "Błąd serwera — nie udało się ocenić odpowiedzi (czy model językowy jest dostępny?)"
     },
     "finalScore": "Wynik: {{score}} / {{total}}",
     "wrongAnswers": "Błędne odpowiedzi",
