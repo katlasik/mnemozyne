@@ -13,8 +13,6 @@ const NO_SPEECH_PROB: f32 = 0.6;
 /// Quiet recordings are amplified so their peak reaches this level (never attenuated).
 const TARGET_PEAK: f32 = 0.9;
 const MAX_GAIN: f32 = 10.0;
-/// Beam search is noticeably more accurate than greedy decoding and cheap on clips this short.
-const DEFAULT_BEAM_SIZE: i32 = 5;
 
 pub struct Transcriber {
     // whisper.cpp state is not reentrant; requests are serialized through this lock
@@ -23,14 +21,10 @@ pub struct Transcriber {
 }
 
 impl Transcriber {
-    pub fn load(model_path: &str) -> anyhow::Result<Self> {
+    pub fn load(model_path: &str, beam_size: i32) -> anyhow::Result<Self> {
         let ctx = WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
             .with_context(|| format!("cannot load whisper model {model_path}"))?;
         let state = ctx.create_state().context("cannot create whisper state")?;
-        let beam_size = std::env::var("WHISPER_BEAM")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_BEAM_SIZE);
         Ok(Self { state: Mutex::new(state), beam_size })
     }
 

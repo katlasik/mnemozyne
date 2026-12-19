@@ -58,7 +58,7 @@ The code is hand-formatted to ~120 columns and there is no `rustfmt.toml`. `carg
 
 **Language.** Text players hear or see (prompts, TTS input, judge prompt) is Polish. Logs, errors, comments and test names are English.
 
-**Config.** Every setting is an env var with a default (`env::var(..).unwrap_or_else(..)`). When you add one, add a row to the README's "Configuration (env vars)" table.
+**Config.** Every setting is a field of the tryphon `RawConfig` in `config.rs` (never `std::env::var` elsewhere), with `#[default(..)]` where it has one; cross-field checks go in `Config::from_raw`. When you add one, add a test and a row to the README's "Configuration (env vars)" table.
 
 **Dependencies.** Ask before adding a crate. Prefer what's already in `backend/Cargo.toml` (`reqwest` with rustls, `serde_json`, `chrono`, `rand`).
 

@@ -1,8 +1,9 @@
 mod admin;
+mod config;
 mod db;
 mod stt;
 
-use std::{env, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::{bail, Context};
 use axum::{
@@ -19,11 +20,10 @@ use tower_http::{
     set_header::SetResponseHeader,
 };
 
+use config::{Config, Env, Llm};
 use stt::Transcriber;
 
 const ROUND_SIZE: usize = 40;
-/// Matches docker-compose.yml.
-const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne";
 /// Longest recording accepted by /api/answer, in seconds.
 const MAX_AUDIO_SECS: usize = 15;
 /// Longest text accepted by /api/tts, in characters.
@@ -70,9 +70,6 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     }
     h
 }
-
-/// Directory holding the built frontend (`npm run build` in frontend/).
-const DEFAULT_STATIC_DIR: &str = "frontend/dist";
 
 /// Serves the built single-page app. Unknown paths get index.html so client-side routes such as
 /// /admin work on reload. Vite puts a content hash in asset file names, so a rebuilt frontend is
@@ -130,37 +127,6 @@ struct AppState {
     inbox_dir: std::path::PathBuf,
 }
 
-/// The LLM that judges answers and prepares text for speech.
-enum Llm {
-    /// A local Ollama server (OLLAMA_URL, OLLAMA_MODEL): the default, keeps everything on the machine.
-    Ollama { url: String, model: String },
-    /// A hosted OpenAI-compatible chat completions API such as Groq (LLM_API_URL, LLM_API_KEY, LLM_API_MODEL),
-    /// used instead of Ollama when LLM_API_URL is set. The model must support strict JSON-schema replies.
-    Api { url: String, key: String, model: String, reasoning_effort: Option<String> },
-}
-
-impl Llm {
-    fn from_env() -> anyhow::Result<Self> {
-        let Some(url) = env::var("LLM_API_URL").ok().filter(|u| !u.is_empty()) else {
-            return Ok(Llm::Ollama {
-                url: env::var("OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
-                model: env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen4".into()),
-            });
-        };
-        let key = env::var("LLM_API_KEY").context("LLM_API_URL is set, so LLM_API_KEY must be too")?;
-        let model = env::var("LLM_API_MODEL").context("LLM_API_URL is set, so LLM_API_MODEL must be too")?;
-        // thinking models would reason before the JSON, which only adds latency; the switch is provider-specific
-        let reasoning_effort = env::var("LLM_API_REASONING_EFFORT").ok().filter(|v| !v.is_empty());
-        Ok(Llm::Api { url: url.trim_end_matches('/').into(), key, model, reasoning_effort })
-    }
-
-    fn model(&self) -> &str {
-        match self {
-            Llm::Ollama { model, .. } | Llm::Api { model, .. } => model,
-        }
-    }
-}
-
 #[derive(Deserialize)]
 struct TtsRequest {
     text: String,
@@ -210,33 +176,22 @@ struct AnswerResponse {
     verdict: JudgeResponse,
 }
 
-/// Replaces the password in a `scheme://user:password@host/...` URL so it can be printed.
-fn redact_password(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
-    let Some((userinfo, host)) = rest.split_once('@') else { return url.into() };
-    match userinfo.split_once(':') {
-        Some((user, _)) => format!("{scheme}://{user}:***@{host}"),
-        None => url.into(),
-    }
-}
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let config = Config::load()?;
+
     // bind first so a busy port fails fast, before the models are loaded
-    let addr = env::var("BIND").unwrap_or_else(|_| "127.0.0.1:3000".into());
-    let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| {
+    let addr = &config.bind;
+    let listener = tokio::net::TcpListener::bind(addr).await.with_context(|| {
         format!("cannot listen on {addr} — is another Mnemozyne already running? (set BIND to use another port)")
     })?;
 
-    let db_url = env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.into());
-    let db = db::connect(&db_url)
+    let db = db::connect(&config.database_url)
         .await
-        .with_context(|| {
-            format!("cannot use the database at {} — is it running? (docker compose up -d)", redact_password(&db_url))
-        })?;
-    if env::var("APP_ENV").is_ok_and(|v| v == "dev") {
-        let path = env::var("QUESTIONS_FILE").unwrap_or_else(|_| "questions.jsonl".into());
-        let seeded = db::seed_if_empty(&db, &load_questions(&path)?)
+        .context("cannot use the database — is it running? (docker compose up -d)")?;
+    if config.app_env == Env::Dev {
+        let path = &config.questions_file;
+        let seeded = db::seed_if_empty(&db, &load_questions(path)?)
             .await
             .with_context(|| format!("seeding from {path} failed"))?;
         if seeded > 0 {
@@ -244,13 +199,10 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    let piper_url = env::var("PIPER_URL").unwrap_or_else(|_| "http://127.0.0.1:5005".into());
-    let piper_voice = env::var("PIPER_VOICE").unwrap_or_else(|_| "pl_PL-mc_speech-medium".into());
-    ensure_piper(&piper_url, &piper_voice).await;
+    ensure_piper(&config.piper_url, &config.piper_voice, &config.piper_python).await;
 
-    let whisper_model = env::var("WHISPER_MODEL")
-        .unwrap_or_else(|_| "models/ggml-large-v3-turbo-q5_0.bin".into());
-    let transcriber = Transcriber::load(&whisper_model)?;
+    let whisper_model = &config.whisper_model;
+    let transcriber = Transcriber::load(whisper_model, config.whisper_beam)?;
     if let Err(e) = transcriber.warm_up() {
         eprintln!("whisper warm-up failed: {e:#}");
     }
@@ -263,11 +215,11 @@ async fn main() -> anyhow::Result<()> {
             .timeout(HTTP_TIMEOUT)
             .build()
             .context("cannot build the HTTP client")?,
-        llm: Llm::from_env()?,
-        piper_url,
-        piper_voice,
+        llm: config.llm,
+        piper_url: config.piper_url,
+        piper_voice: config.piper_voice,
         transcriber,
-        inbox_dir: env::var("INBOX_DIR").unwrap_or_else(|_| "inbox".into()).into(),
+        inbox_dir: config.inbox_dir.into(),
     });
 
     let app = Router::new()
@@ -279,9 +231,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(admin::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
-        .fallback_service(frontend(
-            &env::var("STATIC_DIR").unwrap_or_else(|_| DEFAULT_STATIC_DIR.into()),
-        ))
+        .fallback_service(frontend(&config.static_dir))
         .with_state(state.clone());
 
     // load the judge model into memory now rather than on the first answer
@@ -304,14 +254,11 @@ async fn main() -> anyhow::Result<()> {
 /// Starts the Piper TTS server in the background unless one already answers at `url`.
 /// It is left running on purpose: it outlives server restarts (e.g. under bacon), and the next
 /// start finds and reuses it. Set PIPER_PYTHON to "" to never start it.
-async fn ensure_piper(url: &str, voice: &str) {
+async fn ensure_piper(url: &str, voice: &str, python: &str) {
     if reachable(url).await {
         return;
     }
-    let python = env::var("PIPER_PYTHON").unwrap_or_else(|_| {
-        format!("{}/.local/share/uv/tools/piper-tts/bin/python", env::var("HOME").unwrap_or_default())
-    });
-    if python.is_empty() || !std::path::Path::new(&python).exists() {
+    if python.is_empty() || !std::path::Path::new(python).exists() {
         eprintln!("Piper not running at {url} and {python:?} not found — the game will be silent");
         return;
     }
@@ -320,7 +267,7 @@ async fn ensure_piper(url: &str, voice: &str) {
         return;
     };
     let args = ["-m", "piper.http_server", "--data-dir", "models", "-m", voice, "--host", "127.0.0.1", "--port", port];
-    if !spawn_logged("Piper", &python, &args, "piper.log") {
+    if !spawn_logged("Piper", python, &args, "piper.log") {
         return;
     }
     // the voice model takes a moment to load
@@ -697,13 +644,6 @@ async fn post_json(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn redacts_database_password() {
-        assert_eq!(redact_password("postgres://u:secret@db:5432/m?sslmode=require"), "postgres://u:***@db:5432/m?sslmode=require");
-        assert_eq!(redact_password("postgres://u@db/m"), "postgres://u@db/m");
-        assert_eq!(redact_password("not a url"), "not a url");
-    }
 
     fn tour_de_ski() -> Question {
         Question {

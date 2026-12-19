@@ -125,21 +125,26 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 
 | Variable         | Default                                  |
 |------------------|------------------------------------------|
+| `APP_ENV`        | `prod`; `dev` seeds an empty database from `QUESTIONS_FILE` (any other value is an error) |
+| `DATABASE_URL`   | `postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne` (matches `docker-compose.yml`) |
 | `QUESTIONS_FILE` | `questions.jsonl`                        |
 | `WHISPER_MODEL`  | `models/ggml-large-v3-turbo-q5_0.bin`    |
-| `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster) |
+| `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster; a value that is not a number is an error) |
 | `OLLAMA_MODEL`   | `qwen4`                                  |
 | `OLLAMA_URL`     | `http://localhost:11434`                 |
-| `LLM_API_URL`    | unset; set it to use a hosted OpenAI-compatible API instead of Ollama, e.g. `https://api.groq.com/openai/v1` |
+| `LLM_API_URL`    | unset or empty; set it to use a hosted OpenAI-compatible API instead of Ollama, e.g. `https://api.groq.com/openai/v1` |
 | `LLM_API_KEY`    | unset (required with `LLM_API_URL`)      |
 | `LLM_API_MODEL`  | unset (required with `LLM_API_URL`); the model must support strict JSON-schema replies, e.g. `qwen/qwen3.8-27b` on Groq |
-| `LLM_API_REASONING_EFFORT` | unset; sent as `reasoning_effort` so thinking models skip reasoning (`none` for Qwen models on Groq) |
+| `LLM_API_REASONING_EFFORT` | unset or empty; sent as `reasoning_effort` so thinking models skip reasoning (`none` for Qwen models on Groq) |
 | `PIPER_URL`      | `http://127.0.0.1:5005`                  |
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
-| `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper) |
+| `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper); `$HOME` is only used for this default |
 | `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
+
+All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
+listing every bad variable.
 
 Answers are judged only by the LLM. If Ollama is unreachable, the answer endpoints return `503` and
 the game shows that the answer could not be judged. The answer isn't scored, so make sure `ollama serve` is running.
