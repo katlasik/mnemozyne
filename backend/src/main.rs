@@ -44,6 +44,17 @@ const TOO_GENERAL_PREFIX: &str = "Za mało konkretnie — ";
 #[cfg(test)]
 const BUNDLED_QUESTIONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../questions.jsonl");
 
+/// Whether the question bank is here. It is kept out of the repo, so CI and fresh clones don't have it: tests of
+/// the bank itself return early there instead of failing.
+#[cfg(test)]
+fn bundled_bank_present() -> bool {
+    let present = std::path::Path::new(BUNDLED_QUESTIONS).exists();
+    if !present {
+        eprintln!("skipped: no question bank at {BUNDLED_QUESTIONS} (it is kept out of the repo)");
+    }
+    present
+}
+
 #[derive(Clone, Deserialize, sqlx::FromRow)]
 struct Question {
     /// Stable id stored in the file — initially the hash of the question text (see `question_id`),
@@ -849,8 +860,9 @@ mod tests {
 
     #[test]
     fn whisper_prompt_ends_with_the_answer() {
-        let bank = load_questions(crate::BUNDLED_QUESTIONS).unwrap();
-        for q in bank.iter().take(50) {
+        let raw = r#"{"question": "Ile to dwa plus dwa?", "answer": "cztery"}
+{"question": "Stolica Polski?", "answer": "Warszawa"}"#;
+        for q in &parse_questions(raw).unwrap() {
             let prompt = whisper_prompt(q);
             assert!(prompt.starts_with(&q.question), "{prompt}");
             assert!(prompt.ends_with(&q.answer), "{prompt}");
@@ -859,6 +871,9 @@ mod tests {
 
     #[test]
     fn bundled_questions_load() {
+        if !crate::bundled_bank_present() {
+            return;
+        }
         assert!(!load_questions(crate::BUNDLED_QUESTIONS).unwrap().is_empty());
     }
 
@@ -882,6 +897,9 @@ mod tests {
     #[test]
     fn bundled_ids_match_the_question_hash() {
         // true right after ids were added; an edited question may legitimately diverge later
+        if !crate::bundled_bank_present() {
+            return;
+        }
         let raw = std::fs::read_to_string(crate::BUNDLED_QUESTIONS).unwrap();
         let first: serde_json::Value = serde_json::from_str(raw.lines().next().unwrap()).unwrap();
         assert_eq!(first["id"], question_id(first["question"].as_str().unwrap()));
