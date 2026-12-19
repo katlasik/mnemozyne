@@ -1,0 +1,61 @@
+name: Claude
+
+# Claude responds to every new issue and every comment from the maintainer, no @claude needed.
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+# One run at a time per issue/PR; later comments queue instead of racing on the same branch.
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+  actions: read
+
+jobs:
+  claude:
+    # Public repo: only the maintainer triggers runs; bots (Claude itself) never do, so it can't loop.
+    if: github.event.sender.type != 'Bot' && github.actor == 'katlasik'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          exclude_comments_by_actor: "*[bot]"
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+          prompt: |
+            REPO: ${{ github.repository }}
+            NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+            EVENT: ${{ github.event_name }}
+
+            Something new just happened on #${{ github.event.issue.number || github.event.pull_request.number }}.
+            Read the whole thread first (`gh issue view <n> --comments`, or `gh pr view <n> --comments`
+            and `gh pr diff <n>` for a pull request), including your own earlier comments, and respond to
+            the newest message. Follow CLAUDE.md, in particular "Working through GitHub issues":
+            discuss and ask until the maintainer explicitly asks you to implement.
+
+            - New issue or discussion: reply in a comment (summary, open questions, proposed plan).
+            - Explicit go-ahead on an issue: implement on a new branch, verify per the backend/frontend
+              skills, push, and open a PR with `gh pr create` whose body says "Closes #<n>".
+            - Comment or review on a PR: apply the requested changes to that PR's branch and push.
+
+            Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
+            The repo is public: never put secrets, keys or IP addresses in comments, commits or PRs.
