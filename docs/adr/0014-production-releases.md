@@ -1,6 +1,6 @@
 # 0014. Production releases
 
-- Status: Accepted (issue #1, decision 8)
+- Status: Superseded by [0018](0018-releases-by-anyone-with-write-access.md) (issue #1, decision 8)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
