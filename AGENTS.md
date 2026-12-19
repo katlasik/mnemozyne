@@ -39,6 +39,9 @@ maintainer explicitly asks for it (e.g. "implement this"). Until then, reply in 
 answers, point out what is still open, ask questions. The repo is public, so never put secrets, keys or
 IP addresses in issues or PRs.
 
+Never add attribution to commits, PRs, issues or comments: no "Generated with Claude Code" line and no
+`Co-Authored-By` trailer (`.claude/settings.json` turns Claude Code's own off).
+
 ## Architecture decision records
 
 Decisions live in `docs/adr/` (index in `docs/adr/README.md`, template in `docs/adr/template.md`). When a
