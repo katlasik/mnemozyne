@@ -1,6 +1,6 @@
 name: Claude
 
-# Claude responds to every new issue and every comment from the maintainer, no @claude needed.
+# Claude responds to every new issue from the maintainer; on comments and reviews only when tagged with @claude.
 on:
   issues:
     types: [opened]
@@ -26,7 +26,12 @@ permissions:
 jobs:
   claude:
     # Public repo: only the maintainer triggers runs; bots (Claude itself) never do, so it can't loop.
-    if: github.event.sender.type != 'Bot' && github.actor == 'katlasik'
+    if: >-
+      github.event.sender.type != 'Bot' && github.actor == 'katlasik' && (
+        github.event_name == 'issues' ||
+        contains(github.event.comment.body, '@claude') ||
+        contains(github.event.review.body, '@claude')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
