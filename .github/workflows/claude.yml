@@ -1,6 +1,14 @@
 name: Claude
 
 # Claude responds to every new issue from the maintainer; on comments and reviews only when tagged with @claude.
+#
+# Each issue or PR Claude works on carries one state label, set by this workflow:
+#   claude-working               a run is in progress
+#   claude-waiting-for-feedback  the run finished and Claude is waiting for the maintainer (an answer, a go-ahead)
+#   claude-ready-for-review      the run finished with a PR marked ready for review
+#   claude-interrupted           the run stopped early (turn, time or usage limit, or an error)
+# Every hour the interrupted ones are resumed, so work cut off by the plan's usage limit carries on once it resets,
+# as are working ones whose run died without a word. Remove the label to stop the retries.
 on:
   issues:
     types: [opened]
@@ -10,11 +18,9 @@ on:
     types: [created]
   pull_request_review:
     types: [submitted]
-
-# One run at a time per issue/PR; later comments queue instead of racing on the same branch.
-concurrency:
-  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: false
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -23,44 +29,192 @@ permissions:
   id-token: write
   actions: read
 
+env:
+  INTERRUPTED_LABEL: claude-interrupted
+  WORKING_LABEL: claude-working
+  WAITING_LABEL: claude-waiting-for-feedback
+  READY_LABEL: claude-ready-for-review
+
 jobs:
-  claude:
+  # The issues and PRs to work on: the one the event is about, or on the schedule the interrupted (and stuck) ones.
+  targets:
     # Public repo: only the maintainer triggers runs; bots (Claude itself) never do, so it can't loop.
     if: >-
-      github.event.sender.type != 'Bot' && github.actor == 'katlasik' && (
-        github.event_name == 'issues' ||
-        contains(github.event.comment.body, '@claude') ||
-        contains(github.event.review.body, '@claude')
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (
+        github.event.sender.type != 'Bot' && github.actor == 'katlasik' && (
+          github.event_name == 'issues' ||
+          contains(github.event.comment.body, '@claude') ||
+          contains(github.event.review.body, '@claude')
+        )
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    outputs:
+      numbers: ${{ steps.find.outputs.numbers }}
+      resume: ${{ steps.find.outputs.resume }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          STALE_MINUTES: 60
+        run: |
+          if [ -n "$NUMBER" ]; then
+            echo "numbers=[$NUMBER]" >> "$GITHUB_OUTPUT"
+            echo "resume=false" >> "$GITHUB_OUTPUT"
+          else
+            # Interrupted issues and PRs (the issues API lists pull requests too), resumed only once their branch
+            # has gone quiet: no commit for STALE_MINUTES, so nothing (a run, or the maintainer) is still pushing.
+            now=$(date +%s)
+            numbers=()
+            # A working label older than the job's timeout means the runner died before it could record the end.
+            for n in $(gh api "repos/$GITHUB_REPOSITORY/issues?labels=$WORKING_LABEL&state=open&per_page=100" --jq '.[].number'); do
+              since=$(gh api "repos/$GITHUB_REPOSITORY/issues/$n/events" --paginate \
+                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$WORKING_LABEL\") | .created_at" | tail -n 1)
+              if [ -n "$since" ] && [ $(( now - $(date -d "$since" +%s) )) -ge $(( STALE_MINUTES * 60 )) ]; then
+                echo "#$n: working since $since, its run is gone"
+                numbers+=("$n")
+              fi
+            done
+            for n in $(gh api "repos/$GITHUB_REPOSITORY/issues?labels=$INTERRUPTED_LABEL&state=open&per_page=100" --jq '.[].number'); do
+              branch=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName 2>/dev/null || echo "claude/issue-$n")
+              last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .commit.committer.date 2>/dev/null || true)
+              if [ -n "$last" ] && [ $(( now - $(date -d "$last" +%s) )) -lt $(( STALE_MINUTES * 60 )) ]; then
+                echo "#$n: $branch had a commit at $last, not stale yet"
+                continue
+              fi
+              numbers+=("$n")
+            done
+            echo "numbers=$(printf '%s\n' "${numbers[@]}" | jq -cs 'map(select(. != null))')" >> "$GITHUB_OUTPUT"
+            echo "resume=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  claude:
+    needs: targets
+    if: needs.targets.outputs.numbers != '[]'
+    strategy:
+      matrix:
+        number: ${{ fromJSON(needs.targets.outputs.numbers) }}
+      # One resume at a time, so a usage limit that hasn't reset yet stops them all in turn, cheaply.
+      max-parallel: 1
+      fail-fast: false
+    # One run at a time per issue/PR; later comments queue instead of racing on the same branch.
+    concurrency:
+      group: claude-${{ matrix.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # Claude's own limit is on its step, so the steps below still get time to record a failed run.
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NUMBER: ${{ matrix.number }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - uses: anthropics/claude-code-action@v1
+      - name: Announce the resume
+        if: needs.targets.outputs.resume == 'true'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "🔄 Resuming the interrupted Claude run: picking up from the last pushed step.
+          Log: $RUN_URL"
+
+      - name: Mark as working
+        run: |
+          create() { gh label create "$1" --repo "$GITHUB_REPOSITORY" --force --color "$2" --description "$3"; }
+          create "$WORKING_LABEL" FBCA04 "Claude is working on it"
+          create "$WAITING_LABEL" 0E8A16 "Claude is waiting for the maintainer's feedback"
+          create "$READY_LABEL" 1D76DB "Claude's PR is ready for review"
+          create "$INTERRUPTED_LABEL" D93F0B "Claude stopped early; resumed hourly until it finishes"
+          for l in "$WAITING_LABEL" "$READY_LABEL" "$INTERRUPTED_LABEL"; do
+            gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "$l" >/dev/null 2>&1 || true
+          done
+          gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "$WORKING_LABEL"
+
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        timeout-minutes: 45
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 80
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
-            NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+            NUMBER: ${{ matrix.number }}
             EVENT: ${{ github.event_name }}
+            RESUME: ${{ needs.targets.outputs.resume }}
 
-            Something new just happened on #${{ github.event.issue.number || github.event.pull_request.number }}.
+            Something new just happened on #${{ matrix.number }}.
             Read the whole thread first (`gh issue view <n> --comments`, or `gh pr view <n> --comments`
             and `gh pr diff <n>` for a pull request), including your own earlier comments, and respond to
-            the newest message. Follow CLAUDE.md, in particular "Working through GitHub issues":
+            the newest message. Follow AGENTS.md, in particular "Working through GitHub issues":
             discuss and ask until the maintainer explicitly asks you to implement.
 
             - New issue or discussion: reply in a comment (summary, open questions, proposed plan).
-            - Explicit go-ahead on an issue: implement on a new branch, verify per the backend/frontend
-              skills, push, and open a PR with `gh pr create` whose body says "Closes #<n>".
-            - Comment or review on a PR: apply the requested changes to that PR's branch and push.
+            - Explicit go-ahead on an issue: implement on a new branch named `claude/issue-<n>`. Push it and
+              open a draft PR with `gh pr create --draft` whose body says "Closes #<n>" as soon as the first
+              step works, then work in small steps: after each one, verify it per the backend/frontend
+              skills, commit, push, and post a short comment on the issue (what is done, what is next).
+              Mark the PR ready (`gh pr ready`) when everything is done and verified, and only then: a ready
+              PR labels the issue "ready for review", anything else "waiting for feedback".
+            - Comment or review on a PR: apply the requested changes to that PR's branch, committing,
+              pushing and commenting after each step in the same way.
+            - Asked to continue: check out the existing `claude/issue-<n>` branch and pick up from the last
+              progress comment instead of starting over.
+            - RESUME is true: your last run here was interrupted (turn, time or usage limit) and this is the
+              scheduled resume. Treat it as "Asked to continue": carry on with the work the maintainer already
+              asked for and start nothing new.
 
-            Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
+            This run is limited in turns and time and may stop at any moment, so never keep more than one
+            step of work unpushed. Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
             The repo is public: never put secrets, keys or IP addresses in comments, commits or PRs.
+
+      # The end state, from facts rather than from what Claude wrote: a finished run with a PR marked ready is
+      # ready for review, any other finished run waits for the maintainer, and a run that didn't finish is
+      # interrupted. Claude stops without a word when it hits a limit, so that case is also said on the issue,
+      # once: failed resumes only keep the label.
+      - name: Record the end state
+        if: always()
+        env:
+          OUTCOME: ${{ steps.claude.outcome }}
+          RESUME: ${{ needs.targets.outputs.resume }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Leave exactly one state label on issue or PR $1: $2.
+          set_state() {
+            for l in "$WORKING_LABEL" "$WAITING_LABEL" "$READY_LABEL" "$INTERRUPTED_LABEL"; do
+              [ "$l" = "$2" ] || gh issue edit "$1" --repo "$GITHUB_REPOSITORY" --remove-label "$l" >/dev/null 2>&1 || true
+            done
+            gh issue edit "$1" --repo "$GITHUB_REPOSITORY" --add-label "$2"
+          }
+
+          if [ "$OUTCOME" = "success" ]; then
+            # The PR for this run: the run's own PR, or the open one from the issue's branch.
+            pr=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json number,isDraft --jq '"\(.number) \(.isDraft)"' 2>/dev/null ||
+              gh pr list --repo "$GITHUB_REPOSITORY" --head "claude/issue-$NUMBER" --state open --json number,isDraft \
+                --jq '.[0] // empty | "\(.number) \(.isDraft)"')
+            read -r pr_number pr_draft <<< "$pr"
+            state=$WAITING_LABEL
+            [ "$pr_draft" = "false" ] && state=$READY_LABEL
+            set_state "$NUMBER" "$state"
+            [ -n "$pr_number" ] && [ "$pr_number" != "$NUMBER" ] && set_state "$pr_number" "$state"
+            exit 0
+          fi
+
+          set_state "$NUMBER" "$INTERRUPTED_LABEL"
+          [ "$RESUME" = "true" ] && exit 0
+
+          reason="it failed or was stopped (time limit, usage limit or an error)"
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
+            case "$(jq -r 'last | .subtype // empty' "$EXECUTION_FILE" 2>/dev/null)" in
+              error_max_turns) reason="it reached the turn limit (--max-turns)" ;;
+              error_during_execution) reason="it hit an error, possibly the plan's usage limit" ;;
+            esac
+          fi
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "⚠️ The Claude run stopped before finishing: $reason.
+          Work that was pushed is on the \`claude/issue-$NUMBER\` branch and listed in the progress comments above; anything else was lost.
+          Log: $RUN_URL. It will be resumed automatically every hour until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."
