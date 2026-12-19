@@ -1,6 +1,6 @@
 # 0011. HTTPS entry point
 
-- Status: Accepted (issue #1, decision 3)
+- Status: Accepted (issue #1, decision 3); password scope amended by [0019](0019-password-for-test-and-previews-prod-waits-for-accounts.md)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
