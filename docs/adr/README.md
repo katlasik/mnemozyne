@@ -14,7 +14,7 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0008](0008-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted |
 | [0009](0009-prepared-spoken-text.md) | Prepare spoken text and explanations in advance | Rejected |
 | [0010](0010-production-database.md) | Production database | Accepted |
-| [0011](0011-https-entry-point.md) | HTTPS entry point | Accepted |
+| [0011](0011-https-entry-point.md) | HTTPS entry point | Accepted (amended by 0019) |
 | [0012](0012-whisper-model-and-size.md) | Whisper model and worker size | Accepted |
 | [0013](0013-environments-and-timers.md) | Environments: production, on-demand test, PR previews | Accepted |
 | [0014](0014-production-releases.md) | Production releases | Superseded by 0018 |
@@ -22,3 +22,4 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0016](0016-infrastructure-changes-through-github-actions.md) | Change infrastructure only through GitHub Actions | Accepted (amended by 0018) |
 | [0017](0017-test-database-is-throwaway.md) | Test database is throwaway, no EFS | Accepted |
 | [0018](0018-releases-by-anyone-with-write-access.md) | Releases by anyone with write access; CODEOWNERS review for risky paths | Accepted |
+| [0019](0019-password-for-test-and-previews-prod-waits-for-accounts.md) | Password only for test and previews; production waits for accounts | Accepted |
