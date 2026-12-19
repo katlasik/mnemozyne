@@ -30,6 +30,9 @@ const MAX_AUDIO_SECS: usize = 15;
 const MAX_TTS_CHARS: usize = 1000;
 /// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
 const MAX_EXPLANATION_CHARS: usize = 300;
+/// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
+const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
 /// Slots such as `{question}` are filled by `fill_prompt`.
 const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
@@ -119,13 +122,43 @@ fn parse_questions(raw: &str) -> anyhow::Result<Vec<Question>> {
 struct AppState {
     db: sqlx::PgPool,
     http: reqwest::Client,
-    ollama_url: String,
-    ollama_model: String,
+    llm: Llm,
     piper_url: String,
     piper_voice: String,
     transcriber: Transcriber,
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
+}
+
+/// The LLM that judges answers and prepares text for speech.
+enum Llm {
+    /// A local Ollama server (OLLAMA_URL, OLLAMA_MODEL): the default, keeps everything on the machine.
+    Ollama { url: String, model: String },
+    /// A hosted OpenAI-compatible chat completions API such as Groq (LLM_API_URL, LLM_API_KEY, LLM_API_MODEL),
+    /// used instead of Ollama when LLM_API_URL is set. The model must support strict JSON-schema replies.
+    Api { url: String, key: String, model: String, reasoning_effort: Option<String> },
+}
+
+impl Llm {
+    fn from_env() -> anyhow::Result<Self> {
+        let Some(url) = env::var("LLM_API_URL").ok().filter(|u| !u.is_empty()) else {
+            return Ok(Llm::Ollama {
+                url: env::var("OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
+                model: env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen4".into()),
+            });
+        };
+        let key = env::var("LLM_API_KEY").context("LLM_API_URL is set, so LLM_API_KEY must be too")?;
+        let model = env::var("LLM_API_MODEL").context("LLM_API_URL is set, so LLM_API_MODEL must be too")?;
+        // thinking models would reason before the JSON, which only adds latency; the switch is provider-specific
+        let reasoning_effort = env::var("LLM_API_REASONING_EFFORT").ok().filter(|v| !v.is_empty());
+        Ok(Llm::Api { url: url.trim_end_matches('/').into(), key, model, reasoning_effort })
+    }
+
+    fn model(&self) -> &str {
+        match self {
+            Llm::Ollama { model, .. } | Llm::Api { model, .. } => model,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -177,6 +210,16 @@ struct AnswerResponse {
     verdict: JudgeResponse,
 }
 
+/// Replaces the password in a `scheme://user:password@host/...` URL so it can be printed.
+fn redact_password(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
+    let Some((userinfo, host)) = rest.split_once('@') else { return url.into() };
+    match userinfo.split_once(':') {
+        Some((user, _)) => format!("{scheme}://{user}:***@{host}"),
+        None => url.into(),
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // bind first so a busy port fails fast, before the models are loaded
@@ -188,7 +231,9 @@ async fn main() -> anyhow::Result<()> {
     let db_url = env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.into());
     let db = db::connect(&db_url)
         .await
-        .with_context(|| format!("cannot use the database at {db_url} — is it running? (docker compose up -d)"))?;
+        .with_context(|| {
+            format!("cannot use the database at {} — is it running? (docker compose up -d)", redact_password(&db_url))
+        })?;
     if env::var("APP_ENV").is_ok_and(|v| v == "dev") {
         let path = env::var("QUESTIONS_FILE").unwrap_or_else(|_| "questions.jsonl".into());
         let seeded = db::seed_if_empty(&db, &load_questions(&path)?)
@@ -212,9 +257,13 @@ async fn main() -> anyhow::Result<()> {
 
     let state = Arc::new(AppState {
         db,
-        http: reqwest::Client::new(),
-        ollama_url: env::var("OLLAMA_URL").unwrap_or_else(|_| "http://localhost:11434".into()),
-        ollama_model: env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen4".into()),
+        // hosted LLMs can stall; a hung request would leave the player's answer waiting forever
+        http: reqwest::Client::builder()
+            .connect_timeout(HTTP_CONNECT_TIMEOUT)
+            .timeout(HTTP_TIMEOUT)
+            .build()
+            .context("cannot build the HTTP client")?,
+        llm: Llm::from_env()?,
         piper_url,
         piper_voice,
         transcriber,
@@ -239,15 +288,15 @@ async fn main() -> anyhow::Result<()> {
     let warm = state.clone();
     tokio::spawn(async move {
         let probe = Question { id: String::new(), source: None, question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
-        if let Err(e) = ask_ollama(&warm, &probe, "cztery").await {
-            eprintln!("ollama warm-up failed: {e:#}");
+        if let Err(e) = ask_judge(&warm, &probe, "cztery").await {
+            eprintln!("LLM warm-up failed: {e:#}");
         }
     });
 
     println!(
         "Mnemozyne: {} questions in the database, whisper {whisper_model}, judge model {} — open http://{addr}",
         db::count(&state.db).await.unwrap_or(-1),
-        state.ollama_model
+        state.llm.model()
     );
     axum::serve(listener, app).await.context("server failed")
 }
@@ -336,7 +385,7 @@ fn whisper_prompt(q: &Question) -> String {
 
 /// Speech for `text` as WAV, synthesized by the local Piper server. 503 when Piper is not running
 /// (the line is then not spoken). The LLM first rewrites the text into the
-/// words to say (Piper spells "XX" letter by letter); without Ollama the text is spoken as it is.
+/// words to say (Piper spells "XX" letter by letter); without the LLM the text is spoken as it is.
 async fn tts_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TtsRequest>,
@@ -476,13 +525,13 @@ fn save_report(dir: &std::path::Path, stem: &str, report: &serde_json::Value, au
     Ok(())
 }
 
-/// The judge is the LLM only — if Ollama is unreachable the answer cannot be judged (503).
+/// The judge is the LLM only — if it is unreachable the answer cannot be judged (503).
 async fn judge(state: &AppState, q: &Question, answer: &str) -> Result<JudgeResponse, StatusCode> {
     let grade = if answer.trim().is_empty() {
         Grade::Wrong
     } else {
-        ask_ollama(state, q, answer).await.map_err(|e| {
-            eprintln!("ollama unavailable: {e:#}");
+        ask_judge(state, q, answer).await.map_err(|e| {
+            eprintln!("LLM unavailable: {e:#}");
             StatusCode::SERVICE_UNAVAILABLE
         })?
     };
@@ -528,14 +577,14 @@ struct Speakable {
     text: String,
 }
 
-async fn ask_ollama(state: &AppState, q: &Question, answer: &str) -> anyhow::Result<Grade> {
+async fn ask_judge(state: &AppState, q: &Question, answer: &str) -> anyhow::Result<Grade> {
     let schema = object_schema("verdict", serde_json::json!({ "type": "string", "enum": GRADES }));
-    Ok(ollama_json::<Verdict>(state, &judge_prompt(q, answer), schema).await?.verdict)
+    Ok(llm_json::<Verdict>(state, &judge_prompt(q, answer), schema).await?.verdict)
 }
 
 /// One sentence stating the correct answer.
 async fn explain_mistake(state: &AppState, q: &Question) -> anyhow::Result<String> {
-    Ok(ollama_json::<Sentence>(state, &fact_prompt(q), string_schema("sentence")).await?.sentence)
+    Ok(llm_json::<Sentence>(state, &fact_prompt(q), string_schema("sentence")).await?.sentence)
 }
 
 fn explanation(fact: &str, grade: Grade) -> String {
@@ -544,7 +593,7 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    Ok(ollama_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
+    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
 }
 
 /// One sentence stating the correct answer. The reference answer is authoritative: the model must not
@@ -569,12 +618,13 @@ fn fill_prompt(template: &str, values: &[(&str, &str)]) -> String {
     values.iter().fold(template.to_string(), |prompt, (name, value)| prompt.replace(&format!("{{{name}}}"), value))
 }
 
-/// JSON schema of an object with one required field.
+/// JSON schema of an object with one required field and nothing else (as strict JSON-schema modes require).
 fn object_schema(field: &str, field_schema: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "type": "object",
         "properties": { field: field_schema },
-        "required": [field]
+        "required": [field],
+        "additionalProperties": false
     })
 }
 
@@ -582,43 +632,78 @@ fn string_schema(field: &str) -> serde_json::Value {
     object_schema(field, serde_json::json!({ "type": "string" }))
 }
 
-/// One non-streaming chat turn whose reply Ollama constrains to `schema`, so the code reads fields
+/// One non-streaming chat turn whose reply the LLM constrains to `schema`, so the code reads fields
 /// and never has to pick words out of free text.
-async fn ollama_json<T: serde::de::DeserializeOwned>(
+async fn llm_json<T: serde::de::DeserializeOwned>(
     state: &AppState,
     prompt: &str,
     schema: serde_json::Value,
 ) -> anyhow::Result<T> {
-    let body = serde_json::json!({
-        "model": state.ollama_model,
-        "messages": [{ "role": "user", "content": prompt }],
-        "format": schema,
-        // thinking models would reason before the JSON, which only adds latency here
-        "think": false,
-        "stream": false,
-        "keep_alive": "30m",
-        "options": { "temperature": 0 }
-    });
+    let messages = serde_json::json!([{ "role": "user", "content": prompt }]);
+    let content = match &state.llm {
+        Llm::Ollama { url, model } => {
+            let body = serde_json::json!({
+                "model": model,
+                "messages": messages,
+                "format": schema,
+                // thinking models would reason before the JSON, which only adds latency here
+                "think": false,
+                "stream": false,
+                "keep_alive": "30m",
+                "options": { "temperature": 0 }
+            });
+            let resp = post_json(state, &format!("{url}/api/chat"), None, &body).await?;
+            resp["message"]["content"].as_str().context("missing message content")?.to_string()
+        }
+        Llm::Api { url, key, model, reasoning_effort } => {
+            let mut body = serde_json::json!({
+                "model": model,
+                "messages": messages,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": { "name": "reply", "strict": true, "schema": schema }
+                },
+                "temperature": 0
+            });
+            if let Some(effort) = reasoning_effort {
+                body["reasoning_effort"] = effort.as_str().into();
+            }
+            let resp = post_json(state, &format!("{url}/chat/completions"), Some(key.as_str()), &body).await?;
+            resp["choices"][0]["message"]["content"].as_str().context("missing message content")?.to_string()
+        }
+    };
+    serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))
+}
 
-    let resp: serde_json::Value = state
-        .http
-        .post(format!("{}/api/chat", state.ollama_url))
-        .json(&body)
-        .send()
-        .await
-        .context("cannot reach ollama")?
-        .error_for_status()?
-        .json()
-        .await
-        .context("invalid ollama response")?;
-
-    let content = resp["message"]["content"].as_str().context("missing message content")?;
-    serde_json::from_str(content).with_context(|| format!("reply does not match the schema: {content}"))
+/// POSTs `body` and returns the JSON reply; an error status carries the response body, which says what was wrong.
+async fn post_json(
+    state: &AppState,
+    url: &str,
+    key: Option<&str>,
+    body: &serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    let mut req = state.http.post(url).json(body);
+    if let Some(key) = key {
+        req = req.bearer_auth(key);
+    }
+    let resp = req.send().await.with_context(|| format!("cannot reach {url}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        bail!("{url} returned {status}: {}", resp.text().await.unwrap_or_default());
+    }
+    resp.json().await.context("invalid LLM response")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_database_password() {
+        assert_eq!(redact_password("postgres://u:secret@db:5432/m?sslmode=require"), "postgres://u:***@db:5432/m?sslmode=require");
+        assert_eq!(redact_password("postgres://u@db/m"), "postgres://u@db/m");
+        assert_eq!(redact_password("not a url"), "not a url");
+    }
 
     fn tour_de_ski() -> Question {
         Question {
@@ -716,10 +801,11 @@ mod tests {
     }
 
     #[test]
-    fn schemas_require_their_single_field() {
+    fn schemas_require_their_single_field_and_forbid_others() {
         let schema = string_schema("sentence");
         assert_eq!(schema["properties"]["sentence"]["type"], "string");
         assert_eq!(schema["required"], serde_json::json!(["sentence"]));
+        assert_eq!(schema["additionalProperties"], false);
     }
 
     #[test]

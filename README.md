@@ -120,6 +120,10 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster) |
 | `OLLAMA_MODEL`   | `qwen4`                                  |
 | `OLLAMA_URL`     | `http://localhost:11434`                 |
+| `LLM_API_URL`    | unset; set it to use a hosted OpenAI-compatible API instead of Ollama, e.g. `https://api.groq.com/openai/v1` |
+| `LLM_API_KEY`    | unset (required with `LLM_API_URL`)      |
+| `LLM_API_MODEL`  | unset (required with `LLM_API_URL`); the model must support strict JSON-schema replies, e.g. `qwen/qwen3.8-27b` on Groq |
+| `LLM_API_REASONING_EFFORT` | unset; sent as `reasoning_effort` so thinking models skip reasoning (`none` for Qwen models on Groq) |
 | `PIPER_URL`      | `http://127.0.0.1:5005`                  |
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper) |
