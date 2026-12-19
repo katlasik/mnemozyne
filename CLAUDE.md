@@ -33,6 +33,12 @@ maintainer explicitly asks for it (e.g. "implement this"). Until then, reply in 
 answers, point out what is still open, ask questions. The repo is public, so never put secrets, keys or
 IP addresses in issues or PRs.
 
+## Architecture decision records
+
+Decisions live in `docs/adr/` (index in `docs/adr/README.md`, template in `docs/adr/template.md`). When a
+decision is made in an issue, update its ADR to Accepted (or add a new one) and its row in the index. Never
+rewrite an Accepted ADR: supersede it with a new one. Follow the Accepted ADRs when implementing.
+
 ## Lint hook
 
 When Claude finishes a turn, `.claude/hooks/lint.sh` runs `cargo clippy --all-targets -- -D warnings`

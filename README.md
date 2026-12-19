@@ -12,9 +12,18 @@ Everything runs on your machine — no audio or text leaves it.
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
 - `frontend/`: the React app
 - `models/`, `questions.jsonl`, `docker-compose.yml`: shared runtime files at the root
+- `docs/adr/`: architecture decision records
 
 The root `Cargo.toml` is a workspace. Run `cargo` and `bacon` from the repo root, because the server finds
 `models/`, `questions.jsonl` and `frontend/dist` relative to the directory it's started in.
+
+## Architecture decisions
+
+Decisions about how Mnemozyne is built and deployed are recorded as ADRs in [`docs/adr/`](docs/adr/README.md),
+one numbered file each: context, options, decision and consequences. Discussion happens in GitHub issues and
+each record links to its issue. A **Proposed** record lists the options for an open question; it becomes
+**Accepted** once the question is answered. A changed decision gets a new record that supersedes the old one.
+New records start from [`docs/adr/template.md`](docs/adr/template.md).
 
 ## Quick start (just)
 

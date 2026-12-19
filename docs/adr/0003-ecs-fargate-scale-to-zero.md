@@ -1,0 +1,26 @@
+# 0003. Run on AWS ECS Fargate, with Whisper and judge scaling to zero
+
+- Status: Proposed (issue #1, decision 1)
+- Date: 2026-12-19
+- Discussion: https://github.com/katlasik/mnemozyne/issues/1
+
+## Context
+
+The first plan ran everything on one always-on EC2 `c7i.xlarge` (Whisper `large-v3-turbo` and Ollama on its CPU) plus RDS: ~$200/month, ~90% of it the instance being idle. Players use the app a few hours a day at most, and only Whisper and the judge need much CPU.
+
+## Options
+
+1. **Always-on EC2 + RDS** (first plan): simple, ~$200/month.
+2. **ECS Fargate (ARM)**: a small always-on app service; Whisper and the judge as separate services that scale between 0 and N tasks. ~$35–50/month for a few hours of play a day (eu-central-1 list prices, unverified). Cold start ~2–3 min after idle.
+
+Recommended: 2.
+
+## Decision
+
+Pending.
+
+## Consequences (if accepted)
+
+- Cost follows usage; the first game after idle waits for a cold start, hidden behind a "preparing…" screen.
+- More services and images to run; Whisper must move out of the app process (see [0004](0004-whisper-and-judge-requests-over-sqs.md)).
+- Region: `eu-central-1` (issue #1, decision 9). Test and PR preview environments: [0013](0013-environments-and-timers.md).
