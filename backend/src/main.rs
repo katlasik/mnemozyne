@@ -40,20 +40,18 @@ const FACT_PROMPT: &str = include_str!("../prompts/fact.txt");
 const SPEAKABLE_PROMPT: &str = include_str!("../prompts/speakable.txt");
 /// Spoken before the correct answer when the player's answer was too broad.
 const TOO_GENERAL_PREFIX: &str = "Za mało konkretnie — ";
-/// The repo's questions.jsonl, for tests: they run with backend/ as the working directory.
+/// Ten made-up questions in the `questions.jsonl` format, for tests: the real bank is kept out of the repo.
 #[cfg(test)]
-const BUNDLED_QUESTIONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../questions.jsonl");
-
-/// Whether the question bank is here. It is kept out of the repo, so CI and fresh clones don't have it: tests of
-/// the bank itself return early there instead of failing.
-#[cfg(test)]
-fn bundled_bank_present() -> bool {
-    let present = std::path::Path::new(BUNDLED_QUESTIONS).exists();
-    if !present {
-        eprintln!("skipped: no question bank at {BUNDLED_QUESTIONS} (it is kept out of the repo)");
-    }
-    present
-}
+const SAMPLE_QUESTIONS: &str = r#"{"question": "Ile to dwa plus dwa?", "answer": "cztery"}
+{"question": "Jaka jest stolica Polski?", "answer": "Warszawa"}
+{"question": "Ile nóg ma pająk?", "answer": "osiem"}
+{"question": "Jakiego koloru jest niebo w pogodny dzień?", "answer": "niebieskiego"}
+{"question": "Który ocean jest największy?", "answer": "Spokojny"}
+{"source": "Przyroda", "question": "Jaki gaz wydychają ludzie?", "answer": "dwutlenek węgla"}
+{"source": "Przyroda", "question": "Jak nazywa się najbliższa Ziemi gwiazda?", "answer": "Słońce"}
+{"source": "Historia", "question": "W którym roku zaczęła się druga wojna światowa?", "answer": "1939"}
+{"source": "Literatura", "question": "Kto napisał Pana Tadeusza?", "answer": "Adam Mickiewicz"}
+{"source": "Geografia", "question": "Jaka rzeka przepływa przez Kraków?", "answer": "Wisła"}"#;
 
 #[derive(Clone, Deserialize, sqlx::FromRow)]
 struct Question {
@@ -860,9 +858,7 @@ mod tests {
 
     #[test]
     fn whisper_prompt_ends_with_the_answer() {
-        let raw = r#"{"question": "Ile to dwa plus dwa?", "answer": "cztery"}
-{"question": "Stolica Polski?", "answer": "Warszawa"}"#;
-        for q in &parse_questions(raw).unwrap() {
+        for q in &parse_questions(crate::SAMPLE_QUESTIONS).unwrap() {
             let prompt = whisper_prompt(q);
             assert!(prompt.starts_with(&q.question), "{prompt}");
             assert!(prompt.ends_with(&q.answer), "{prompt}");
@@ -870,11 +866,11 @@ mod tests {
     }
 
     #[test]
-    fn bundled_questions_load() {
-        if !crate::bundled_bank_present() {
-            return;
-        }
-        assert!(!load_questions(crate::BUNDLED_QUESTIONS).unwrap().is_empty());
+    fn sample_questions_parse() {
+        let qs = parse_questions(crate::SAMPLE_QUESTIONS).unwrap();
+        assert_eq!(qs.len(), 10);
+        assert_eq!(qs[5].source.as_deref(), Some("Przyroda"));
+        assert_eq!(qs[0].id, question_id("Ile to dwa plus dwa?"));
     }
 
     #[test]
@@ -892,16 +888,5 @@ mod tests {
 {"id": "x", "question": "B?", "answer": "b"}"#;
         let err = parse_questions(raw).err().expect("duplicate ids must be rejected");
         assert!(err.to_string().contains("line 2"), "{err:#}");
-    }
-
-    #[test]
-    fn bundled_ids_match_the_question_hash() {
-        // true right after ids were added; an edited question may legitimately diverge later
-        if !crate::bundled_bank_present() {
-            return;
-        }
-        let raw = std::fs::read_to_string(crate::BUNDLED_QUESTIONS).unwrap();
-        let first: serde_json::Value = serde_json::from_str(raw.lines().next().unwrap()).unwrap();
-        assert_eq!(first["id"], question_id(first["question"].as_str().unwrap()));
     }
 }

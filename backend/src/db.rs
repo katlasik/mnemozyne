@@ -401,11 +401,8 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn bundled_questions_seed(pool: PgPool) {
-        if !crate::bundled_bank_present() {
-            return;
-        }
-        let qs = crate::load_questions(crate::BUNDLED_QUESTIONS).unwrap();
-        assert_eq!(seed_if_empty(&pool, &qs).await.unwrap() as usize, qs.len());
+    async fn sample_questions_seed(pool: PgPool) {
+        let qs = crate::parse_questions(crate::SAMPLE_QUESTIONS).unwrap();
+        assert_eq!(seed_if_empty(&pool, &qs).await.unwrap(), 10);
     }
 }
