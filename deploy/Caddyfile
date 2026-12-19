@@ -1,9 +1,0 @@
-# HTTPS (Let's Encrypt, automatic) is required: browsers allow the microphone only on secure pages.
-# Basic auth keeps strangers out, since the app itself has no login (the admin editor included).
-{$SITE_ADDRESS} {
-	encode gzip
-	basic_auth {
-		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
-	}
-	reverse_proxy app:3000
-}

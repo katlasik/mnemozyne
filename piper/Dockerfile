@@ -1,4 +1,5 @@
 # Piper text-to-speech over HTTP (what the server's PIPER_URL points at), with the Polish voice baked in.
+# Build from the repo root: docker build -t mnemozyne-piper piper
 FROM python:3.12-slim
 ARG VOICE=pl_PL-mc_speech-medium
 RUN pip install --no-cache-dir "piper-tts[http]" \
