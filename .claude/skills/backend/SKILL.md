@@ -5,7 +5,7 @@ description: Use when writing, changing, reviewing or testing Rust code in this 
 
 # Mnemozyne backend (Rust)
 
-Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/`, `questions.jsonl` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `stt.rs` (Whisper). LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see CLAUDE.md): change the prompt.
+Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/`, `questions.jsonl` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `stt.rs` (Whisper). LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
 
 ## Verify a change — in this order
 

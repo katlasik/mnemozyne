@@ -52,7 +52,7 @@ if printf '%s' "$input" | grep -q '"stop_hook_active": *true'; then
 fi
 
 {
-  echo "Linters failed. Fix these before finishing (scout rule: leave touched code cleaner, see CLAUDE.md):"
+  echo "Linters failed. Fix these before finishing (scout rule: leave touched code cleaner, see AGENTS.md):"
   echo
   printf '%s' "$failures"
 } >&2
