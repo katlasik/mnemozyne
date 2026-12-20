@@ -41,6 +41,9 @@ jobs:
           path: infra/${{ matrix.root }}
           backend_config: bucket=${{ vars.TF_STATE_BUCKET }}
       - uses: dflook/terraform-plan@a96e6b967241380e532d9059f275b87a1a4060cb
+        env:
+          # Posts the plan as a PR comment (the job has pull-requests: write)
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           path: infra/${{ matrix.root }}
           label: ${{ matrix.root }}
