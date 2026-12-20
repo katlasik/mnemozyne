@@ -1,6 +1,7 @@
 mod admin;
 mod config;
 mod db;
+mod inbox;
 mod llm;
 mod queue;
 mod sqs;
@@ -27,6 +28,7 @@ use tower_http::{
 };
 
 use config::{Config, Env};
+use inbox::{DirInbox, Inbox, S3Inbox};
 use llm::{HttpLlm, Judge};
 use queue::{JobQueue, QueuedJudge, QueuedWhisper};
 use sqs::SqsQueue;
@@ -149,8 +151,8 @@ struct AppState {
     stt: Arc<dyn SpeechToText>,
     /// Spoken text and correct-answer sentences generated before (ADR 0015).
     text_cache: Arc<dyn TextCache>,
-    /// Where /api/reports saves the reports (INBOX_DIR).
-    inbox_dir: std::path::PathBuf,
+    /// Where /api/reports saves the reports (INBOX_DIR or INBOX_BUCKET).
+    inbox: Arc<dyn Inbox>,
     warm_up: WarmUp,
 }
 
@@ -261,6 +263,10 @@ async fn main() -> anyhow::Result<()> {
         Some(table) => Arc::new(DynamoCache::connect(table).await),
         None => Arc::new(InMemoryCache::default()),
     };
+    let inbox: Arc<dyn Inbox> = match config.inbox_bucket {
+        Some(bucket) => Arc::new(S3Inbox::connect(bucket).await),
+        None => Arc::new(DirInbox::new(config.inbox_dir.into())),
+    };
     let state = Arc::new(AppState {
         db,
         http,
@@ -269,7 +275,7 @@ async fn main() -> anyhow::Result<()> {
         piper_voice: config.piper_voice,
         stt,
         text_cache,
-        inbox_dir: config.inbox_dir.into(),
+        inbox,
         warm_up: WarmUp::default(),
     });
 
@@ -499,14 +505,10 @@ async fn report_handler(
     let now = chrono::Local::now();
     let stem = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), q.id);
     let report = report_json(&q, &req, &stem, &now.to_rfc3339());
-    let dir = state.inbox_dir.clone();
-    tokio::task::spawn_blocking(move || save_report(&dir, &stem, &report, &req.audio))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|e| {
-            eprintln!("cannot save report: {e:#}");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    save_report(state.inbox.as_ref(), &stem, &report, &req.audio).await.map_err(|e| {
+        eprintln!("cannot save report: {e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     Ok(StatusCode::CREATED)
 }
 
@@ -527,16 +529,14 @@ fn report_json(q: &Question, req: &ReportRequest, stem: &str, created_at: &str) 
     })
 }
 
-fn save_report(dir: &std::path::Path, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+/// Saves the recording before the JSON, so a report that is there is complete.
+async fn save_report(inbox: &dyn Inbox, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
     if !audio.is_empty() {
-        let wav = dir.join(format!("{stem}.wav"));
-        std::fs::write(&wav, stt::wav_f32(audio)).with_context(|| format!("cannot write {}", wav.display()))?;
+        inbox.save(&format!("{stem}.wav"), "audio/wav", stt::wav_f32(audio)).await?;
     }
-    let json = dir.join(format!("{stem}.json"));
-    std::fs::write(&json, serde_json::to_string_pretty(report)? + "\n")
-        .with_context(|| format!("cannot write {}", json.display()))?;
-    println!("report saved: {}", json.display());
+    let json = serde_json::to_string_pretty(report)? + "\n";
+    let saved = inbox.save(&format!("{stem}.json"), "application/json", json.into_bytes()).await?;
+    println!("report saved: {saved}");
     Ok(())
 }
 

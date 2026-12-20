@@ -94,6 +94,8 @@ struct RawConfig {
     judge_queue_url: Option<String>,
     #[env("REPLIES_QUEUE_URL")]
     replies_queue_url: Option<String>,
+    #[env("INBOX_BUCKET")]
+    inbox_bucket: Option<String>,
     #[env("TEXT_CACHE_TABLE")]
     text_cache_table: Option<String>,
 }
@@ -112,6 +114,8 @@ pub struct Config {
     /// Empty = never start Piper.
     pub piper_python: String,
     pub inbox_dir: String,
+    /// The S3 bucket for reports; when set, INBOX_DIR is not used.
+    pub inbox_bucket: Option<String>,
     pub static_dir: String,
     /// The SQS queues of ADR 0004; `None` when none of the three variables is set (everything runs in-process).
     pub queues: Option<QueueUrls>,
@@ -172,6 +176,7 @@ impl Config {
             piper_voice: raw.piper_voice,
             piper_python,
             inbox_dir: raw.inbox_dir,
+            inbox_bucket: non_empty(raw.inbox_bucket),
             static_dir: raw.static_dir,
             queues,
             text_cache_table: non_empty(raw.text_cache_table),
@@ -256,6 +261,12 @@ mod tests {
     #[env_vars(WHISPER_QUEUE_URL = "w", JUDGE_QUEUE_URL = "", REPLIES_QUEUE_URL = "")]
     fn some_queue_urls_without_the_rest_is_an_error() {
         assert!(Config::load().unwrap_err().to_string().contains("JUDGE_QUEUE_URL"));
+    }
+
+    #[test]
+    #[env_vars(INBOX_BUCKET = "")]
+    fn empty_inbox_bucket_keeps_reports_on_disk() {
+        assert!(Config::load().unwrap().inbox_bucket.is_none());
     }
 
     #[test]

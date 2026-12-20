@@ -139,6 +139,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper); `$HOME` is only used for this default |
 | `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
+| `INBOX_BUCKET` | unset; name of an S3 bucket to save dev-bar reports in instead of `INBOX_DIR` (ECS tasks have no lasting disk) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `WHISPER_QUEUE_URL`, `JUDGE_QUEUE_URL`, `REPLIES_QUEUE_URL` | unset; set all three (SQS queue URLs, ADR 0004) to send transcription and judging to workers (`mnemozyne worker whisper` / `mnemozyne worker judge`) instead of running them in-process; setting only some is an error |
