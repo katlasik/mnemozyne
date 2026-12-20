@@ -108,6 +108,8 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         env:
           GH_TOKEN: ${{ secrets.BOT_TOKEN || github.token }}
+          # The review runs on Sonnet; .claude/settings.json sets Opus for everything else
+          ANTHROPIC_MODEL: claude-sonnet-5-5
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Review as the bot account when it is set up; empty means the Claude GitHub App
