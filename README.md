@@ -182,7 +182,7 @@ one only together with the code.
 
 ### 1. AWS account
 
-Use an account of its own (free plan is fine), region `eu-central-1`. You need admin rights in it for step 2.
+Use an account of its own (free plan is fine), region `eu-north-1`. You need admin rights in it for step 2.
 The free plan may refuse some services or sizes (Fargate with 4 vCPU, RDS, API Gateway); if the first
 `terraform plan` or `apply` hits that, upgrade to the paid plan (credits carry over).
 
@@ -191,7 +191,7 @@ The free plan may refuse some services or sizes (Fargate with 4 vCPU, RDS, API G
 Terraform can't create the roles it runs as, so [`scripts/bootstrap-aws.sh`](scripts/bootstrap-aws.sh) makes
 these once: the GitHub OIDC provider, the state bucket (versioned, encrypted, private; Terraform's native
 S3 locking needs no DynamoDB table) and the roles `terraform-plan` and `terraform-apply`. Run it in AWS CloudShell
-in `eu-central-1` (already signed in), or on your machine after [setting up local credentials](#local-aws-credentials):
+in `eu-north-1` (already signed in), or on your machine after [setting up local credentials](#local-aws-credentials):
 
 ```sh
 git clone https://github.com/katlasik/mnemozyne && ./mnemozyne/scripts/bootstrap-aws.sh
@@ -230,7 +230,7 @@ role ARNs aren't sensitive), so there are no AWS secrets in GitHub at all. The d
 until these exist.
 
 ```sh
-gh variable set AWS_REGION                --body eu-central-1
+gh variable set AWS_REGION                --body eu-north-1
 gh variable set AWS_ACCOUNT_ID            --body <account id>
 gh variable set TF_STATE_BUCKET           --body <state bucket>
 gh variable set AWS_ROLE_TERRAFORM_PLAN   --body <terraform-plan role ARN>
@@ -258,9 +258,9 @@ workflows fail when one is missing, so no test or preview ever runs without the 
 Store the password (for testers) and its bcrypt hash (for Caddy), once per environment:
 
 ```sh
-aws ssm put-parameter --region eu-central-1 --type SecureString \
+aws ssm put-parameter --region eu-north-1 --type SecureString \
   --name /mnemozyne/test/basic-auth-password --value '<password>'
-aws ssm put-parameter --region eu-central-1 --type SecureString \
+aws ssm put-parameter --region eu-north-1 --type SecureString \
   --name /mnemozyne/test/basic-auth-hash --value '<bcrypt hash>'
 ```
 
@@ -282,7 +282,7 @@ DynamoDB or S3 keys, no domain or certificate (API Gateway provides the HTTPS UR
 aws iam get-role --role-name terraform-plan  --query Role.AssumeRolePolicyDocument
 aws iam get-role --role-name terraform-apply --query Role.AssumeRolePolicyDocument
 gh variable list
-aws ssm describe-parameters --region eu-central-1 \
+aws ssm describe-parameters --region eu-north-1 \
   --parameter-filters Key=Path,Option=Recursive,Values=/mnemozyne
 ```
 

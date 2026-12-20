@@ -3,7 +3,7 @@
 # Safe to run again: anything that already exists is skipped. See "AWS setup" in README.md.
 set -euo pipefail
 
-AWS_REGION=${AWS_REGION:-eu-central-1}
+AWS_REGION=${AWS_REGION:-eu-north-1}
 REPO=${REPO:-katlasik/mnemozyne}
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET=${STATE_BUCKET:-mnemozyne-tfstate}
