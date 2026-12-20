@@ -3,7 +3,6 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 whisper_model := "models/ggml-large-v3-turbo-q5_0.bin"
-piper_python := env("HOME") / ".local/share/uv/tools/piper-tts/bin/python"
 
 # List recipes
 default:
@@ -11,8 +10,8 @@ default:
 
 # --- everyday ---
 
-# Dev mode: database + Ollama, then live-reloading backend (:3000) and frontend (:5173). Ctrl-C stops both.
-dev: db ollama
+# Dev mode: database + Piper + Ollama, then live-reloading backend (:3000) and frontend (:5173). Ctrl-C stops both.
+dev: db piper ollama
     #!/usr/bin/env bash
     set -euo pipefail
     [ -d frontend/node_modules ] || npm --prefix frontend install
@@ -23,16 +22,20 @@ dev: db ollama
     wait
 
 # Run the app like a user: build the UI, start the release server, open http://127.0.0.1:3000
-start: db ollama build-frontend
+start: db piper ollama build-frontend
     cargo run --release
 
 # --- services ---
 
 # Start the dev Postgres (docker compose) and wait until it's healthy
 db:
-    docker compose up -d --wait
+    docker compose up -d --wait db
 
-# Stop the dev Postgres (data is kept)
+# Start Piper text-to-speech (docker compose) and wait until it answers
+piper:
+    docker compose up -d --wait piper
+
+# Stop the dev containers (data is kept)
 db-stop:
     docker compose stop
 
@@ -92,8 +95,6 @@ setup: ollama
     ollama list | grep -q '^qwen4' || ollama pull qwen4
     [ -f {{whisper_model}} ] || curl -L --create-dirs -o {{whisper_model}} \
       https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
-    [ -x {{piper_python}} ] || uv tool install --python 3.12 "piper-tts[http]"
-    [ -f models/pl_PL-mc_speech-medium.onnx ] || {{piper_python}} -m piper.download_voices --data-dir models \
-      pl_PL-mc_speech-medium
+    docker compose build piper
     npm --prefix frontend install
     echo "setup done — now: just dev"

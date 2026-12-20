@@ -1,4 +1,6 @@
-# Dev database: `docker compose up -d`. Wipe (and re-seed on next dev start): `docker compose down -v`.
+# Dev services: `docker compose up -d --wait` starts Postgres and Piper.
+# Wipe the database (re-seeded on next dev start): `docker compose down -v`.
+# Ollama runs natively, not here: Docker on macOS has no GPU.
 services:
   db:
     image: postgres:17
@@ -15,6 +17,18 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # Text-to-speech at PIPER_URL's default; the server reuses it instead of starting its own Piper
+  piper:
+    build: piper
+    image: mnemozyne-piper
+    ports:
+      - "127.0.0.1:5005:5005"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 5005), 1)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
 volumes:
   pgdata:

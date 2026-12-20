@@ -31,8 +31,8 @@ New records start from [`docs/adr/template.md`](docs/adr/template.md).
 With [`just`](https://github.com/casey/just) (`brew install just`) and Docker running:
 
 ```sh
-just setup   # once: cmake, bacon, Ollama model, Whisper model, Piper voices, npm install
-just dev     # database + Ollama + live-reloading backend and frontend → http://localhost:5173
+just setup   # once: cmake, bacon, Ollama model, Whisper model, Piper image, npm install
+just dev     # database + Piper + Ollama + live-reloading backend and frontend → http://localhost:5173
 just start   # or: build the UI and run the release server → http://127.0.0.1:3000
 ```
 
@@ -46,14 +46,16 @@ brew install cmake           # needed to build whisper.cpp
 ollama pull qwen4             # ~37 GB; needs Ollama 0.40.21 or newer
 curl -L --create-dirs -o models/ggml-large-v3-turbo-q5_0.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
-uv tool install --python 3.12 "piper-tts[http]"
-~/.local/share/uv/tools/piper-tts/bin/python -m piper.download_voices --data-dir models \
-  pl_PL-mc_speech-medium
+docker compose build piper  # Piper text-to-speech with the Polish voice baked in
 ```
+
+Postgres and Piper run in Docker (`docker-compose.yml`). Ollama and the server run natively, because Docker on
+macOS can't use the GPU: Whisper and a ~37 GB model on the CPU are too slow to play.
 
 ## Run
 
 ```sh
+docker compose up -d --wait  # Postgres + Piper
 ollama serve                 # if not already running
 (cd frontend && npm install && npm run build)   # once, and after frontend changes
 cargo run --release
@@ -61,13 +63,9 @@ cargo run --release
 
 The server serves the built frontend from `frontend/dist` (override with `STATIC_DIR`).
 
-On startup the server launches Piper in the background (log in `piper.log`) unless one is already
-running at `PIPER_URL`; it stays running across server restarts and is reused. To run it yourself:
-
-```sh
-~/.local/share/uv/tools/piper-tts/bin/python -m piper.http_server \
-  --data-dir models -m pl_PL-mc_speech-medium --host 127.0.0.1 --port 5005
-```
+On startup the server uses the Piper at `PIPER_URL` (the compose service). If none answers there, it tries
+to launch one from a local `uv tool install --python 3.12 "piper-tts[http]"` (log in `piper.log`, voice
+downloaded to `models/`), see `PIPER_PYTHON`.
 
 Piper is the only voice: if it isn't running, the game stays silent.
 Port 5005 avoids macOS AirPlay, which occupies 5000.
