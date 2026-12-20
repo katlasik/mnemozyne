@@ -2,6 +2,8 @@ mod admin;
 mod config;
 mod db;
 mod llm;
+#[allow(dead_code)] // the queue-backed adapters and the worker use it in the next step
+mod queue;
 mod stt;
 
 use std::sync::Arc;
