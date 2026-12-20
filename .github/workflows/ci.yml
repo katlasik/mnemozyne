@@ -114,7 +114,7 @@ jobs:
           github_token: ${{ secrets.BOT_TOKEN }}
           claude_args: >-
             --max-turns 40
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
@@ -127,9 +127,12 @@ jobs:
 
             The build, clippy and all tests already passed, so don't repeat those checks.
 
-            1. Read the PR and its whole discussion (`gh pr view <n> --comments`), the diff (`gh pr diff <n>`)
-               and the issue it closes, if any (`gh issue view <n> --comments`). Read the surrounding code in
-               the checkout where the diff alone doesn't show whether a change is right.
+            1. Read the PR and its whole discussion (`gh pr view <n> --json title,body,comments,reviews`, and
+               the inline review comments with `gh api repos/${{ github.repository }}/pulls/<n>/comments`), the
+               diff (`gh pr diff <n>`) and the issue it closes, if any
+               (`gh issue view <n> --json title,body,comments`). Don't use `--comments`: it needs the `read:org`
+               scope, which the bot's token doesn't have. Read the surrounding code in the checkout where the
+               diff alone doesn't show whether a change is right.
             2. Check it against AGENTS.md, the backend/frontend skills in `.claude/skills/` and the Accepted
                ADRs in `docs/adr/` (index in `docs/adr/README.md`): the change must follow them.
             3. Look for, most important first: bugs and wrong behaviour; security problems (the repo is
