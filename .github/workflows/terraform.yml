@@ -1,0 +1,69 @@
+name: Terraform
+
+# Plan on pull requests that touch infra/, apply on main (ADR 0016, 0020). Skipped until the repository variables exist.
+on:
+  pull_request:
+    paths: ['infra/**', '.github/workflows/terraform.yml']
+  push:
+    branches: [main]
+    paths: ['infra/**', '.github/workflows/terraform.yml']
+
+concurrency:
+  group: terraform-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.AWS_ROLE_TERRAFORM_PLAN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [shared, envs/test, envs/prod]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TERRAFORM_PLAN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      # dflook/terraform-github-actions v3.1.3
+      - uses: dflook/terraform-fmt-check@834a0f031cbfb19da88e8491d363b9cdf7a30d01
+        with:
+          path: infra/${{ matrix.root }}
+      - uses: dflook/terraform-validate@834a0f031cbfb19da88e8491d363b9cdf7a30d01
+        with:
+          path: infra/${{ matrix.root }}
+          backend_config: bucket=${{ vars.TF_STATE_BUCKET }}
+      - uses: dflook/terraform-plan@834a0f031cbfb19da88e8491d363b9cdf7a30d01
+        with:
+          path: infra/${{ matrix.root }}
+          label: ${{ matrix.root }}
+          backend_config: bucket=${{ vars.TF_STATE_BUCKET }}
+
+  apply:
+    if: github.event_name == 'push' && vars.AWS_ROLE_TERRAFORM_APPLY != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 1
+      matrix:
+        root: [shared, envs/test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TERRAFORM_APPLY }}
+          aws-region: ${{ vars.AWS_REGION }}
+      # dflook/terraform-github-actions v3.1.3. Prints the plan in the log, then applies it.
+      - uses: dflook/terraform-apply@834a0f031cbfb19da88e8491d363b9cdf7a30d01
+        with:
+          path: infra/${{ matrix.root }}
+          label: ${{ matrix.root }}
+          backend_config: bucket=${{ vars.TF_STATE_BUCKET }}
+          auto_approve: true
