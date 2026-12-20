@@ -19,8 +19,13 @@ export async function fetchQuestions(): Promise<PublicQuestion[]> {
 
 /** Wakes the speech-to-text and judge workers; resolves once both are ready (a cold start can take minutes). */
 export async function warmUp(): Promise<void> {
-  const res = await fetch("/api/warm-up", { method: "POST" });
-  if (!res.ok) throw new Error(`warm-up failed: ${res.status}`);
+  // each request waits up to ~20 s on the server and answers 202 while a worker is still starting
+  for (;;) {
+    const res = await fetch("/api/warm-up", { method: "POST" });
+    if (res.status === 202) continue;
+    if (!res.ok) throw new Error(`warm-up failed: ${res.status}`);
+    return;
+  }
 }
 
 /** Dev tool: "something went wrong" with an answer; the server saves it to its inbox folder. */

@@ -335,4 +335,5 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
   dev-bar report to the inbox
 - `POST /api/warm-up` — sent when a game opens; `204` once Whisper and the judge are ready (at once when they run
-  in-process; a queue worker may first scale up from zero), `503` if one can't be reached
+  in-process), `202` if a queue worker is still starting after 20 s (it may be scaling up from zero; API Gateway
+  ends requests after 30 s), so the game asks again; `503` if one can't be reached

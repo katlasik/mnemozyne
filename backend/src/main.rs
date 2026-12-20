@@ -5,6 +5,7 @@ mod llm;
 mod queue;
 mod sqs;
 mod stt;
+mod warm_up;
 mod worker;
 
 use std::sync::Arc;
@@ -29,6 +30,7 @@ use llm::{HttpLlm, Judge};
 use queue::{JobQueue, QueuedJudge, QueuedWhisper};
 use sqs::SqsQueue;
 use stt::{LocalWhisper, SpeechToText, Transcriber};
+use warm_up::WarmUp;
 
 const ROUND_SIZE: usize = 40;
 /// Longest recording accepted by /api/answer, in seconds.
@@ -42,6 +44,8 @@ const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// How long the app waits for a worker's reply; covers a worker scaling up from zero (~1–2 min, ADR 0004).
 const QUEUE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+/// How long /api/warm-up waits for the workers before answering "still starting"; under API Gateway's 30 s limit.
+const WARM_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
 /// Slots such as `{question}` are filled by `fill_prompt`.
 const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
@@ -143,6 +147,7 @@ struct AppState {
     stt: Arc<dyn SpeechToText>,
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
+    warm_up: WarmUp,
 }
 
 #[derive(Deserialize)]
@@ -256,6 +261,7 @@ async fn main() -> anyhow::Result<()> {
         piper_voice: config.piper_voice,
         stt,
         inbox_dir: config.inbox_dir.into(),
+        warm_up: WarmUp::default(),
     });
 
     let app = Router::new()
@@ -354,17 +360,20 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-/// Called when a game opens: wakes Whisper and the judge so a cold worker starts while the game loads (ADR 0004).
-/// Answers once both are ready; 503 if one could not be reached.
+/// Called when a game opens, and again until it says ready: wakes Whisper and the judge so a cold worker starts
+/// while the game loads (ADR 0004). 204 when both are ready, 202 while one is still starting, 503 if one failed.
 async fn warm_up_handler(State(state): State<Arc<AppState>>) -> StatusCode {
-    let (stt, judge) = tokio::join!(state.stt.warm_up(), state.judge.warm_up());
-    for (name, result) in [("Whisper", stt), ("judge", judge)] {
-        if let Err(e) = result {
-            eprintln!("{name} warm-up failed: {e:#}");
-            return StatusCode::SERVICE_UNAVAILABLE;
-        }
+    let (stt, judge) = (state.stt.clone(), state.judge.clone());
+    let start = || async move {
+        let (stt, judge) = tokio::join!(stt.warm_up(), judge.warm_up());
+        stt.context("Whisper")?;
+        judge.context("judge")
+    };
+    match state.warm_up.check(WARM_UP_WAIT, start).await {
+        warm_up::Status::Ready => StatusCode::NO_CONTENT,
+        warm_up::Status::Starting => StatusCode::ACCEPTED,
+        warm_up::Status::Failed => StatusCode::SERVICE_UNAVAILABLE,
     }
-    StatusCode::NO_CONTENT
 }
 
 async fn questions_handler(
