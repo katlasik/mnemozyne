@@ -94,6 +94,8 @@ struct RawConfig {
     judge_queue_url: Option<String>,
     #[env("REPLIES_QUEUE_URL")]
     replies_queue_url: Option<String>,
+    #[env("TEXT_CACHE_TABLE")]
+    text_cache_table: Option<String>,
 }
 
 #[derive(Debug)]
@@ -113,6 +115,8 @@ pub struct Config {
     pub static_dir: String,
     /// The SQS queues of ADR 0004; `None` when none of the three variables is set (everything runs in-process).
     pub queues: Option<QueueUrls>,
+    /// The DynamoDB table caching LLM-generated text (ADR 0015); `None` keeps the cache in memory.
+    pub text_cache_table: Option<String>,
 }
 
 /// An empty variable counts as unset.
@@ -170,6 +174,7 @@ impl Config {
             inbox_dir: raw.inbox_dir,
             static_dir: raw.static_dir,
             queues,
+            text_cache_table: non_empty(raw.text_cache_table),
         })
     }
 }
@@ -251,6 +256,18 @@ mod tests {
     #[env_vars(WHISPER_QUEUE_URL = "w", JUDGE_QUEUE_URL = "", REPLIES_QUEUE_URL = "")]
     fn some_queue_urls_without_the_rest_is_an_error() {
         assert!(Config::load().unwrap_err().to_string().contains("JUDGE_QUEUE_URL"));
+    }
+
+    #[test]
+    #[env_vars(TEXT_CACHE_TABLE = "")]
+    fn empty_text_cache_table_keeps_the_cache_in_memory() {
+        assert!(Config::load().unwrap().text_cache_table.is_none());
+    }
+
+    #[test]
+    #[env_vars(TEXT_CACHE_TABLE = "mnemozyne-test-text-cache")]
+    fn text_cache_table_is_read() {
+        assert_eq!(Config::load().unwrap().text_cache_table.as_deref(), Some("mnemozyne-test-text-cache"));
     }
 
     #[test]

@@ -5,6 +5,7 @@ mod llm;
 mod queue;
 mod sqs;
 mod stt;
+mod text_cache;
 mod warm_up;
 mod worker;
 
@@ -30,6 +31,7 @@ use llm::{HttpLlm, Judge};
 use queue::{JobQueue, QueuedJudge, QueuedWhisper};
 use sqs::SqsQueue;
 use stt::{LocalWhisper, SpeechToText, Transcriber};
+use text_cache::{DynamoCache, InMemoryCache, TextCache};
 use warm_up::WarmUp;
 
 const ROUND_SIZE: usize = 40;
@@ -145,6 +147,8 @@ struct AppState {
     piper_url: String,
     piper_voice: String,
     stt: Arc<dyn SpeechToText>,
+    /// Spoken text and correct-answer sentences generated before (ADR 0015).
+    text_cache: Arc<dyn TextCache>,
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
     warm_up: WarmUp,
@@ -253,6 +257,10 @@ async fn main() -> anyhow::Result<()> {
             (Arc::new(LocalWhisper::new(transcriber)), Arc::new(HttpLlm::new(http.clone(), config.llm)))
         }
     };
+    let text_cache: Arc<dyn TextCache> = match config.text_cache_table {
+        Some(table) => Arc::new(DynamoCache::connect(table).await),
+        None => Arc::new(InMemoryCache::default()),
+    };
     let state = Arc::new(AppState {
         db,
         http,
@@ -260,6 +268,7 @@ async fn main() -> anyhow::Result<()> {
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
         stt,
+        text_cache,
         inbox_dir: config.inbox_dir.into(),
         warm_up: WarmUp::default(),
     });
@@ -590,7 +599,7 @@ async fn ask_judge(state: &AppState, q: &Question, answer: &str) -> anyhow::Resu
 
 /// One sentence stating the correct answer.
 async fn explain_mistake(state: &AppState, q: &Question) -> anyhow::Result<String> {
-    Ok(llm_json::<Sentence>(state, &fact_prompt(q), string_schema("sentence")).await?.sentence)
+    Ok(cached_llm_json::<Sentence>(state, &fact_prompt(q), string_schema("sentence")).await?.sentence)
 }
 
 fn explanation(fact: &str, grade: Grade) -> String {
@@ -599,7 +608,7 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
+    Ok(cached_llm_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
 }
 
 /// One sentence stating the correct answer. The reference answer is authoritative: the model must not
@@ -646,7 +655,35 @@ async fn llm_json<T: serde::de::DeserializeOwned>(
     schema: serde_json::Value,
 ) -> anyhow::Result<T> {
     let content = state.judge.chat_json(prompt, schema).await?;
-    serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))
+    parse_reply(&content)
+}
+
+/// `llm_json` for prompts whose reply doesn't depend on the player: the reply is reused from the text cache, and
+/// stored there on a miss. A cache that fails only costs the LLM call, so its errors are logged, not returned.
+async fn cached_llm_json<T: serde::de::DeserializeOwned>(
+    state: &AppState,
+    prompt: &str,
+    schema: serde_json::Value,
+) -> anyhow::Result<T> {
+    let key = text_cache::key(state.judge.model(), prompt);
+    match state.text_cache.get(&key).await {
+        Ok(Some(content)) => match parse_reply(&content) {
+            Ok(reply) => return Ok(reply),
+            Err(e) => eprintln!("text cache: ignoring {key}: {e:#}"),
+        },
+        Ok(None) => {}
+        Err(e) => eprintln!("text cache: {e:#}"),
+    }
+    let content = state.judge.chat_json(prompt, schema).await?;
+    let reply = parse_reply(&content)?;
+    if let Err(e) = state.text_cache.put(&key, &content).await {
+        eprintln!("text cache: {e:#}");
+    }
+    Ok(reply)
+}
+
+fn parse_reply<T: serde::de::DeserializeOwned>(content: &str) -> anyhow::Result<T> {
+    serde_json::from_str(content).with_context(|| format!("reply does not match the schema: {content}"))
 }
 
 #[cfg(test)]

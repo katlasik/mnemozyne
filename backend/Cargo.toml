@@ -18,6 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1.92"
 aws-config = { version = "1", features = ["behavior-version-latest"] }
 aws-sdk-sqs = "1"
+aws-sdk-dynamodb = "1"
 
 # Whisper runs on the GPU through Metal on macOS, and on the CPU elsewhere (the Linux server image)
 [target.'cfg(target_os = "macos")'.dependencies]

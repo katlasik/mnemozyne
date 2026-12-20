@@ -142,6 +142,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `WHISPER_QUEUE_URL`, `JUDGE_QUEUE_URL`, `REPLIES_QUEUE_URL` | unset; set all three (SQS queue URLs, ADR 0004) to send transcription and judging to workers (`mnemozyne worker whisper` / `mnemozyne worker judge`) instead of running them in-process; setting only some is an error |
+| `TEXT_CACHE_TABLE` | unset; name of a DynamoDB table (partition key `key`, a string) that caches the spoken form of lines and the correct-answer sentences (ADR 0015). Unset keeps the cache in memory until the app stops |
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
