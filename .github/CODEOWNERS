@@ -1,0 +1,6 @@
+# Code owners: requested and @mentioned by the bot when a PR needs a decision (ADR 0018).
+# Only the risky paths need the maintainer; "Require review from Code Owners" is on for main.
+/.github/CODEOWNERS @katlasik
+/.github/workflows/ @katlasik
+/docs/adr/ @katlasik
+/infra/ @katlasik

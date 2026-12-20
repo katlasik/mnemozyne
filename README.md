@@ -168,6 +168,109 @@ curl -L -o models/ggml-large-v3.bin \
 WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 ```
 
+## AWS setup (once, before the first deploy)
+
+Plan: [issue #1](https://github.com/katlasik/mnemozyne/issues/1), decisions in
+[ADR 0016](docs/adr/0016-infrastructure-changes-through-github-actions.md),
+[0018](docs/adr/0018-releases-by-anyone-with-write-access.md) and
+[0019](docs/adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md). Nothing here is deployed yet:
+this is what to prepare so the deploy workflows (not written yet) find everything they need. Terraform never runs
+from a laptop and no AWS keys are stored in GitHub; the workflows sign in with OIDC.
+
+The names below (variables, roles, bucket, SSM paths) are the ones the workflows and Terraform will use. Change
+one only together with the code.
+
+### 1. AWS account
+
+Use an account of its own (free plan is fine), region `eu-north-1`. You need admin rights in it for step 2.
+The free plan may refuse some services or sizes (Fargate with 4 vCPU, RDS, API Gateway); if the first
+`terraform plan` or `apply` hits that, upgrade to the paid plan (credits carry over).
+
+### 2. Bootstrap (once)
+
+Terraform can't create the roles it runs as, so [`scripts/bootstrap-aws.sh`](scripts/bootstrap-aws.sh) makes
+these once: the GitHub OIDC provider, the state bucket (versioned, encrypted, private; Terraform's native
+S3 locking needs no DynamoDB table) and the roles `terraform-plan` and `terraform-apply`. Run it in AWS CloudShell
+in `eu-north-1` (already signed in), or on your machine after [setting up local credentials](#local-aws-credentials):
+
+```sh
+git clone https://github.com/katlasik/mnemozyne && ./mnemozyne/scripts/bootstrap-aws.sh
+```
+
+`AWS_REGION`, `REPO` and `STATE_BUCKET` can be overridden through the environment. The script skips what already
+exists, so running it again is safe, and it prints the values you need for step 3.
+
+- **`terraform-plan`** is used by pull request runs, so it is read-only (`ReadOnlyAccess`) and cannot read SSM or Secrets Manager secrets.
+  It trusts only `pull_request` tokens of this repository (fork PRs get no AWS access). It may read the state
+  bucket but write only `*.tflock` lock files, never the state itself. An explicit deny keeps PR code from reading
+  SecureString values even though `ReadOnlyAccess` would otherwise allow it. **Limit:** it can read the Terraform state, so a secret that Terraform generates (such as an RDS password) would
+  be readable by PR code. Before production launches, keep such secrets out of state (for example
+  `manage_master_user_password`). (If a plan later needs to read a
+  non-secret parameter, loosen the deny for that path in a reviewed change.)
+- **`terraform-apply`** creates and changes everything, so it trusts only runs on `main` and in the `production`
+  environment. It has `AdministratorAccess`, broad on purpose for the first apply: Terraform has to create IAM
+  roles, a VPC, ECS, RDS, API Gateway and more. It is safe only because of that trust policy; narrowing it can
+  come later as a reviewed change in `infra/`.
+
+#### Local AWS credentials
+
+Only needed to run the script from your own computer; CloudShell needs none. Prefer short-lived credentials:
+
+1. Install the [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+2. Sign in with IAM Identity Center (recommended): `aws configure sso`, then `aws sso login`. With a plain IAM
+   user, run `aws configure` and enter its access key instead; give that user admin rights only for the bootstrap
+   and delete its key afterwards.
+3. Check who you are: `aws sts get-caller-identity` must show the new account.
+4. Keep credentials out of the repository and shell history: they live in `~/.aws/`, or in `AWS_PROFILE` if you
+   use a named profile (`export AWS_PROFILE=<profile>` before running the script).
+
+
+### 3. GitHub repository settings
+
+Run these on your own machine with `gh` signed in as the maintainer. Variables are not secrets (account ids and
+role ARNs aren't sensitive), so there are no AWS secrets in GitHub at all. The deploy workflows skip themselves
+until these exist.
+
+```sh
+export AWS_ACCOUNT_ID=<account id>
+gh variable set AWS_REGION                --body eu-north-1
+gh variable set AWS_ACCOUNT_ID            --body "$AWS_ACCOUNT_ID"
+gh variable set TF_STATE_BUCKET           --body mnemozyne-tfstate
+gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-plan"
+gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-apply"
+```
+
+Then, in the repository settings on GitHub (or with `gh api`):
+
+- **Tag ruleset** (Settings → Rules → Rulesets → New tag ruleset): target `v*`, enable *Restrict creations*, *Restrict updates*
+  and *Restrict deletions* (ADR 0022); leave repository admins as the only bypass.
+- **Branch protection on `main`**: require a pull request and a code owner review. This needs `.github/CODEOWNERS`
+  (assigning `infra/`, `.github/workflows/`, `docs/adr/` and itself to the maintainer). Admin bypass stays on, because GitHub doesn't let you approve your own PR.
+
+The bot needs nothing AWS-related; it keeps using the token described under [Claude on GitHub](#claude-on-github).
+
+### 4. Secrets in SSM Parameter Store
+
+Values are never committed. Use SecureString under `/mnemozyne/<env>/` (`test` now, `prod`
+only when production launches; previews use their own password under `/mnemozyne/preview/`). The deploy
+workflows fail when one is missing, so no test or preview ever runs without the password check.
+
+Run [`scripts/set-basic-auth.sh`](scripts/set-basic-auth.sh) once per environment, in CloudShell or with an admin
+profile (the `terraform-plan` role can't read these, by design). It needs `htpasswd` (`apache2-utils` or `httpd-tools`):
+
+```sh
+./mnemozyne/scripts/set-basic-auth.sh test
+./mnemozyne/scripts/set-basic-auth.sh preview
+```
+
+It generates a random password, stores it and its bcrypt hash (for Caddy) as `basic-auth-password` and
+`basic-auth-hash`, and prints the password once so you can share it with testers. It skips an environment that
+already has one; add `--rotate` to replace it.
+
+The server's own settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS
+today: the judge is a local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task
+roles. The RDS password (production only) is managed by RDS itself (`manage_master_user_password`), not generated by Terraform.
+
 ## Claude on GitHub
 
 `.github/workflows/` runs Claude on issues and PRs: `mnemozyne-bot.yml` (it answers new issues from the maintainer and comments

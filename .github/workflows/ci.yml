@@ -9,6 +9,9 @@ name: CI
 #             and approves or requests changes, which counts toward main's required approval; on the bot's own
 #             PRs GitHub doesn't allow that, so there it only comments and the maintainer approves. Without the bot
 #             account it only comments, as the Claude GitHub App.
+#   bot-fix   on the bot's own ready PRs: failed checks, or a review verdict of "needs changes", start
+#             mnemozyne-bot.yml to fix them, at most MAX_FIX_ROUNDS times per PR; after that it @mentions the code
+#             owners.
 #             Drafts are skipped, so the bot's implementation PRs are reviewed once marked ready, then on every push.
 on:
   pull_request:
@@ -92,10 +95,15 @@ jobs:
       pull-requests: write
       issues: read
       id-token: write
+    outputs:
+      started_at: ${{ steps.start.outputs.at }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
         env:
@@ -134,8 +142,9 @@ jobs:
 
             Post each finding as an inline comment on its line with
             `mcp__github_inline_comment__create_inline_comment`: what is wrong, why it matters and how to fix
-            it. Then post one summary: a verdict (looks good / needs changes), the findings by severity, and
-            what you checked. If there is nothing to report, the summary says so briefly. How to post it:
+            it. Then post one summary. Its first line is exactly `**Verdict: looks good**` or, when there is at
+            least one blocking finding, `**Verdict: needs changes**`; then the findings by severity and what you
+            checked. If there is nothing to report, the summary says so briefly. How to post it:
             - REVIEWER is set and is not the PR AUTHOR: submit it as your review. With no blocking finding
               (bugs, security problems, broken ADR or AGENTS.md rules, missing tests for changed behaviour),
               approve: `gh pr review <n> --approve --body "<summary>"`, listing any minor points. Otherwise
@@ -145,3 +154,63 @@ jobs:
             - Otherwise (REVIEWER is empty, or the PR is the bot's own, which GitHub won't let it approve):
               post it as a comment with `gh pr comment <n> --body "<summary>"`; the maintainer approves.
             Never put secrets, keys or IP addresses in comments.
+
+  # The bot can't approve or request changes on its own PR, and nobody watches its failed checks, so on the bot's
+  # own ready PRs this starts the bot to fix either. Its fix pushes, which runs CI again, so the rounds are capped:
+  # after MAX_FIX_ROUNDS the code owners are asked to step in.
+  # Two quick pushes don't start two fix runs: the workflow's concurrency group cancels the older CI run before
+  # it gets here, and mnemozyne-bot.yml queues runs per PR, keeping only the newest pending one.
+  bot-fix:
+    needs: [backend, frontend, review]
+    if: >-
+      always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.BOT_USER != '' && github.event.pull_request.user.login == vars.BOT_USER
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      BOT_USER: ${{ vars.BOT_USER }}
+      MAX_FIX_ROUNDS: 3
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Start a fix run if needed
+        env:
+          CHECKS: ${{ needs.backend.result }} ${{ needs.frontend.result }}
+          REVIEW: ${{ needs.review.result }}
+          SINCE: ${{ needs.review.outputs.started_at }}
+        run: |
+          comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments")
+          if [[ " $CHECKS " == *" failure "* ]]; then
+            mode=fix-checks what="the checks still fail"
+          elif [ "$REVIEW" = "success" ]; then
+            # The summary Claude posted as the bot during this review
+            verdict=$(jq -rs --arg u "$BOT_USER" --arg t "$SINCE" \
+              '[.[][] | select(.user.login == $u and .created_at >= $t and (.body | startswith("**Verdict:")))] | last | (.body // "" | split("\n")[0]) // ""' <<< "$comments")
+            echo "verdict: ${verdict:-none}"
+            [ "$verdict" = "**Verdict: needs changes**" ] || exit 0
+            mode=fix what="the review still finds blocking problems"
+          else
+            echo "checks: $CHECKS, review: $REVIEW: nothing to fix"
+            exit 0
+          fi
+          # Fix announcements come from mnemozyne-bot.yml's own steps, which post with the workflow token
+          # (github-actions[bot]); the verdict above comes from Claude, which posts as the bot.
+          rounds=$(jq -s '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("🛠️ Fixing")))] | length' <<< "$comments")
+          if [ "$rounds" -lt "$MAX_FIX_ROUNDS" ]; then
+            # Dispatch as the bot account: a run started with the workflow token has github-actions[bot] as
+            # its actor, and claude-code-action refuses to run for bots
+            GH_TOKEN="${{ secrets.BOT_TOKEN || github.token }}" gh workflow run mnemozyne-bot.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}" \
+              -f number="$PR" -f mode="$mode"
+            echo "$mode: round $(( rounds + 1 )) of $MAX_FIX_ROUNDS started"
+          else
+            owners=$(awk '!/^#/ && $1 == "*" { for (i = 2; i <= NF; i++) printf "%s ", $i }' .github/CODEOWNERS 2>/dev/null)
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "${owners:-@${{ github.repository_owner }}} $what after $MAX_FIX_ROUNDS fix rounds by the bot, so it stops here. Please take a look; mention the bot to have it try again."
+          fi
