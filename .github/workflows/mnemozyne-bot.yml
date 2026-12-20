@@ -56,8 +56,8 @@ env:
   WORKING_LABEL: bot-working
   WAITING_LABEL: bot-waiting-for-feedback
   READY_LABEL: bot-ready-for-review
-  # The bot's branches are <prefix>issue-<n>; mnemozyne-bot-pr-upkeep.yml uses the same prefix.
-  BRANCH_PREFIX: bot/
+  # Branches are <type>/issue-<n>-<slug> (types in README, "Branch names"). Which PRs are the bot's is decided by
+  # their author (BOT_USER), never by the branch name.
 
 jobs:
   # What to work on, as a list of {number, mode}: the issue or PR the event is about (mode "event"), or on the
@@ -110,20 +110,27 @@ jobs:
               fi
             done
             for n in $(gh api "repos/$GITHUB_REPOSITORY/issues?labels=$INTERRUPTED_LABEL&state=open&per_page=100" --jq '.[].number'); do
-              branch=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName 2>/dev/null || echo "${BRANCH_PREFIX}issue-$n")
-              last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .commit.committer.date 2>/dev/null || true)
+              # The PR's own branch, or for an issue a branch named */issue-<n>-*
+              branch=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName 2>/dev/null ||
+                gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/" --jq '.[].ref' |
+                  sed 's#^refs/heads/##' | grep -E "/issue-$n(-|$)" | tail -n 1 || true)
+              last=""
+              [ -n "$branch" ] && last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .commit.committer.date 2>/dev/null || true)
               if [ -n "$last" ] && [ $(( now - $(date -d "$last" +%s) )) -lt $(( STALE_MINUTES * 60 )) ]; then
                 echo "#$n: $branch had a commit at $last, not stale yet"
                 continue
               fi
               numbers+=("$n")
             done
-            # Claude's open PRs that conflict with main and aren't being worked on already. GitHub works out
-            # `mergeable` lazily, so a PR still UNKNOWN now is picked up on a later run.
-            conflicts=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-              --json number,headRefName,mergeable,labels \
-              --jq ".[] | select((.headRefName | startswith(\"$BRANCH_PREFIX\")) and .mergeable == \"CONFLICTING\"
-                and ([.labels[].name] | index(\"$WORKING_LABEL\") | not)) | .number")
+            # The bot's open PRs (opened by BOT_USER) that conflict with main and aren't being worked on already.
+            # Without a bot account none are picked. GitHub works out `mergeable` lazily, so a PR still UNKNOWN now
+            # is picked up on a later run.
+            conflicts=""
+            if [ -n "$BOT_USER" ]; then
+              conflicts=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --author "$BOT_USER" \
+                --json number,mergeable,labels \
+                --jq ".[] | select(.mergeable == \"CONFLICTING\" and ([.labels[].name] | index(\"$WORKING_LABEL\") | not)) | .number")
+            fi
             {
               printf '%s\n' "${numbers[@]}" | jq -R 'select(. != "") | {number: tonumber, mode: "resume"}'
               printf '%s\n' $conflicts | jq -R 'select(. != "") | {number: tonumber, mode: "conflict"}'
@@ -222,6 +229,19 @@ jobs:
               echo "::warning::could not assign $BOT_USER: is it a collaborator of the repository?"
           fi
 
+      # The existing branch for this issue or PR, if any: a PR's own branch, else the head of the bot's open PR for
+      # the issue, else a branch named */issue-<n>-*
+      - id: branch
+        run: |
+          name=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName 2>/dev/null || true)
+          [ -n "$name" ] || [ -z "$BOT_USER" ] || name=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --author "$BOT_USER" --json headRefName \
+            --jq "[.[].headRefName | select(test(\"/issue-$NUMBER(-|\$)\"))][0] // empty")
+          [ -n "$name" ] || name=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/" --jq '.[].ref' |
+            sed 's#^refs/heads/##' | grep -E "/issue-$NUMBER(-|$)" | tail -n 1 || true)
+          echo "existing branch: ${name:-none}"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
       - id: claude
         uses: anthropics/claude-code-action@v1
         timeout-minutes: 60
@@ -249,7 +269,8 @@ jobs:
             discuss and ask until the maintainer explicitly asks you to implement.
 
             - New issue or discussion: reply in a comment (summary, open questions, proposed plan).
-            - Explicit go-ahead on an issue: implement on a new branch named `${{ env.BRANCH_PREFIX }}issue-<n>`. Push it and
+            - Explicit go-ahead on an issue: implement on a new branch named `<type>/issue-<n>-<slug>`, where
+              type is `feature`, `fix`, `docs` or `ci` (README, "Branch names") and slug is a few words. Push it and
               open a draft PR with `gh pr create --draft` whose body says "Closes #<n>" as soon as the first
               step works, then work in small steps: after each one, verify it per the backend/frontend
               skills, commit, push, and post a short comment on the issue (what is done, what is next).
@@ -264,8 +285,9 @@ jobs:
               already fixed, then resolve it with the `resolveReviewThread` GraphQL mutation (get thread ids
               from `reviewThreads` through `gh api graphql`). Leave threads opened by other people, and
               your own that still need a decision, open.
-            - Asked to continue: check out the existing `${{ env.BRANCH_PREFIX }}issue-<n>` branch and pick up from the last
-              progress comment instead of starting over.
+            - Asked to continue: check out the existing branch for this issue or PR
+              (`${{ steps.branch.outputs.name || 'none found' }}`) and pick up from the last progress comment
+              instead of starting over.
             - MODE is resume: your last run here was interrupted (turn, time or usage limit) and this is the
               scheduled resume. Treat it as "Asked to continue": carry on with the work the maintainer already
               asked for and start nothing new. If the last announcement before the interruption was "🛠️ Fixing
@@ -323,10 +345,11 @@ jobs:
           }
 
           if [ "$OUTCOME" = "success" ]; then
-            # The PR for this run: the run's own PR, or the open one from the issue's branch.
+            # The PR for this run: the run's own PR, or the bot's open one from the issue's branch (*/issue-<n>-*).
             pr=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json number,isDraft --jq '"\(.number) \(.isDraft)"' 2>/dev/null ||
-              gh pr list --repo "$GITHUB_REPOSITORY" --head "${BRANCH_PREFIX}issue-$NUMBER" --state open --json number,isDraft \
-                --jq '.[0] // empty | "\(.number) \(.isDraft)"')
+              gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 ${BOT_USER:+--author "$BOT_USER"} \
+                --json number,isDraft,headRefName \
+                --jq "[.[] | select(.headRefName | test(\"/issue-$NUMBER(-|\$)\"))][0] // empty | \"\(.number) \(.isDraft)\"")
             read -r pr_number pr_draft <<< "$pr"
             state=$WAITING_LABEL
             [ "$pr_draft" = "false" ] && state=$READY_LABEL
@@ -351,5 +374,5 @@ jobs:
             esac
           fi
           gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$MAINTAINER ⚠️ The bot run stopped before finishing: $reason.
-          Work that was pushed is on the \`${BRANCH_PREFIX}issue-$NUMBER\` branch and listed in the progress comments above; anything else was lost.
+          Work that was pushed is on the issue's branch (\`<type>/issue-$NUMBER-…\`) and listed in the progress comments above; anything else was lost.
           Log: $RUN_URL. It will be resumed automatically every hour until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."
