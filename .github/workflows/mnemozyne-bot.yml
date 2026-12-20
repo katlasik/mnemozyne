@@ -29,7 +29,18 @@ on:
     types: [submitted]
   schedule:
     - cron: "23 * * * *"
+  # Also started by ci.yml when the bot's own PR fails its checks (mode "fix-checks") or review (mode "fix").
   workflow_dispatch:
+    inputs:
+      number:
+        description: "Issue or PR number (empty: the scheduled sweep)"
+        required: false
+      mode:
+        description: "event, resume, conflict, fix (review findings) or fix-checks (failed CI)"
+        required: false
+        type: choice
+        options: [event, resume, conflict, fix, fix-checks]
+        default: event
 
 permissions:
   contents: write
@@ -71,12 +82,19 @@ jobs:
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+          REQUESTED_MODE: ${{ inputs.mode || 'event' }}
           # longer than the claude job's timeout, so a run still in progress is never taken for a dead one
           STALE_MINUTES: 75
         run: |
           if [ -n "$NUMBER" ]; then
-            echo "targets=[{\"number\": $NUMBER, \"mode\": \"event\"}]" >> "$GITHUB_OUTPUT"
+            # Dispatch inputs end up in JSON and shell commands, so take only what they can legitimately be.
+            [[ "$NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::number must be an issue or PR number: $NUMBER"; exit 1; }
+            case "$REQUESTED_MODE" in
+              event | resume | conflict | fix | fix-checks) ;;
+              *) echo "::error::unknown mode: $REQUESTED_MODE"; exit 1 ;;
+            esac
+            echo "targets=[{\"number\": $NUMBER, \"mode\": \"$REQUESTED_MODE\"}]" >> "$GITHUB_OUTPUT"
           else
             # Interrupted issues and PRs (the issues API lists pull requests too), resumed only once their branch
             # has gone quiet: no commit for STALE_MINUTES, so nothing (a run, or the maintainer) is still pushing.
@@ -173,6 +191,11 @@ jobs:
         run: |
           if [ "$MODE" = "conflict" ]; then
             what="🔀 Resolving the merge conflicts with main."
+          elif [ "$MODE" = "fix" ]; then
+            # ci.yml counts the comments starting "🛠️ Fixing" (by github-actions[bot]) to cap the fix rounds.
+            what="🛠️ Fixing the review findings."
+          elif [ "$MODE" = "fix-checks" ]; then
+            what="🛠️ Fixing the failing checks."
           else
             what="🔄 Resuming the interrupted bot run: picking up from the last pushed step."
           fi
@@ -206,7 +229,7 @@ jobs:
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 80
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh api graphql:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
             NUMBER: ${{ matrix.target.number }}
@@ -231,16 +254,33 @@ jobs:
               tests before each `git push` and, before `gh pr ready`, ask for a cleanup pass and then run all
               of CI's checks: when one blocks the command, do what it says and run the command again.
             - Comment or review on a PR: apply the requested changes to that PR's branch, committing,
-              pushing and commenting after each step in the same way.
+              pushing and commenting after each step in the same way. Afterwards close the review threads
+              you opened yourself (your comment is the first in the thread) that the change settles: reply
+              in the thread first, saying what changed and in which commit, or why the finding was wrong or
+              already fixed, then resolve it with the `resolveReviewThread` GraphQL mutation (get thread ids
+              from `reviewThreads` through `gh api graphql`). Leave threads opened by other people, and
+              your own that still need a decision, open.
             - Asked to continue: check out the existing `${{ env.BRANCH_PREFIX }}issue-<n>` branch and pick up from the last
               progress comment instead of starting over.
             - MODE is resume: your last run here was interrupted (turn, time or usage limit) and this is the
               scheduled resume. Treat it as "Asked to continue": carry on with the work the maintainer already
-              asked for and start nothing new.
+              asked for and start nothing new. If the last announcement before the interruption was "🛠️ Fixing
+              the failing checks." or "🛠️ Fixing the review findings.", carry on as in MODE fix-checks or fix.
             - MODE is conflict: this PR has merge conflicts with main. Check out its branch, merge `origin/main`
               into it and resolve each conflict so both sides' intent survives (read what main changed, don't just
               pick a side). Verify per the skills, commit the merge, push, and comment which files conflicted and
               how you resolved them. Change nothing else.
+            - MODE is fix: this is your own PR and the reviewer (a separate instance, in ci.yml) found problems
+              in it. Read its latest summary and inline comments and fix every blocking finding, plus minor ones
+              when the fix is small and clearly right. If a finding is wrong, don't change the code: reply to it
+              saying why. Verify per the skills, commit, push (the review then runs again) and comment what you
+              fixed. When a finding needs a decision you can't make, or you can't fix it, say so and @mention the
+              code owners of the affected files (`.github/CODEOWNERS`).
+            - MODE is fix-checks: this is your own PR and its CI checks failed. Find what failed
+              (`gh pr checks <n>`, then `gh run view <run id> --log-failed`), reproduce it locally, fix the cause
+              (never skip, weaken or delete a test or a lint to make it pass), verify per the skills, commit, push
+              and comment what was wrong and how you fixed it. If the failure isn't caused by the PR (a flaky test,
+              an outage), say so and @mention the code owners instead of changing code.
 
             This run is limited in turns and time and may stop at any moment, so never keep more than one
             step of work unpushed. Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
@@ -297,7 +337,7 @@ jobs:
 
           # Interrupted: the bot stays assigned, as the schedule will resume it.
           set_state "$NUMBER" "$INTERRUPTED_LABEL"
-          [ "$MODE" = "event" ] || exit 0
+          [ "$MODE" = "event" ] || [ "$MODE" = "fix" ] || [ "$MODE" = "fix-checks" ] || exit 0
 
           reason="it failed or was stopped (time limit, usage limit or an error)"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
