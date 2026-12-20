@@ -38,6 +38,7 @@ pub enum Reply {
 /// A job a worker has taken; it stays invisible to other workers until `complete` is called.
 #[derive(Debug)]
 pub struct Delivery {
+    pub queue: Queue,
     pub id: String,
     pub job: Job,
     /// What the queue needs to acknowledge the job (SQS receipt handle).
@@ -108,7 +109,7 @@ impl JobQueue for InMemoryQueue {
             tokio::pin!(notified);
             notified.as_mut().enable();
             if let Some((id, job)) = self.lock().waiting.entry(queue).or_default().pop_front() {
-                return Ok(Some(Delivery { receipt: id.clone(), id, job }));
+                return Ok(Some(Delivery { queue, receipt: id.clone(), id, job }));
             }
             if tokio::time::timeout_at(deadline, notified).await.is_err() {
                 return Ok(None);
