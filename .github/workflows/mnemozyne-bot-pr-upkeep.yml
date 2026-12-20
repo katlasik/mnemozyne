@@ -1,10 +1,10 @@
-name: Claude PR upkeep
+name: mnemozyne-bot PR upkeep
 
 # Looks after Claude's open pull requests (branches claude/*) without asking Claude anything:
 #   - a PR behind main gets main merged in (GitHub's "Update branch"), so it's tested against the current main
 #   - a ready PR that the maintainer approved, with the required checks passed and no conflicts, is squash-merged
 #     and its branch deleted
-# PRs with merge conflicts are left to claude.yml, whose hourly run has Claude resolve them.
+# PRs with merge conflicts are left to mnemozyne-bot.yml, whose hourly run has Claude resolve them.
 #
 # With the bot account set up (secret BOT_TOKEN), updates and merges are done as the bot. That matters for updates:
 # a push made with the workflow's own token doesn't start CI, so without BOT_TOKEN behind PRs are left alone
@@ -23,7 +23,7 @@ on:
 
 # Runs one after another, so two of them never update or merge the same PR at once.
 concurrency:
-  group: claude-pr-upkeep
+  group: mnemozyne-bot-pr-upkeep
   cancel-in-progress: false
 
 permissions:
@@ -61,7 +61,7 @@ jobs:
                 fi
                 ;;
               DIRTY)
-                echo "#$n: merge conflicts, claude.yml resolves them on its next scheduled run"
+                echo "#$n: merge conflicts, mnemozyne-bot.yml resolves them on its next scheduled run"
                 ;;
             esac
           done
