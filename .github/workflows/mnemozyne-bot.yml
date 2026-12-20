@@ -213,6 +213,7 @@ jobs:
             EVENT: ${{ github.event_name }}
             MODE: ${{ matrix.target.mode }}
             MAINTAINER: ${{ env.MAINTAINER }}
+            AUTHOR: ${{ github.event.comment.user.login || github.event.review.user.login || github.event.issue.user.login || github.event.pull_request.user.login }}
 
             Something new just happened on #${{ matrix.target.number }}.
             Read the whole thread first (`gh issue view <n> --comments`, or `gh pr view <n> --comments`
@@ -243,9 +244,12 @@ jobs:
 
             This run is limited in turns and time and may stop at any moment, so never keep more than one
             step of work unpushed. Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
-            Start every comment that answers the maintainer or needs them (a reply, a question, a request for a
-            go-ahead or a review, the final comment of the run) with @MAINTAINER (the login above), so GitHub
-            notifies them. Progress comments in the middle of the work don't mention anyone.
+            Start every comment that answers someone or needs them (a reply, a question, a request for a go-ahead
+            or a review, the final comment of the run) with an @mention of the person you are responding to, so
+            GitHub notifies them: AUTHOR, the author of the message that started this run, or, when AUTHOR is empty
+            (a scheduled run), the author of the newest message addressed to you. Mention MAINTAINER as well when
+            you need their decision, go-ahead or review and they aren't that person. Progress comments in the
+            middle of the work don't mention anyone.
             The repo is public: never put secrets, keys or IP addresses in comments, commits or PRs.
             Never add attribution to commits, PRs or comments: no "Generated with Claude Code" line and no
             Co-Authored-By trailer.
