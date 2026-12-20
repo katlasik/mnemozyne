@@ -12,7 +12,10 @@ Everything runs on your machine — no audio or text leaves it.
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
 - `frontend/`: the React app
 - `models/`, `questions.jsonl`, `docker-compose.yml`: shared runtime files at the root
-- `Dockerfile`, `piper/Dockerfile`: container images for the server and for Piper
+- `Dockerfile`: the images for ECS, one target each: `app` (the server with the frontend), `whisper` (Whisper
+  worker, model baked in) and `judge` (Ollama and the judge worker, model given as `--build-arg JUDGE_MODEL=…`).
+  `docker/judge-entrypoint.sh` starts both processes in the judge container
+- `piper/Dockerfile`: the Piper image
 - `caddy/`: the password-checking sidecar for test and preview tasks (Caddyfile and image)
 - `docs/adr/`: architecture decision records
 
