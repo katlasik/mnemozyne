@@ -319,13 +319,7 @@ Values are entered by hand and never committed. Use SecureString under `/mnemozy
 only when production launches; previews use their own password under `/mnemozyne/preview/`). The deploy
 workflows fail when one is missing, so no test or preview ever runs without the password check.
 
-Make a bcrypt hash for Caddy (needs Docker; any machine will do, the password never leaves it):
-
-```sh
-docker run --rm caddy:2 caddy hash-password --plaintext '<password>'
-```
-
-Then store the password (for testers) and its hash, once per environment:
+Store the password (for testers) and its bcrypt hash (for Caddy), once per environment:
 
 ```sh
 aws ssm put-parameter --region eu-central-1 --type SecureString \
