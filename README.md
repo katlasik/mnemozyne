@@ -186,106 +186,42 @@ Use an account of its own (free plan is fine), region `eu-central-1`. You need a
 The free plan may refuse some services or sizes (Fargate with 4 vCPU, RDS, API Gateway); if the first
 `terraform plan` or `apply` hits that, upgrade to the paid plan (credits carry over).
 
-### 2. Bootstrap by hand (AWS CloudShell, once)
+### 2. Bootstrap (once)
 
-Terraform can't create the roles it runs as, so these four things are made by hand. Open CloudShell in
-`eu-central-1` and paste the blocks in order.
-
-```sh
-export AWS_REGION=eu-central-1
-export REPO=katlasik/mnemozyne
-export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-export STATE_BUCKET=mnemozyne-tfstate-$ACCOUNT_ID
-```
-
-**GitHub OIDC provider** (AWS no longer needs a thumbprint for it):
+Terraform can't create the roles it runs as, so [`scripts/bootstrap-aws.sh`](scripts/bootstrap-aws.sh) makes
+these once: the GitHub OIDC provider, the state bucket (versioned, encrypted, private; Terraform's native
+S3 locking needs no DynamoDB table) and the roles `terraform-plan` and `terraform-apply`. Run it in AWS CloudShell
+in `eu-central-1` (already signed in), or on your machine after [setting up local credentials](#local-aws-credentials):
 
 ```sh
-aws iam create-open-id-connect-provider \
-  --url https://token.actions.githubusercontent.com \
-  --client-id-list sts.amazonaws.com
+git clone https://github.com/katlasik/mnemozyne && ./mnemozyne/scripts/bootstrap-aws.sh
 ```
 
-**State bucket**, versioned, encrypted, private (Terraform's native S3 locking needs no DynamoDB table):
+`AWS_REGION`, `REPO` and `STATE_BUCKET` can be overridden through the environment. The script skips what already
+exists, so running it again is safe, and it prints the values you need for step 3.
 
-```sh
-aws s3api create-bucket --bucket "$STATE_BUCKET" --region "$AWS_REGION" \
-  --create-bucket-configuration LocationConstraint="$AWS_REGION"
-aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" \
-  --versioning-configuration Status=Enabled
-aws s3api put-bucket-encryption --bucket "$STATE_BUCKET" \
-  --server-side-encryption-configuration \
-  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
-aws s3api put-public-access-block --bucket "$STATE_BUCKET" \
-  --public-access-block-configuration \
-  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-```
+- **`terraform-plan`** is used by pull request runs, so it is read-only (`ReadOnlyAccess`) and cannot read secrets.
+  It trusts only `pull_request` tokens of this repository (fork PRs get no AWS access). It may read the state
+  bucket but write only `*.tflock` lock files, never the state itself. An explicit deny keeps PR code from reading
+  SecureString values even though `ReadOnlyAccess` would otherwise allow it. (If a plan later needs to read a
+  non-secret parameter, loosen the deny for that path in a reviewed change.)
+- **`terraform-apply`** creates and changes everything, so it trusts only runs on `main` and in the `production`
+  environment. It has `AdministratorAccess`, broad on purpose for the first apply: Terraform has to create IAM
+  roles, a VPC, ECS, RDS, API Gateway and more. It is safe only because of that trust policy; narrowing it can
+  come later as a reviewed change in `infra/`.
 
-**Role `terraform-plan`**: used by pull request runs, so it is read-only and cannot read secrets. It trusts only
-`pull_request` tokens of this repository (fork PRs get no AWS access).
+#### Local AWS credentials
 
-```sh
-cat > plan-trust.json <<EOF
-{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
- "Principal":{"Federated":"arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"},
- "Action":"sts:AssumeRoleWithWebIdentity",
- "Condition":{"StringEquals":{
-   "token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
-   "token.actions.githubusercontent.com:sub":"repo:$REPO:pull_request"}}}]}
-EOF
-cat > plan-policy.json <<EOF
-{"Version":"2012-10-17","Statement":[
- {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::$STATE_BUCKET/*"},
- {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],
-  "Resource":"arn:aws:s3:::$STATE_BUCKET/*.tflock"},
- {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$STATE_BUCKET"},
- {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","kms:Decrypt"],
-  "Resource":"*"}]}
-EOF
-aws iam create-role --role-name terraform-plan \
-  --assume-role-policy-document file://plan-trust.json
-aws iam attach-role-policy --role-name terraform-plan \
-  --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess
-aws iam put-role-policy --role-name terraform-plan \
-  --policy-name state-and-no-secrets --policy-document file://plan-policy.json
-```
+Only needed to run the script from your own computer; CloudShell needs none. Prefer short-lived credentials:
 
-The state bucket statements let a plan read state but write only its `*.tflock` lock file, never the state itself. The deny keeps PR code from reading SecureString
-values even though `ReadOnlyAccess` would otherwise allow it. (If a plan later needs to read a non-secret
-parameter, loosen the deny for that path in a reviewed change.)
+1. Install the [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html).
+2. Sign in with IAM Identity Center (recommended): `aws configure sso`, then `aws sso login`. With a plain IAM
+   user, run `aws configure` and enter its access key instead; give that user admin rights only for the bootstrap
+   and delete its key afterwards.
+3. Check who you are: `aws sts get-caller-identity` must show the new account.
+4. Keep credentials out of the repository and shell history: they live in `~/.aws/`, or in `AWS_PROFILE` if you
+   use a named profile (`export AWS_PROFILE=<profile>` before running the script).
 
-**Role `terraform-apply`**: creates and changes everything, so it trusts only runs on `main` and runs in the
-`production` environment.
-
-```sh
-cat > apply-trust.json <<EOF
-{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
- "Principal":{"Federated":"arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"},
- "Action":"sts:AssumeRoleWithWebIdentity",
- "Condition":{
-   "StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},
-   "StringLike":{"token.actions.githubusercontent.com:sub":[
-     "repo:$REPO:ref:refs/heads/main",
-     "repo:$REPO:environment:production"]}}}]}
-EOF
-aws iam create-role --role-name terraform-apply \
-  --assume-role-policy-document file://apply-trust.json
-aws iam attach-role-policy --role-name terraform-apply \
-  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
-```
-
-`AdministratorAccess` is broad on purpose for the first apply: Terraform has to create IAM roles, a VPC, ECS, RDS,
-API Gateway and more. It is safe only because of the trust policy above; narrowing it can come later as a
-reviewed change in `infra/`.
-
-Print the values you need for step 3 and keep the output:
-
-```sh
-echo "AWS_ACCOUNT_ID=$ACCOUNT_ID"
-echo "TF_STATE_BUCKET=$STATE_BUCKET"
-aws iam get-role --role-name terraform-plan  --query Role.Arn --output text
-aws iam get-role --role-name terraform-apply --query Role.Arn --output text
-```
 
 ### 3. GitHub repository settings
 
