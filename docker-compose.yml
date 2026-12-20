@@ -1,7 +1,6 @@
 # Dev services: `docker compose up -d --wait` starts Postgres and Piper.
 # Wipe the database (re-seeded on next dev start): `docker compose down -v`.
-# Ollama runs natively by default (Docker on macOS has no GPU); to run it here instead:
-# `docker compose --profile ollama up -d --wait` and `docker compose exec ollama ollama pull qwen4`.
+# Ollama runs natively, not here: Docker on macOS has no GPU.
 services:
   db:
     image: postgres:17
@@ -31,19 +30,5 @@ services:
       timeout: 3s
       retries: 30
 
-  ollama:
-    image: ollama/ollama
-    profiles: [ollama]
-    ports:
-      - "127.0.0.1:11434:11434"
-    volumes:
-      - ollama:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 2s
-      timeout: 3s
-      retries: 15
-
 volumes:
   pgdata:
-  ollama:
