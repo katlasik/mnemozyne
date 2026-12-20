@@ -234,7 +234,7 @@ until these exist.
 ```sh
 gh variable set AWS_REGION                --body eu-north-1
 gh variable set AWS_ACCOUNT_ID            --body <account id>
-gh variable set TF_STATE_BUCKET           --body <state bucket>
+gh variable set TF_STATE_BUCKET           --body mnemozyne-tfstate
 gh variable set AWS_ROLE_TERRAFORM_PLAN   --body <terraform-plan role ARN>
 gh variable set AWS_ROLE_TERRAFORM_APPLY  --body <terraform-apply role ARN>
 ```
