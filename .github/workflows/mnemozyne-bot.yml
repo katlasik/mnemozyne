@@ -184,7 +184,7 @@ jobs:
           if [ "$MODE" = "conflict" ]; then
             what="🔀 Resolving the merge conflicts with main."
           elif [ "$MODE" = "fix" ]; then
-            # ci.yml counts these comments to cap the fix rounds: keep the wording.
+            # ci.yml counts these comments (by github-actions[bot]) to cap the fix rounds: keep the wording.
             what="🛠️ Fixing the review findings."
           else
             what="🔄 Resuming the interrupted bot run: picking up from the last pushed step."
