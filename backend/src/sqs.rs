@@ -10,19 +10,12 @@ use aws_sdk_sqs::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
-use crate::queue::{Delivery, Job, JobQueue, Queue, Reply};
+use crate::queue::{Delivery, Job, JobQueue, Queue, QueueUrls, Reply};
 
 /// SQS long polling allows at most 20 seconds.
 const MAX_LONG_POLL: Duration = Duration::from_secs(20);
 /// Pause before polling again after the reply queue failed.
 const REPLY_POLL_RETRY: Duration = Duration::from_secs(2);
-
-#[derive(Debug, Clone)]
-pub struct QueueUrls {
-    pub whisper: String,
-    pub judge: String,
-    pub replies: String,
-}
 
 #[derive(Serialize, Deserialize)]
 struct JobMessage {

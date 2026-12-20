@@ -1,9 +1,11 @@
 mod admin;
+mod cloud;
 mod config;
 mod db;
 mod inbox;
 mod llm;
 mod queue;
+#[cfg(feature = "aws")]
 mod sqs;
 mod stt;
 mod text_cache;
@@ -28,12 +30,11 @@ use tower_http::{
 };
 
 use config::{Config, Env};
-use inbox::{DirInbox, Inbox, S3Inbox};
+use inbox::{DirInbox, Inbox};
 use llm::{HttpLlm, Judge};
-use queue::{JobQueue, QueuedJudge, QueuedWhisper};
-use sqs::SqsQueue;
+use queue::{QueuedJudge, QueuedWhisper};
 use stt::{LocalWhisper, SpeechToText, Transcriber};
-use text_cache::{DynamoCache, InMemoryCache, TextCache};
+use text_cache::{InMemoryCache, TextCache};
 use warm_up::WarmUp;
 
 const ROUND_SIZE: usize = 40;
@@ -247,7 +248,7 @@ async fn main() -> anyhow::Result<()> {
     let (stt, judge): (Arc<dyn SpeechToText>, Arc<dyn Judge>) = match config.queues {
         // Whisper and the judge run on workers (ADR 0004); they start when a game sends its warm-up
         Some(urls) => {
-            let queue: Arc<dyn JobQueue> = Arc::new(SqsQueue::connect(urls).await);
+            let queue = cloud::job_queue(urls).await?;
             let judge = QueuedJudge::new(queue.clone(), QUEUE_TIMEOUT, config.llm.model().to_string());
             (Arc::new(QueuedWhisper::new(queue, QUEUE_TIMEOUT)), Arc::new(judge))
         }
@@ -260,11 +261,11 @@ async fn main() -> anyhow::Result<()> {
         }
     };
     let text_cache: Arc<dyn TextCache> = match config.text_cache_table {
-        Some(table) => Arc::new(DynamoCache::connect(table).await),
+        Some(table) => cloud::text_cache(table).await?,
         None => Arc::new(InMemoryCache::default()),
     };
     let inbox: Arc<dyn Inbox> = match config.inbox_bucket {
-        Some(bucket) => Arc::new(S3Inbox::connect(bucket).await),
+        Some(bucket) => cloud::inbox(bucket).await?,
         None => Arc::new(DirInbox::new(config.inbox_dir.into())),
     };
     let state = Arc::new(AppState {

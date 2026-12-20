@@ -8,7 +8,6 @@ use anyhow::{anyhow, bail, Context};
 use crate::config::Config;
 use crate::llm::{HttpLlm, Judge};
 use crate::queue::{work_once, Job, JobQueue, Queue};
-use crate::sqs::SqsQueue;
 use crate::stt::{LocalWhisper, SpeechToText, Transcriber};
 
 /// How long one poll waits for a job; SQS long polling allows at most 20 seconds.
@@ -47,14 +46,14 @@ pub async fn start(kind: &str, config: Config) -> anyhow::Result<()> {
                 eprintln!("whisper warm-up failed: {e:#}");
             }
             let stt = LocalWhisper::new(transcriber);
-            let queue = SqsQueue::connect(urls).await;
-            run(&queue, Queue::Whisper, |job| handle_transcribe(&stt, job)).await
+            let queue = crate::cloud::job_queue(urls).await?;
+            run(&*queue, Queue::Whisper, |job| handle_transcribe(&stt, job)).await
         }
         "judge" => {
             let http = reqwest::Client::builder().build().context("cannot build the HTTP client")?;
             let judge = HttpLlm::new(http, config.llm);
-            let queue = SqsQueue::connect(urls).await;
-            run(&queue, Queue::Judge, |job| handle_chat(&judge, job)).await
+            let queue = crate::cloud::job_queue(urls).await?;
+            run(&*queue, Queue::Judge, |job| handle_chat(&judge, job)).await
         }
         other => bail!("unknown worker {other:?}: use `worker whisper` or `worker judge`"),
     }

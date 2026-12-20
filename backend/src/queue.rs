@@ -34,6 +34,8 @@ pub enum Reply {
 }
 
 /// A job a worker has taken; it stays invisible to other workers until `complete` is called.
+// Only SqsQueue reads every field; builds without it (no `aws` feature) would warn.
+#[cfg_attr(not(feature = "aws"), allow(dead_code))]
 #[derive(Debug)]
 pub struct Delivery {
     pub queue: Queue,
@@ -41,6 +43,15 @@ pub struct Delivery {
     pub job: Job,
     /// What the queue needs to acknowledge the job (SQS receipt handle).
     pub receipt: String,
+}
+
+/// Where the queues are (WHISPER_QUEUE_URL, JUDGE_QUEUE_URL, REPLIES_QUEUE_URL).
+#[cfg_attr(not(feature = "aws"), allow(dead_code))]
+#[derive(Debug, Clone)]
+pub struct QueueUrls {
+    pub whisper: String,
+    pub judge: String,
+    pub replies: String,
 }
 
 /// Job queues. The app calls `submit`; workers loop on `next_job` and `complete`.

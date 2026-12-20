@@ -151,6 +151,9 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
 
+The queue, `TEXT_CACHE_TABLE` and `INBOX_BUCKET` settings use AWS, which is built in through the `aws` Cargo feature
+(on by default). `cargo build --no-default-features` leaves the AWS SDK out, and that build refuses those settings.
+
 Answers are judged only by the LLM. If Ollama is unreachable, the answer endpoints return `503` and
 the game shows that the answer could not be judged. The answer isn't scored, so make sure `ollama serve` is running.
 
@@ -178,8 +181,8 @@ WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 Plan: [issue #1](https://github.com/katlasik/mnemozyne/issues/1), decisions in
 [ADR 0016](docs/adr/0016-infrastructure-changes-through-github-actions.md),
 [0018](docs/adr/0018-releases-by-anyone-with-write-access.md) and
-[0019](docs/adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md). Nothing here is deployed yet:
-this is what to prepare so the deploy workflows (not written yet) find everything they need. Terraform never runs
+[0019](docs/adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md). This is what to
+prepare so the Terraform, build and test workflows find everything they need. Terraform never runs
 from a laptop and no AWS keys are stored in GitHub; the workflows sign in with OIDC.
 
 The names below (variables, roles, bucket, SSM paths) are the ones the workflows and Terraform will use. Change

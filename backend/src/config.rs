@@ -2,7 +2,7 @@
 //! whatever needs it: nothing else in the backend reads the environment.
 
 use anyhow::{bail, anyhow};
-use crate::sqs::QueueUrls;
+use crate::queue::QueueUrls;
 use tryphon::{Config as _, ConfigValueDecoder, ErrorPrintMode, Secret};
 
 /// Matches docker-compose.yml.

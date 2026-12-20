@@ -4,13 +4,16 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+#[cfg(feature = "aws")]
 use anyhow::Context;
 use async_trait::async_trait;
-use aws_sdk_dynamodb::types::AttributeValue;
-use aws_sdk_dynamodb::Client;
+#[cfg(feature = "aws")]
+use aws_sdk_dynamodb::{types::AttributeValue, Client};
 
 /// Partition key of the DynamoDB table (a string); the Terraform table must use the same name.
+#[cfg(feature = "aws")]
 const KEY_ATTRIBUTE: &str = "key";
+#[cfg(feature = "aws")]
 const VALUE_ATTRIBUTE: &str = "value";
 
 #[async_trait]
@@ -50,11 +53,13 @@ impl TextCache for InMemoryCache {
 }
 
 /// A DynamoDB on-demand table; the app's role may only `GetItem` and `PutItem` on it.
+#[cfg(feature = "aws")]
 pub struct DynamoCache {
     client: Client,
     table: String,
 }
 
+#[cfg(feature = "aws")]
 impl DynamoCache {
     /// Connects with the default AWS credentials.
     pub async fn connect(table: String) -> Self {
@@ -63,6 +68,7 @@ impl DynamoCache {
     }
 }
 
+#[cfg(feature = "aws")]
 #[async_trait]
 impl TextCache for DynamoCache {
     async fn get(&self, key: &str) -> anyhow::Result<Option<String>> {

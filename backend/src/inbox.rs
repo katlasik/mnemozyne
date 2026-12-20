@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use async_trait::async_trait;
-use aws_sdk_s3::primitives::ByteStream;
-use aws_sdk_s3::Client;
+#[cfg(feature = "aws")]
+use aws_sdk_s3::{primitives::ByteStream, Client};
 
 #[async_trait]
 pub trait Inbox: Send + Sync {
@@ -40,11 +40,13 @@ impl Inbox for DirInbox {
 }
 
 /// An S3 bucket (INBOX_BUCKET); the app's role may only `PutObject` in it.
+#[cfg(feature = "aws")]
 pub struct S3Inbox {
     client: Client,
     bucket: String,
 }
 
+#[cfg(feature = "aws")]
 impl S3Inbox {
     /// Connects with the default AWS credentials.
     pub async fn connect(bucket: String) -> Self {
@@ -53,6 +55,7 @@ impl S3Inbox {
     }
 }
 
+#[cfg(feature = "aws")]
 #[async_trait]
 impl Inbox for S3Inbox {
     async fn save(&self, name: &str, content_type: &str, bytes: Vec<u8>) -> anyhow::Result<String> {
