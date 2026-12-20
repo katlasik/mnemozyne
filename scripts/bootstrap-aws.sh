@@ -5,6 +5,9 @@ set -euo pipefail
 
 AWS_REGION=${AWS_REGION:-eu-north-1}
 REPO=${REPO:-katlasik/mnemozyne}
+# Start of the OIDC token's sub claim. The repository uses GitHub's immutable subject (owner and repository ids
+# after the names), so it is not "repo:$REPO". Check it with: gh api repos/$REPO/actions/oidc/customization/sub
+SUB_PREFIX=${SUB_PREFIX:-repo:katlasik@20473972/mnemozyne@1497636811}
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET=${STATE_BUCKET:-mnemozyne-tfstate}
 OIDC_HOST=token.actions.githubusercontent.com
@@ -14,7 +17,7 @@ export AWS_REGION AWS_DEFAULT_REGION=$AWS_REGION
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-echo "Account $ACCOUNT_ID, region $AWS_REGION, repo $REPO, state bucket $STATE_BUCKET"
+echo "Account $ACCOUNT_ID, region $AWS_REGION, repo $REPO, OIDC subject $SUB_PREFIX, state bucket $STATE_BUCKET"
 
 # GitHub OIDC provider (AWS no longer needs a thumbprint for it)
 if aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$OIDC_ARN" >/dev/null 2>&1; then
@@ -56,7 +59,7 @@ cat > "$work/plan-trust.json" <<JSON
  "Action":"sts:AssumeRoleWithWebIdentity",
  "Condition":{"StringEquals":{
    "$OIDC_HOST:aud":"sts.amazonaws.com",
-   "$OIDC_HOST:sub":"repo:$REPO:pull_request"}}}]}
+   "$OIDC_HOST:sub":"$SUB_PREFIX:pull_request"}}}]}
 JSON
 cat > "$work/plan-policy.json" <<JSON
 {"Version":"2012-10-17","Statement":[
@@ -80,8 +83,8 @@ cat > "$work/apply-trust.json" <<JSON
  "Condition":{
    "StringEquals":{"$OIDC_HOST:aud":"sts.amazonaws.com"},
    "StringLike":{"$OIDC_HOST:sub":[
-     "repo:$REPO:ref:refs/heads/main",
-     "repo:$REPO:environment:production"]}}}]}
+     "$SUB_PREFIX:ref:refs/heads/main",
+     "$SUB_PREFIX:environment:production"]}}}]}
 JSON
 create_role terraform-apply "$work/apply-trust.json"
 aws iam attach-role-policy --role-name terraform-apply --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
