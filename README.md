@@ -277,6 +277,11 @@ roles. The RDS password (production only) is managed by RDS itself (`manage_mast
 that mention the bot), `mnemozyne-bot-pr-upkeep.yml` (keeps Claude's PRs up to date and merges them once
 approved), `mnemozyne-bot-cleanup.yml` (removes the bot's state labels from closed issues and PRs) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
 
+**The `bot/` branch prefix is reserved for the bot.** The workflows treat any branch named `bot/…` as Claude's:
+`mnemozyne-bot-pr-upkeep.yml` merges it once approved, `mnemozyne-bot.yml` resolves its conflicts with `main`, and
+the bot finds its own work by the name `bot/issue-<n>`. Branches made by people, or by Claude working locally for
+the maintainer, use another prefix (`fix/`, `docs/`, `ci/`, …), so the bot never merges or pushes to them.
+
 Claude acts as a bot account of its own, which can be assigned and @mentioned (the Claude GitHub App can't be
 assigned). Until it is set up, Claude still answers new issues, but mentions start nothing. To set it up once:
 
