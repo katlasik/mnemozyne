@@ -174,7 +174,7 @@ jobs:
           if [ "$MODE" = "conflict" ]; then
             what="🔀 Resolving the merge conflicts with main."
           else
-            what="🔄 Resuming the interrupted Claude run: picking up from the last pushed step."
+            what="🔄 Resuming the interrupted bot run: picking up from the last pushed step."
           fi
           gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "$what
           Log: $RUN_URL"
@@ -302,6 +302,6 @@ jobs:
               error_during_execution) reason="it hit an error, possibly the plan's usage limit" ;;
             esac
           fi
-          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$MAINTAINER ⚠️ The Claude run stopped before finishing: $reason.
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$MAINTAINER ⚠️ The bot run stopped before finishing: $reason.
           Work that was pushed is on the \`${BRANCH_PREFIX}issue-$NUMBER\` branch and listed in the progress comments above; anything else was lost.
           Log: $RUN_URL. It will be resumed automatically every hour until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."
