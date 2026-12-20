@@ -168,6 +168,193 @@ curl -L -o models/ggml-large-v3.bin \
 WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 ```
 
+## AWS setup (once, before the first deploy)
+
+Plan: [issue #1](https://github.com/katlasik/mnemozyne/issues/1), decisions in
+[ADR 0016](docs/adr/0016-infrastructure-changes-through-github-actions.md),
+[0018](docs/adr/0018-releases-by-anyone-with-write-access.md) and
+[0019](docs/adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md). Nothing here is deployed yet:
+this is what to prepare so the deploy workflows (not written yet) find everything they need. Terraform never runs
+from a laptop and no AWS keys are stored in GitHub; the workflows sign in with OIDC.
+
+The names below (variables, roles, bucket, SSM paths) are the ones the workflows and Terraform will use. Change
+one only together with the code.
+
+### 1. AWS account
+
+Use an account of its own (free plan is fine), region `eu-central-1`. You need admin rights in it for step 2.
+The free plan may refuse some services or sizes (Fargate with 4 vCPU, RDS, API Gateway); if the first
+`terraform plan` or `apply` hits that, upgrade to the paid plan (credits carry over).
+
+### 2. Bootstrap by hand (AWS CloudShell, once)
+
+Terraform can't create the roles it runs as, so these four things are made by hand. Open CloudShell in
+`eu-central-1` and paste the blocks in order.
+
+```sh
+export AWS_REGION=eu-central-1
+export REPO=katlasik/mnemozyne
+export ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+export STATE_BUCKET=mnemozyne-tfstate-$ACCOUNT_ID
+```
+
+**GitHub OIDC provider** (AWS no longer needs a thumbprint for it):
+
+```sh
+aws iam create-open-id-connect-provider \
+  --url https://token.actions.githubusercontent.com \
+  --client-id-list sts.amazonaws.com
+```
+
+**State bucket**, versioned, encrypted, private (Terraform's native S3 locking needs no DynamoDB table):
+
+```sh
+aws s3api create-bucket --bucket "$STATE_BUCKET" --region "$AWS_REGION" \
+  --create-bucket-configuration LocationConstraint="$AWS_REGION"
+aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" \
+  --versioning-configuration Status=Enabled
+aws s3api put-bucket-encryption --bucket "$STATE_BUCKET" \
+  --server-side-encryption-configuration \
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+aws s3api put-public-access-block --bucket "$STATE_BUCKET" \
+  --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+**Role `terraform-plan`**: used by pull request runs, so it is read-only and cannot read secrets. It trusts only
+`pull_request` tokens of this repository (fork PRs get no AWS access).
+
+```sh
+cat > plan-trust.json <<EOF
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+ "Principal":{"Federated":"arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"},
+ "Action":"sts:AssumeRoleWithWebIdentity",
+ "Condition":{"StringEquals":{
+   "token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
+   "token.actions.githubusercontent.com:sub":"repo:$REPO:pull_request"}}}]}
+EOF
+cat > plan-policy.json <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
+  "Resource":"arn:aws:s3:::$STATE_BUCKET/*"},
+ {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$STATE_BUCKET"},
+ {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","kms:Decrypt"],
+  "Resource":"*"}]}
+EOF
+aws iam create-role --role-name terraform-plan \
+  --assume-role-policy-document file://plan-trust.json
+aws iam attach-role-policy --role-name terraform-plan \
+  --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess
+aws iam put-role-policy --role-name terraform-plan \
+  --policy-name state-and-no-secrets --policy-document file://plan-policy.json
+```
+
+The state bucket statement lets a plan write its lock file. The deny keeps PR code from reading SecureString
+values even though `ReadOnlyAccess` would otherwise allow it. (If a plan later needs to read a non-secret
+parameter, loosen the deny for that path in a reviewed change.)
+
+**Role `terraform-apply`**: creates and changes everything, so it trusts only runs on `main` and runs in the
+`production` environment.
+
+```sh
+cat > apply-trust.json <<EOF
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+ "Principal":{"Federated":"arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"},
+ "Action":"sts:AssumeRoleWithWebIdentity",
+ "Condition":{
+   "StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},
+   "StringLike":{"token.actions.githubusercontent.com:sub":[
+     "repo:$REPO:ref:refs/heads/main",
+     "repo:$REPO:environment:production"]}}}]}
+EOF
+aws iam create-role --role-name terraform-apply \
+  --assume-role-policy-document file://apply-trust.json
+aws iam attach-role-policy --role-name terraform-apply \
+  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+```
+
+`AdministratorAccess` is broad on purpose for the first apply: Terraform has to create IAM roles, a VPC, ECS, RDS,
+API Gateway and more. It is safe only because of the trust policy above; narrowing it can come later as a
+reviewed change in `infra/`.
+
+Print the values you need for step 3 and keep the output:
+
+```sh
+echo "AWS_ACCOUNT_ID=$ACCOUNT_ID"
+echo "TF_STATE_BUCKET=$STATE_BUCKET"
+aws iam get-role --role-name terraform-plan  --query Role.Arn --output text
+aws iam get-role --role-name terraform-apply --query Role.Arn --output text
+```
+
+### 3. GitHub repository settings
+
+Run these on your own machine with `gh` signed in as the maintainer. Variables are not secrets (account ids and
+role ARNs aren't sensitive), so there are no AWS secrets in GitHub at all. The deploy workflows skip themselves
+until these exist.
+
+```sh
+gh variable set AWS_REGION                --body eu-central-1
+gh variable set AWS_ACCOUNT_ID            --body <account id>
+gh variable set TF_STATE_BUCKET           --body <state bucket>
+gh variable set AWS_ROLE_TERRAFORM_PLAN   --body <terraform-plan role ARN>
+gh variable set AWS_ROLE_TERRAFORM_APPLY  --body <terraform-apply role ARN>
+```
+
+Then, in the repository settings on GitHub (or with `gh api`):
+
+- **Environment `production`** (Settings → Environments): deployment branches and tags → *Selected branches and
+  tags* → add the tag pattern `v*`. No required reviewers ([ADR 0018](docs/adr/0018-releases-by-anyone-with-write-access.md)).
+- **Tag ruleset** (Settings → Rules → Rulesets → New tag ruleset): target `v*`, enable *Restrict updates* and
+  *Restrict deletions*; leave repository admins as the only bypass.
+- **Branch protection on `main`**: require a pull request and a code owner review. This needs `.github/CODEOWNERS`
+  (assigning `infra/`, `.github/workflows/` and `docs/adr/` to the maintainer), which comes with the first
+  `infra/` change. Admin bypass stays on, because GitHub doesn't let you approve your own PR.
+
+The bot needs nothing AWS-related; it keeps using the token described under [Claude on GitHub](#claude-on-github).
+
+### 4. Secrets in SSM Parameter Store
+
+Values are entered by hand and never committed. Use SecureString under `/mnemozyne/<env>/` (`test` now, `prod`
+only when production launches; previews use their own password under `/mnemozyne/preview/`). The deploy
+workflows fail when one is missing, so no test or preview ever runs without the password check.
+
+Make a bcrypt hash for Caddy (needs Docker; any machine will do, the password never leaves it):
+
+```sh
+docker run --rm caddy:2 caddy hash-password --plaintext '<password>'
+```
+
+Then store the password (for testers) and its hash, once per environment:
+
+```sh
+aws ssm put-parameter --region eu-central-1 --type SecureString \
+  --name /mnemozyne/test/basic-auth-password --value '<password>'
+aws ssm put-parameter --region eu-central-1 --type SecureString \
+  --name /mnemozyne/test/basic-auth-hash --value '<bcrypt hash>'
+```
+
+Repeat with `/mnemozyne/preview/…` and a different password. Run these in CloudShell or with an admin profile: the
+`terraform-plan` role can't read them, by design.
+
+The server's own settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS
+today: the judge is a local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task
+roles. The RDS password (production only) is generated by Terraform.
+
+### What you don't need
+
+No ECR or Docker Hub credentials (images are pushed through a `build` OIDC role Terraform creates), no SQS,
+DynamoDB or S3 keys, no domain or certificate (API Gateway provides the HTTPS URL), no LLM API key.
+
+### Check it
+
+```sh
+aws iam get-role --role-name terraform-plan  --query Role.AssumeRolePolicyDocument
+aws iam get-role --role-name terraform-apply --query Role.AssumeRolePolicyDocument
+gh variable list
+aws ssm describe-parameters --region eu-central-1 \
+  --parameter-filters Key=Path,Option=Recursive,Values=/mnemozyne
+```
+
 ## Claude on GitHub
 
 `.github/workflows/` runs Claude on issues and PRs: `mnemozyne-bot.yml` (it answers new issues from the maintainer and comments
