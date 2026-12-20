@@ -1,4 +1,4 @@
-name: Claude
+name: mnemozyne-bot
 
 # Claude responds to every new issue from the maintainer; on comments and reviews only when they mention the bot
 # account named by the repository variable BOT_USER (e.g. @mnemozyne-bot). Until BOT_USER is set, only new issues
@@ -10,14 +10,14 @@ name: Claude
 # GitHub App, which GitHub can't assign, so only the maintainer assignment happens.
 #
 # Each issue or PR Claude works on carries one state label, set by this workflow:
-#   claude-working               a run is in progress
-#   claude-waiting-for-feedback  the run finished and Claude is waiting for the maintainer (an answer, a go-ahead)
-#   claude-ready-for-review      the run finished with a PR marked ready for review
-#   claude-interrupted           the run stopped early (turn, time or usage limit, or an error)
+#   bot-working               a run is in progress
+#   bot-waiting-for-feedback  the run finished and Claude is waiting for the maintainer (an answer, a go-ahead)
+#   bot-ready-for-review      the run finished with a PR marked ready for review
+#   bot-interrupted           the run stopped early (turn, time or usage limit, or an error)
 # Every hour the interrupted ones are resumed, so work cut off by the plan's usage limit carries on once it resets,
 # as are working ones whose run died without a word (remove the label to stop the retries), and Claude's PRs that
 # have merge conflicts with main get them resolved. Updating Claude's PRs and merging them once approved is done by
-# claude-pr-upkeep.yml.
+# mnemozyne-bot-pr-upkeep.yml. mnemozyne-bot-cleanup.yml removes the state labels once an issue or PR is closed.
 on:
   issues:
     types: [opened]
@@ -41,10 +41,12 @@ permissions:
 env:
   MAINTAINER: ${{ github.repository_owner }}
   BOT_USER: ${{ vars.BOT_USER }}
-  INTERRUPTED_LABEL: claude-interrupted
-  WORKING_LABEL: claude-working
-  WAITING_LABEL: claude-waiting-for-feedback
-  READY_LABEL: claude-ready-for-review
+  INTERRUPTED_LABEL: bot-interrupted
+  WORKING_LABEL: bot-working
+  WAITING_LABEL: bot-waiting-for-feedback
+  READY_LABEL: bot-ready-for-review
+  # The bot's branches are <prefix>issue-<n>; mnemozyne-bot-pr-upkeep.yml uses the same prefix.
+  BRANCH_PREFIX: bot/
 
 jobs:
   # What to work on, as a list of {number, mode}: the issue or PR the event is about (mode "event"), or on the
@@ -90,7 +92,7 @@ jobs:
               fi
             done
             for n in $(gh api "repos/$GITHUB_REPOSITORY/issues?labels=$INTERRUPTED_LABEL&state=open&per_page=100" --jq '.[].number'); do
-              branch=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName 2>/dev/null || echo "claude/issue-$n")
+              branch=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName 2>/dev/null || echo "${BRANCH_PREFIX}issue-$n")
               last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq .commit.committer.date 2>/dev/null || true)
               if [ -n "$last" ] && [ $(( now - $(date -d "$last" +%s) )) -lt $(( STALE_MINUTES * 60 )) ]; then
                 echo "#$n: $branch had a commit at $last, not stale yet"
@@ -102,7 +104,7 @@ jobs:
             # `mergeable` lazily, so a PR still UNKNOWN now is picked up on a later run.
             conflicts=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
               --json number,headRefName,mergeable,labels \
-              --jq ".[] | select((.headRefName | startswith(\"claude/\")) and .mergeable == \"CONFLICTING\"
+              --jq ".[] | select((.headRefName | startswith(\"$BRANCH_PREFIX\")) and .mergeable == \"CONFLICTING\"
                 and ([.labels[].name] | index(\"$WORKING_LABEL\") | not)) | .number")
             {
               printf '%s\n' "${numbers[@]}" | jq -R 'select(. != "") | {number: tonumber, mode: "resume"}'
@@ -110,7 +112,7 @@ jobs:
             } | jq -cs 'unique_by(.number)' | sed 's/^/targets=/' >> "$GITHUB_OUTPUT"
           fi
 
-  claude:
+  bot:
     needs: targets
     if: needs.targets.outputs.targets != '[]'
     strategy:
@@ -121,7 +123,7 @@ jobs:
       fail-fast: false
     # One run at a time per issue/PR; later comments queue instead of racing on the same branch.
     concurrency:
-      group: claude-${{ matrix.target.number }}
+      group: mnemozyne-bot-${{ matrix.target.number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Claude's own limit is on its step, so the steps below still get time to record a failed run.
@@ -180,10 +182,10 @@ jobs:
       - name: Mark as working
         run: |
           create() { gh label create "$1" --repo "$GITHUB_REPOSITORY" --force --color "$2" --description "$3"; }
-          create "$WORKING_LABEL" FBCA04 "Claude is working on it"
-          create "$WAITING_LABEL" 0E8A16 "Claude is waiting for the maintainer's feedback"
-          create "$READY_LABEL" 1D76DB "Claude's PR is ready for review"
-          create "$INTERRUPTED_LABEL" D93F0B "Claude stopped early; resumed hourly until it finishes"
+          create "$WORKING_LABEL" FBCA04 "The bot is working on it"
+          create "$WAITING_LABEL" 0E8A16 "The bot is waiting for the maintainer's feedback"
+          create "$READY_LABEL" 1D76DB "The bot's PR is ready for review"
+          create "$INTERRUPTED_LABEL" D93F0B "The bot stopped early; resumed hourly until it finishes"
           for l in "$WAITING_LABEL" "$READY_LABEL" "$INTERRUPTED_LABEL"; do
             gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "$l" >/dev/null 2>&1 || true
           done
@@ -218,7 +220,7 @@ jobs:
             discuss and ask until the maintainer explicitly asks you to implement.
 
             - New issue or discussion: reply in a comment (summary, open questions, proposed plan).
-            - Explicit go-ahead on an issue: implement on a new branch named `claude/issue-<n>`. Push it and
+            - Explicit go-ahead on an issue: implement on a new branch named `${{ env.BRANCH_PREFIX }}issue-<n>`. Push it and
               open a draft PR with `gh pr create --draft` whose body says "Closes #<n>" as soon as the first
               step works, then work in small steps: after each one, verify it per the backend/frontend
               skills, commit, push, and post a short comment on the issue (what is done, what is next).
@@ -228,7 +230,7 @@ jobs:
               of CI's checks: when one blocks the command, do what it says and run the command again.
             - Comment or review on a PR: apply the requested changes to that PR's branch, committing,
               pushing and commenting after each step in the same way.
-            - Asked to continue: check out the existing `claude/issue-<n>` branch and pick up from the last
+            - Asked to continue: check out the existing `${{ env.BRANCH_PREFIX }}issue-<n>` branch and pick up from the last
               progress comment instead of starting over.
             - MODE is resume: your last run here was interrupted (turn, time or usage limit) and this is the
               scheduled resume. Treat it as "Asked to continue": carry on with the work the maintainer already
@@ -271,7 +273,7 @@ jobs:
           if [ "$OUTCOME" = "success" ]; then
             # The PR for this run: the run's own PR, or the open one from the issue's branch.
             pr=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json number,isDraft --jq '"\(.number) \(.isDraft)"' 2>/dev/null ||
-              gh pr list --repo "$GITHUB_REPOSITORY" --head "claude/issue-$NUMBER" --state open --json number,isDraft \
+              gh pr list --repo "$GITHUB_REPOSITORY" --head "${BRANCH_PREFIX}issue-$NUMBER" --state open --json number,isDraft \
                 --jq '.[0] // empty | "\(.number) \(.isDraft)"')
             read -r pr_number pr_draft <<< "$pr"
             state=$WAITING_LABEL
@@ -297,5 +299,5 @@ jobs:
             esac
           fi
           gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "⚠️ The Claude run stopped before finishing: $reason.
-          Work that was pushed is on the \`claude/issue-$NUMBER\` branch and listed in the progress comments above; anything else was lost.
+          Work that was pushed is on the \`${BRANCH_PREFIX}issue-$NUMBER\` branch and listed in the progress comments above; anything else was lost.
           Log: $RUN_URL. It will be resumed automatically every hour until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."

@@ -1,10 +1,10 @@
-name: Claude PR upkeep
+name: mnemozyne-bot PR upkeep
 
-# Looks after Claude's open pull requests (branches claude/*) without asking Claude anything:
+# Looks after Claude's open pull requests (branches bot/*, BRANCH_PREFIX below) without asking Claude anything:
 #   - a PR behind main gets main merged in (GitHub's "Update branch"), so it's tested against the current main
 #   - a ready PR that the maintainer approved, with the required checks passed and no conflicts, is squash-merged
 #     and its branch deleted
-# PRs with merge conflicts are left to claude.yml, whose hourly run has Claude resolve them.
+# PRs with merge conflicts are left to mnemozyne-bot.yml, whose hourly run has Claude resolve them.
 #
 # With the bot account set up (secret BOT_TOKEN), updates and merges are done as the bot. That matters for updates:
 # a push made with the workflow's own token doesn't start CI, so without BOT_TOKEN behind PRs are left alone
@@ -23,7 +23,7 @@ on:
 
 # Runs one after another, so two of them never update or merge the same PR at once.
 concurrency:
-  group: claude-pr-upkeep
+  group: mnemozyne-bot-pr-upkeep
   cancel-in-progress: false
 
 permissions:
@@ -37,11 +37,13 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.BOT_TOKEN || github.token }}
       HAS_BOT_TOKEN: ${{ secrets.BOT_TOKEN != '' }}
+      # The same prefix as in mnemozyne-bot.yml
+      BRANCH_PREFIX: bot/
     steps:
       - name: Update and merge Claude's PRs
         run: |
           prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-            --json number,headRefName,isDraft --jq '.[] | select((.headRefName | startswith("claude/")) and (.isDraft | not)) | .number')
+            --json number,headRefName,isDraft --jq ".[] | select((.headRefName | startswith(\"$BRANCH_PREFIX\")) and (.isDraft | not)) | .number")
           for n in $prs; do
             read -r decision merge_state <<< "$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" \
               --json reviewDecision,mergeStateStatus --jq '"\(.reviewDecision // "NONE") \(.mergeStateStatus)"')"
@@ -61,7 +63,7 @@ jobs:
                 fi
                 ;;
               DIRTY)
-                echo "#$n: merge conflicts, claude.yml resolves them on its next scheduled run"
+                echo "#$n: merge conflicts, mnemozyne-bot.yml resolves them on its next scheduled run"
                 ;;
             esac
           done
