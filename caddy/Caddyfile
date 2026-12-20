@@ -1,0 +1,14 @@
+# Password check in front of the app in test and preview tasks (ADR 0019); production tasks have no sidecar.
+# API Gateway terminates HTTPS, so Caddy serves plain HTTP and needs no certificates.
+# BASIC_AUTH_HASH is the bcrypt hash from SSM (/mnemozyne/<env>/basic-auth-hash, see scripts/set-basic-auth.sh).
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:8080} {
+	basic_auth {
+		mnemozyne {$BASIC_AUTH_HASH}
+	}
+	reverse_proxy {$APP_ADDR:localhost:3000}
+}

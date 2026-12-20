@@ -13,6 +13,7 @@ Everything runs on your machine — no audio or text leaves it.
 - `frontend/`: the React app
 - `models/`, `questions.jsonl`, `docker-compose.yml`: shared runtime files at the root
 - `Dockerfile`, `piper/Dockerfile`: container images for the server and for Piper
+- `caddy/`: the password-checking sidecar for test and preview tasks (Caddyfile and image)
 - `docs/adr/`: architecture decision records
 
 The root `Cargo.toml` is a workspace. Run `cargo` and `bacon` from the repo root, because the server finds
@@ -265,6 +266,10 @@ profile (the `terraform-plan` role can't read these, by design). It needs `htpas
 It generates a random password, stores it and its bcrypt hash (for Caddy) as `basic-auth-password` and
 `basic-auth-hash`, and prints the password once so you can share it with testers. It skips an environment that
 already has one; add `--rotate` to replace it.
+
+The test and preview app tasks run the [`caddy/`](caddy/) sidecar, which gets `basic-auth-hash` as `BASIC_AUTH_HASH`,
+asks for user `mnemozyne` and that password, and proxies to the app on `localhost:3000`. It refuses to start without
+the hash.
 
 The server's own settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS
 today: the judge is a local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task
