@@ -1,11 +1,14 @@
 use std::collections::{HashMap, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{oneshot, Notify};
+
+use crate::llm::Judge;
+use crate::stt::SpeechToText;
 
 /// The work queues of ADR 0004. Replies travel back on a separate queue, matched to the request by job id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -122,6 +125,49 @@ impl JobQueue for InMemoryQueue {
     }
 }
 
+/// Speech to text on a Whisper worker behind a queue.
+pub struct QueuedWhisper {
+    queue: Arc<dyn JobQueue>,
+    timeout: Duration,
+}
+
+impl QueuedWhisper {
+    pub fn new(queue: Arc<dyn JobQueue>, timeout: Duration) -> Self {
+        Self { queue, timeout }
+    }
+}
+
+#[async_trait]
+impl SpeechToText for QueuedWhisper {
+    async fn transcribe(&self, audio: Vec<f32>, hint: String) -> anyhow::Result<String> {
+        self.queue.submit(Queue::Whisper, Job::Transcribe { audio, hint }, self.timeout).await
+    }
+}
+
+/// The language model on a judge worker behind a queue.
+pub struct QueuedJudge {
+    queue: Arc<dyn JobQueue>,
+    timeout: Duration,
+    model: String,
+}
+
+impl QueuedJudge {
+    pub fn new(queue: Arc<dyn JobQueue>, timeout: Duration, model: String) -> Self {
+        Self { queue, timeout, model }
+    }
+}
+
+#[async_trait]
+impl Judge for QueuedJudge {
+    async fn chat_json(&self, prompt: &str, schema: serde_json::Value) -> anyhow::Result<String> {
+        self.queue.submit(Queue::Judge, Job::Chat { prompt: prompt.into(), schema }, self.timeout).await
+    }
+
+    fn model(&self) -> &str {
+        &self.model
+    }
+}
+
 /// Runs the worker side once: takes one job, answers it with `handle`. Returns whether a job was handled.
 pub async fn work_once<F, Fut>(queue: &dyn JobQueue, which: Queue, wait: Duration, handle: F) -> anyhow::Result<bool>
 where
@@ -142,7 +188,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     const SHORT: Duration = Duration::from_millis(200);
 
@@ -199,6 +244,41 @@ mod tests {
     async fn next_job_gives_up_when_nothing_arrives() {
         let queue = InMemoryQueue::default();
         assert!(queue.next_job(Queue::Judge, SHORT).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn queued_judge_sends_the_prompt_to_the_judge_queue() {
+        let queue = Arc::new(InMemoryQueue::default());
+        let worker = queue.clone();
+        tokio::spawn(async move {
+            work_once(&*worker, Queue::Judge, Duration::from_secs(5), |job| async move {
+                match job {
+                    Job::Chat { prompt, .. } => Ok(prompt.to_uppercase()),
+                    other => bail!("unexpected {other:?}"),
+                }
+            })
+            .await
+        });
+        let judge = QueuedJudge::new(queue, Duration::from_secs(5), "m".into());
+        assert_eq!(judge.chat_json("hi", serde_json::json!({})).await.unwrap(), "HI");
+        assert_eq!(judge.model(), "m");
+    }
+
+    #[tokio::test]
+    async fn queued_whisper_sends_audio_and_hint_to_the_whisper_queue() {
+        let queue = Arc::new(InMemoryQueue::default());
+        let worker = queue.clone();
+        tokio::spawn(async move {
+            work_once(&*worker, Queue::Whisper, Duration::from_secs(5), |job| async move {
+                match job {
+                    Job::Transcribe { audio, hint } => Ok(format!("{hint}:{}", audio.len())),
+                    other => bail!("unexpected {other:?}"),
+                }
+            })
+            .await
+        });
+        let stt = QueuedWhisper::new(queue, Duration::from_secs(5));
+        assert_eq!(stt.transcribe(vec![0.0; 3], "q".into()).await.unwrap(), "q:3");
     }
 
     #[test]
