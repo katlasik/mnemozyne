@@ -46,12 +46,21 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
           aws-region: ${{ vars.AWS_REGION }}
+      # Tags are immutable in ECR, so a re-run (e.g. after one image failed) skips the images already pushed
       - if: steps.check.outputs.skip != 'true'
+        name: Check whether the image exists
+        id: exists
+        run: |
+          if aws ecr describe-images --repository-name "mnemozyne/${{ matrix.image }}" --image-ids "imageTag=${{ github.sha }}" >/dev/null 2>&1; then
+            echo "mnemozyne/${{ matrix.image }}:${{ github.sha }} exists, skipping" >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true' && steps.exists.outputs.skip != 'true'
         id: ecr
         uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
-      - if: steps.check.outputs.skip != 'true'
+      - if: steps.check.outputs.skip != 'true' && steps.exists.outputs.skip != 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: steps.check.outputs.skip != 'true'
+      - if: steps.check.outputs.skip != 'true' && steps.exists.outputs.skip != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
