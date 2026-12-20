@@ -6,7 +6,7 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted |
-| [0003](0003-ecs-fargate-scale-to-zero.md) | Run on AWS ECS Fargate, with Whisper and judge scaling to zero | Accepted |
+| [0003](0003-ecs-fargate-scale-to-zero.md) | Run on AWS ECS Fargate, with Whisper and judge scaling to zero | Accepted (amended by 0021) |
 | [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS | Accepted |
 | [0005](0005-audio-inline-in-messages.md) | Carry audio inline in SQS messages | Accepted |
 | [0006](0006-external-services-behind-traits.md) | Put speech-to-text, judge and job transport behind traits | Accepted |
@@ -23,3 +23,4 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0017](0017-test-database-is-throwaway.md) | Test database is throwaway, no EFS | Accepted |
 | [0018](0018-releases-by-anyone-with-write-access.md) | Releases by anyone with write access; CODEOWNERS review for risky paths | Accepted |
 | [0019](0019-password-for-test-and-previews-prod-waits-for-accounts.md) | Password only for test and previews; production waits for accounts | Accepted |
+| [0021](0021-region-is-eu-north-1.md) | Region is eu-north-1 | Accepted |
