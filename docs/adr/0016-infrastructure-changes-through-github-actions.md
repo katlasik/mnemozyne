@@ -1,6 +1,6 @@
 # 0016. Change infrastructure only through GitHub Actions
 
-- Status: Accepted; when `envs/prod` is applied amended by [0018](0018-releases-by-anyone-with-write-access.md)
+- Status: Accepted; when `envs/prod` is applied amended by [0018](0018-releases-by-anyone-with-write-access.md); plan and apply actions amended by [0020](0020-terraform-actions-from-dflook.md)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1 (decision 10)
 
