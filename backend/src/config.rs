@@ -2,6 +2,7 @@
 //! whatever needs it: nothing else in the backend reads the environment.
 
 use anyhow::{bail, anyhow};
+use crate::sqs::QueueUrls;
 use tryphon::{Config as _, ConfigValueDecoder, ErrorPrintMode, Secret};
 
 /// Matches docker-compose.yml.
@@ -87,6 +88,12 @@ struct RawConfig {
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
+    #[env("WHISPER_QUEUE_URL")]
+    whisper_queue_url: Option<String>,
+    #[env("JUDGE_QUEUE_URL")]
+    judge_queue_url: Option<String>,
+    #[env("REPLIES_QUEUE_URL")]
+    replies_queue_url: Option<String>,
 }
 
 #[derive(Debug)]
@@ -104,6 +111,8 @@ pub struct Config {
     pub piper_python: String,
     pub inbox_dir: String,
     pub static_dir: String,
+    /// The SQS queues of ADR 0004; `None` when none of the three variables is set (everything runs in-process).
+    pub queues: Option<QueueUrls>,
 }
 
 /// An empty variable counts as unset.
@@ -138,6 +147,15 @@ impl Config {
         let piper_python = raw
             .piper_python
             .unwrap_or_else(|| format!("{}/{PIPER_PYTHON_IN_HOME}", raw.home.unwrap_or_default()));
+        let queues = match (
+            non_empty(raw.whisper_queue_url),
+            non_empty(raw.judge_queue_url),
+            non_empty(raw.replies_queue_url),
+        ) {
+            (None, None, None) => None,
+            (Some(whisper), Some(judge), Some(replies)) => Some(QueueUrls { whisper, judge, replies }),
+            _ => bail!("WHISPER_QUEUE_URL, JUDGE_QUEUE_URL and REPLIES_QUEUE_URL must be set together"),
+        };
         Ok(Self {
             bind: raw.bind,
             database_url: raw.database_url,
@@ -151,6 +169,7 @@ impl Config {
             piper_python,
             inbox_dir: raw.inbox_dir,
             static_dir: raw.static_dir,
+            queues,
         })
     }
 }
@@ -213,6 +232,25 @@ mod tests {
     #[env_vars(LLM_API_URL = "https://api.example.com/v1", LLM_API_KEY = "k")]
     fn api_url_without_model_is_an_error() {
         assert!(Config::load().unwrap_err().to_string().contains("LLM_API_MODEL"));
+    }
+
+    #[test]
+    #[env_vars(WHISPER_QUEUE_URL = "", JUDGE_QUEUE_URL = "", REPLIES_QUEUE_URL = "")]
+    fn no_queue_urls_means_in_process() {
+        assert!(Config::load().unwrap().queues.is_none());
+    }
+
+    #[test]
+    #[env_vars(WHISPER_QUEUE_URL = "w", JUDGE_QUEUE_URL = "j", REPLIES_QUEUE_URL = "r")]
+    fn all_three_queue_urls_select_sqs() {
+        let urls = Config::load().unwrap().queues.unwrap();
+        assert_eq!((urls.whisper.as_str(), urls.judge.as_str(), urls.replies.as_str()), ("w", "j", "r"));
+    }
+
+    #[test]
+    #[env_vars(WHISPER_QUEUE_URL = "w", JUDGE_QUEUE_URL = "", REPLIES_QUEUE_URL = "")]
+    fn some_queue_urls_without_the_rest_is_an_error() {
+        assert!(Config::load().unwrap_err().to_string().contains("JUDGE_QUEUE_URL"));
     }
 
     #[test]

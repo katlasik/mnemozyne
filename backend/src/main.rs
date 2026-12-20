@@ -2,11 +2,11 @@ mod admin;
 mod config;
 mod db;
 mod llm;
-#[allow(dead_code)] // the queue-backed adapters and the worker use it in the next step
+#[allow(dead_code)] // the queue-backed adapters are wired into the app in the next step
 mod queue;
-#[allow(dead_code)] // the worker and the config switch use it in the next step
 mod sqs;
 mod stt;
+mod worker;
 
 use std::sync::Arc;
 
@@ -194,6 +194,12 @@ struct AnswerResponse {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::load()?;
+
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("worker") {
+        let kind = args.next().unwrap_or_default();
+        return worker::start(&kind, config).await;
+    }
 
     // bind first so a busy port fails fast, before the models are loaded
     let addr = &config.bind;
