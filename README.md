@@ -243,6 +243,9 @@ gh variable set AWS_ACCOUNT_ID            --body "$AWS_ACCOUNT_ID"
 gh variable set TF_STATE_BUCKET           --body mnemozyne-tfstate
 gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-plan"
 gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-apply"
+# Created by infra/shared on its first apply; the build and test workflows use them
+gh variable set AWS_ROLE_BUILD            --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
+gh variable set AWS_ROLE_TEST             --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
 ```
 
 Then, in the repository settings on GitHub (or with `gh api`):
