@@ -200,10 +200,12 @@ git clone https://github.com/katlasik/mnemozyne && ./mnemozyne/scripts/bootstrap
 `AWS_REGION`, `REPO` and `STATE_BUCKET` can be overridden through the environment. The script skips what already
 exists, so running it again is safe, and it prints the values you need for step 3.
 
-- **`terraform-plan`** is used by pull request runs, so it is read-only (`ReadOnlyAccess`) and cannot read secrets.
+- **`terraform-plan`** is used by pull request runs, so it is read-only (`ReadOnlyAccess`) and cannot read SSM or Secrets Manager secrets.
   It trusts only `pull_request` tokens of this repository (fork PRs get no AWS access). It may read the state
   bucket but write only `*.tflock` lock files, never the state itself. An explicit deny keeps PR code from reading
-  SecureString values even though `ReadOnlyAccess` would otherwise allow it. (If a plan later needs to read a
+  SecureString values even though `ReadOnlyAccess` would otherwise allow it. **Limit:** it can read the Terraform state, so a secret that Terraform generates (such as an RDS password) would
+  be readable by PR code. Before production launches, keep such secrets out of state (for example
+  `manage_master_user_password`). (If a plan later needs to read a
   non-secret parameter, loosen the deny for that path in a reviewed change.)
 - **`terraform-apply`** creates and changes everything, so it trusts only runs on `main` and in the `production`
   environment. It has `AdministratorAccess`, broad on purpose for the first apply: Terraform has to create IAM

@@ -49,7 +49,7 @@ create_role() {
   fi
 }
 
-# terraform-plan: pull request runs; read-only, no secrets, only this repository's pull_request tokens
+# terraform-plan: pull request runs; read-only (but it can read the state), only this repository's pull_request tokens
 cat > "$work/plan-trust.json" <<JSON
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow",
  "Principal":{"Federated":"$OIDC_ARN"},
@@ -64,7 +64,7 @@ cat > "$work/plan-policy.json" <<JSON
  {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],
   "Resource":"arn:aws:s3:::$STATE_BUCKET/*.tflock"},
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$STATE_BUCKET"},
- {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","kms:Decrypt"],
+ {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","kms:Decrypt","secretsmanager:GetSecretValue"],
   "Resource":"*"}]}
 JSON
 create_role terraform-plan "$work/plan-trust.json"
