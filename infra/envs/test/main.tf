@@ -27,3 +27,32 @@ provider "aws" {
     }
   }
 }
+
+# On-demand test environment (ADR 0013, 0017): everything starts at 0 tasks; the "Start test" workflow deploys and
+# scales the app to 1. Password in front of the app (ADR 0019).
+module "env" {
+  source = "../../modules/app_env"
+
+  name       = "test"
+  basic_auth = true
+}
+
+output "url" {
+  value = module.env.url
+}
+
+output "cluster" {
+  value = module.env.cluster
+}
+
+output "services" {
+  value = module.env.services
+}
+
+output "data_bucket" {
+  value = module.env.data_bucket
+}
+
+output "seed_key" {
+  value = module.env.seed_key
+}
