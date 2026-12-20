@@ -9,7 +9,7 @@ output "subnet_ids" {
 }
 
 output "ecr_repository_urls" {
-  description = "Repository URL per image (app, caddy, whisper, judge)"
+  description = "Repository URL per image (app, caddy, piper, whisper, judge)"
   value       = { for name, repo in aws_ecr_repository.image : name => repo.repository_url }
 }
 
