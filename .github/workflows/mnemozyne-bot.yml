@@ -221,7 +221,7 @@ jobs:
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 80
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh api graphql:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
             NUMBER: ${{ matrix.target.number }}
@@ -246,7 +246,12 @@ jobs:
               tests before each `git push` and, before `gh pr ready`, ask for a cleanup pass and then run all
               of CI's checks: when one blocks the command, do what it says and run the command again.
             - Comment or review on a PR: apply the requested changes to that PR's branch, committing,
-              pushing and commenting after each step in the same way.
+              pushing and commenting after each step in the same way. Afterwards close the review threads
+              you opened yourself (your comment is the first in the thread) that the change settles: reply
+              in the thread first, saying what changed and in which commit, or why the finding was wrong or
+              already fixed, then resolve it with the `resolveReviewThread` GraphQL mutation (get thread ids
+              from `reviewThreads` through `gh api graphql`). Leave threads opened by other people, and
+              your own that still need a decision, open.
             - Asked to continue: check out the existing `${{ env.BRANCH_PREFIX }}issue-<n>` branch and pick up from the last
               progress comment instead of starting over.
             - MODE is resume: your last run here was interrupted (turn, time or usage limit) and this is the
