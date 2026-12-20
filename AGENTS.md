@@ -40,6 +40,9 @@ maintainer explicitly asks for it (e.g. "implement this"). Until then, reply in 
 answers, point out what is still open, ask questions. The repo is public, so never put secrets, keys or
 IP addresses in issues or PRs.
 
+Name branches `<type>/<description>` with type `feature`, `fix`, `docs` or `ci`, and `<type>/issue-<n>-<slug>`
+for work on an issue (README, "Branch names"). Never use a `bot/` prefix.
+
 Never add attribution to commits, PRs, issues or comments: no "Generated with Claude Code" line and no
 `Co-Authored-By` trailer (`.claude/settings.json` turns Claude Code's own off).
 
