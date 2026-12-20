@@ -52,7 +52,7 @@ The code is hand-formatted to ~120 columns and there is no `rustfmt.toml`. `carg
 
 **Async and state.**
 - Shared state is `Arc<AppState>`, extracted with `State(state): State<Arc<AppState>>`.
-- CPU-heavy or blocking work (Whisper transcription) goes in `tokio::task::spawn_blocking`. `Transcriber` holds a `std::sync::Mutex`, so never hold it across an `.await`.
+- CPU-heavy or blocking work (Whisper transcription) goes in `tokio::task::spawn_blocking`; `LocalWhisper` does it behind the `SpeechToText` trait that `AppState` holds. `Transcriber` holds a `std::sync::Mutex`, so never hold it across an `.await`.
 - **Axum 0.7 path syntax:** params are `:id` and the catch-all is `*rest`. `{id}` is 0.8 syntax. In 0.7 it compiles but is treated as a literal segment and never matches.
 - Admin routes go in `admin::router()`. Game routes go in `main.rs`. Unknown `/api/*` paths must stay 404 (the catch-all route) and must not fall through to the SPA.
 
@@ -68,7 +68,7 @@ The code is hand-formatted to ~120 columns and there is no `rustfmt.toml`. `carg
 - Name each test as a sentence about the behaviour: `update_keeps_id_and_bumps_updated_at`, `list_treats_percent_and_underscore_literally`.
 - Pure logic → `#[test]`. Anything touching SQL → `#[sqlx::test]` with a `pool: PgPool` argument. Each test gets a fresh database with migrations applied, so no cleanup is needed.
 - Routing behaviour (fallbacks, catch-alls) → build a stateless stand-in `Router` and call it with `tower::ServiceExt::oneshot` (see `spa_fallback_and_api_catch_all`). No server and no ports.
-- Handlers that use `AppState` (all of `admin::router()` and the game handlers) can't be built in a test, because `AppState` holds a `Transcriber`, which loads the Whisper model. Keep those handlers to a thin call into `db::` and test the `db::` function with `#[sqlx::test]`.
+- Handlers that use `AppState` (all of `admin::router()` and the game handlers) can't be built in a test, while `AppState` needs a database pool and the other services (speech-to-text is a `SpeechToText` trait object, so a fake works). Keep those handlers to a thin call into `db::` and test the `db::` function with `#[sqlx::test]`.
 - Don't call real Ollama, Piper or Whisper in tests. Test the pure parts around them (prompt building such as `whisper_prompt`, PCM decoding, parsing).
 - Tests run with `backend/` as the working directory, not the repo root. Reach repo-root files through `CARGO_MANIFEST_DIR` (see `BUNDLED_QUESTIONS`), never a bare relative path.
 - `questions.jsonl` ids must equal `question_id(question)` (FNV-1a). The `bundled_*` tests enforce this.

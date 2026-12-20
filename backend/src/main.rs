@@ -21,7 +21,7 @@ use tower_http::{
 };
 
 use config::{Config, Env, Llm};
-use stt::Transcriber;
+use stt::{LocalWhisper, SpeechToText, Transcriber};
 
 const ROUND_SIZE: usize = 40;
 /// Longest recording accepted by /api/answer, in seconds.
@@ -131,7 +131,7 @@ struct AppState {
     llm: Llm,
     piper_url: String,
     piper_voice: String,
-    transcriber: Transcriber,
+    stt: Arc<dyn SpeechToText>,
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
 }
@@ -227,7 +227,7 @@ async fn main() -> anyhow::Result<()> {
         llm: config.llm,
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
-        transcriber,
+        stt: Arc::new(LocalWhisper::new(transcriber)),
         inbox_dir: config.inbox_dir.into(),
     });
 
@@ -405,15 +405,10 @@ async fn answer_handler(
     }
 
     let (secs, rms) = (audio.len() as f32 / stt::SAMPLE_RATE as f32, stt::rms(&audio));
-    let st = state.clone();
-    let hint = whisper_prompt(&q);
-    let transcript = tokio::task::spawn_blocking(move || st.transcriber.transcribe(&audio, &hint))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|e| {
-            eprintln!("transcription failed: {e:#}");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let transcript = state.stt.transcribe(audio, whisper_prompt(&q)).await.map_err(|e| {
+        eprintln!("transcription failed: {e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     let verdict = judge(&state, &q, &transcript).await?;
     // one line per answer, to spot transcription errors

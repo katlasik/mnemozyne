@@ -1,6 +1,7 @@
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{anyhow, Context};
+use async_trait::async_trait;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 /// Expected input: mono f32 PCM at 16 kHz, as sent by the browser.
@@ -13,6 +14,33 @@ const NO_SPEECH_PROB: f32 = 0.6;
 /// Quiet recordings are amplified so their peak reaches this level (never attenuated).
 const TARGET_PEAK: f32 = 0.9;
 const MAX_GAIN: f32 = 10.0;
+
+/// Speech to text. The game code only sees this trait, so the deployment can choose where Whisper runs
+/// (in this process, or a worker behind a queue; ADR 0006).
+#[async_trait]
+pub trait SpeechToText: Send + Sync {
+    /// `hint` (the question text) helps Whisper spell names and terms from the question correctly.
+    async fn transcribe(&self, audio: Vec<f32>, hint: String) -> anyhow::Result<String>;
+}
+
+/// Whisper in this process; inference runs on a blocking thread.
+pub struct LocalWhisper(Arc<Transcriber>);
+
+impl LocalWhisper {
+    pub fn new(transcriber: Transcriber) -> Self {
+        Self(Arc::new(transcriber))
+    }
+}
+
+#[async_trait]
+impl SpeechToText for LocalWhisper {
+    async fn transcribe(&self, audio: Vec<f32>, hint: String) -> anyhow::Result<String> {
+        let transcriber = self.0.clone();
+        tokio::task::spawn_blocking(move || transcriber.transcribe(&audio, &hint))
+            .await
+            .context("transcription task failed")?
+    }
+}
 
 pub struct Transcriber {
     // whisper.cpp state is not reentrant; requests are serialized through this lock
