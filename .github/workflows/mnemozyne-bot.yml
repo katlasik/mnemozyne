@@ -29,7 +29,16 @@ on:
     types: [submitted]
   schedule:
     - cron: "23 * * * *"
+  # Also started by ci.yml when its review finds problems in the bot's own PR (mode "fix").
   workflow_dispatch:
+    inputs:
+      number:
+        description: "Issue or PR number (empty: the scheduled sweep)"
+        required: false
+      mode:
+        description: "event, resume, conflict or fix"
+        required: false
+        default: event
 
 permissions:
   contents: write
@@ -71,12 +80,13 @@ jobs:
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+          REQUESTED_MODE: ${{ inputs.mode || 'event' }}
           # longer than the claude job's timeout, so a run still in progress is never taken for a dead one
           STALE_MINUTES: 75
         run: |
           if [ -n "$NUMBER" ]; then
-            echo "targets=[{\"number\": $NUMBER, \"mode\": \"event\"}]" >> "$GITHUB_OUTPUT"
+            echo "targets=[{\"number\": $NUMBER, \"mode\": \"$REQUESTED_MODE\"}]" >> "$GITHUB_OUTPUT"
           else
             # Interrupted issues and PRs (the issues API lists pull requests too), resumed only once their branch
             # has gone quiet: no commit for STALE_MINUTES, so nothing (a run, or the maintainer) is still pushing.
@@ -173,6 +183,9 @@ jobs:
         run: |
           if [ "$MODE" = "conflict" ]; then
             what="🔀 Resolving the merge conflicts with main."
+          elif [ "$MODE" = "fix" ]; then
+            # ci.yml counts these comments to cap the fix rounds: keep the wording.
+            what="🛠️ Fixing the review findings."
           else
             what="🔄 Resuming the interrupted bot run: picking up from the last pushed step."
           fi
@@ -241,6 +254,12 @@ jobs:
               into it and resolve each conflict so both sides' intent survives (read what main changed, don't just
               pick a side). Verify per the skills, commit the merge, push, and comment which files conflicted and
               how you resolved them. Change nothing else.
+            - MODE is fix: this is your own PR and the reviewer (a separate instance, in ci.yml) found problems
+              in it. Read its latest summary and inline comments and fix every blocking finding, plus minor ones
+              when the fix is small and clearly right. If a finding is wrong, don't change the code: reply to it
+              saying why. Verify per the skills, commit, push (the review then runs again) and comment what you
+              fixed. When a finding needs a decision you can't make, or you can't fix it, say so and @mention the
+              code owners of the affected files (`.github/CODEOWNERS`).
 
             This run is limited in turns and time and may stop at any moment, so never keep more than one
             step of work unpushed. Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
@@ -297,7 +316,7 @@ jobs:
 
           # Interrupted: the bot stays assigned, as the schedule will resume it.
           set_state "$NUMBER" "$INTERRUPTED_LABEL"
-          [ "$MODE" = "event" ] || exit 0
+          [ "$MODE" = "event" ] || [ "$MODE" = "fix" ] || exit 0
 
           reason="it failed or was stopped (time limit, usage limit or an error)"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
