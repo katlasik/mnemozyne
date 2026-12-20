@@ -90,7 +90,7 @@ jobs:
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
           REQUESTED_MODE: ${{ inputs.mode || 'event' }}
           # longer than the claude job's timeout, so a run still in progress is never taken for a dead one
-          STALE_MINUTES: 75
+          STALE_MINUTES: 135
         run: |
           if [ -n "$NUMBER" ]; then
             # Dispatch inputs end up in JSON and shell commands, so take only what they can legitimately be.
@@ -157,7 +157,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Claude's own limit is on its step, so the steps below still get time to record a failed run.
-    timeout-minutes: 65
+    timeout-minutes: 125
     # The hooks in .claude/settings.json run the tests before `git push` and everything CI runs before
     # `gh pr ready`; the db:: tests need this Postgres (DATABASE_URL in .cargo/config.toml points at it).
     services:
@@ -249,14 +249,14 @@ jobs:
 
       - id: claude
         uses: anthropics/claude-code-action@v1
-        timeout-minutes: 60
+        timeout-minutes: 120
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Act as the bot account when it is set up; empty means the Claude GitHub App
           github_token: ${{ secrets.BOT_TOKEN }}
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
-            --max-turns 80
+            --max-turns 200
             --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh api graphql:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
