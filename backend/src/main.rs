@@ -2,7 +2,6 @@ mod admin;
 mod config;
 mod db;
 mod llm;
-#[allow(dead_code)] // the queue-backed adapters are wired into the app in the next step
 mod queue;
 mod sqs;
 mod stt;
@@ -27,6 +26,8 @@ use tower_http::{
 
 use config::{Config, Env};
 use llm::{HttpLlm, Judge};
+use queue::{JobQueue, QueuedJudge, QueuedWhisper};
+use sqs::SqsQueue;
 use stt::{LocalWhisper, SpeechToText, Transcriber};
 
 const ROUND_SIZE: usize = 40;
@@ -39,6 +40,8 @@ const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long the app waits for a worker's reply; covers a worker scaling up from zero (~1–2 min, ADR 0004).
+const QUEUE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
 /// Slots such as `{question}` are filled by `fill_prompt`.
 const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
@@ -222,25 +225,36 @@ async fn main() -> anyhow::Result<()> {
 
     ensure_piper(&config.piper_url, &config.piper_voice, &config.piper_python).await;
 
-    let whisper_model = &config.whisper_model;
-    let transcriber = Transcriber::load(whisper_model, config.whisper_beam)?;
-    if let Err(e) = transcriber.warm_up() {
-        eprintln!("whisper warm-up failed: {e:#}");
-    }
-
     // hosted LLMs can stall; a hung request would leave the player's answer waiting forever
     let http = reqwest::Client::builder()
         .connect_timeout(HTTP_CONNECT_TIMEOUT)
         .timeout(HTTP_TIMEOUT)
         .build()
         .context("cannot build the HTTP client")?;
+    let whisper_model = &config.whisper_model;
+    let queued = config.queues.is_some();
+    let (stt, judge): (Arc<dyn SpeechToText>, Arc<dyn Judge>) = match config.queues {
+        // Whisper and the judge run on workers (ADR 0004); they start when a game sends its warm-up
+        Some(urls) => {
+            let queue: Arc<dyn JobQueue> = Arc::new(SqsQueue::connect(urls).await);
+            let judge = QueuedJudge::new(queue.clone(), QUEUE_TIMEOUT, config.llm.model().to_string());
+            (Arc::new(QueuedWhisper::new(queue, QUEUE_TIMEOUT)), Arc::new(judge))
+        }
+        None => {
+            let transcriber = Transcriber::load(whisper_model, config.whisper_beam)?;
+            if let Err(e) = transcriber.warm_up() {
+                eprintln!("whisper warm-up failed: {e:#}");
+            }
+            (Arc::new(LocalWhisper::new(transcriber)), Arc::new(HttpLlm::new(http.clone(), config.llm)))
+        }
+    };
     let state = Arc::new(AppState {
         db,
-        http: http.clone(),
-        judge: Arc::new(HttpLlm::new(http, config.llm)),
+        http,
+        judge,
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
-        stt: Arc::new(LocalWhisper::new(transcriber)),
+        stt,
         inbox_dir: config.inbox_dir.into(),
     });
 
@@ -250,24 +264,30 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
         .route("/api/reports", post(report_handler))
+        .route("/api/warm-up", post(warm_up_handler))
         .merge(admin::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(frontend(&config.static_dir))
         .with_state(state.clone());
 
-    // load the judge model into memory now rather than on the first answer
+    // load the judge model into memory now rather than on the first answer; queued workers wait for a game instead,
+    // so they can stay at zero while nobody plays
     let warm = state.clone();
-    tokio::spawn(async move {
-        let probe = Question { id: String::new(), source: None, question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
-        if let Err(e) = ask_judge(&warm, &probe, "cztery").await {
-            eprintln!("LLM warm-up failed: {e:#}");
-        }
-    });
+    if !queued {
+        tokio::spawn(async move {
+            let question = "Ile to dwa plus dwa?".into();
+            let probe = Question { id: String::new(), source: None, question, answer: "cztery".into() };
+            if let Err(e) = ask_judge(&warm, &probe, "cztery").await {
+                eprintln!("LLM warm-up failed: {e:#}");
+            }
+        });
+    }
 
     println!(
-        "Mnemozyne: {} questions in the database, whisper {whisper_model}, judge model {} — open http://{addr}",
+        "Mnemozyne: {} questions in the database, whisper {}, judge model {} — open http://{addr}",
         db::count(&state.db).await.unwrap_or(-1),
+        if queued { "on a queue worker" } else { whisper_model },
         state.judge.model()
     );
     axum::serve(listener, app).await.context("server failed")
@@ -332,6 +352,19 @@ fn spawn_logged(name: &str, program: &str, args: &[&str], log: &str) -> bool {
 fn internal_error(e: sqlx::Error) -> StatusCode {
     eprintln!("database error: {e}");
     StatusCode::INTERNAL_SERVER_ERROR
+}
+
+/// Called when a game opens: wakes Whisper and the judge so a cold worker starts while the game loads (ADR 0004).
+/// Answers once both are ready; 503 if one could not be reached.
+async fn warm_up_handler(State(state): State<Arc<AppState>>) -> StatusCode {
+    let (stt, judge) = tokio::join!(state.stt.warm_up(), state.judge.warm_up());
+    for (name, result) in [("Whisper", stt), ("judge", judge)] {
+        if let Err(e) = result {
+            eprintln!("{name} warm-up failed: {e:#}");
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+    }
+    StatusCode::NO_CONTENT
 }
 
 async fn questions_handler(

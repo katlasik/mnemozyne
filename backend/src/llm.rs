@@ -11,6 +11,11 @@ pub trait Judge: Send + Sync {
     async fn chat_json(&self, prompt: &str, schema: serde_json::Value) -> anyhow::Result<String>;
 
     fn model(&self) -> &str;
+
+    /// Gets the model ready for the first answer; only a worker behind a queue needs it (a cold start).
+    async fn warm_up(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// Ollama or a hosted OpenAI-compatible API, called over HTTP.

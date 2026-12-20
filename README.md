@@ -140,6 +140,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
+| `WHISPER_QUEUE_URL`, `JUDGE_QUEUE_URL`, `REPLIES_QUEUE_URL` | unset; set all three (SQS queue URLs, ADR 0004) to send transcription and judging to workers (`mnemozyne worker whisper` / `mnemozyne worker judge`) instead of running them in-process; setting only some is an error |
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
@@ -328,3 +329,5 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
   dev-bar report to the inbox
+- `POST /api/warm-up` — sent when a game opens; `204` once Whisper and the judge are ready (at once when they run
+  in-process; a queue worker may first scale up from zero), `503` if one can't be reached

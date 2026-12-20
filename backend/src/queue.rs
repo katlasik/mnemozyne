@@ -1,11 +1,9 @@
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::Context;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{oneshot, Notify};
 
 use crate::llm::Judge;
 use crate::stt::SpeechToText;
@@ -58,73 +56,89 @@ pub trait JobQueue: Send + Sync {
     async fn complete(&self, delivery: Delivery, reply: Reply) -> anyhow::Result<()>;
 }
 
-/// Queues inside this process, for local development and tests: the app and a worker loop share one instance.
-#[derive(Default)]
-pub struct InMemoryQueue {
-    state: Mutex<InMemoryState>,
-    arrived: Notify,
-}
+/// Queues inside this process, for tests: the app side and a worker loop share one instance.
+#[cfg(test)]
+pub mod in_memory {
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::Mutex;
+    use std::time::Duration;
 
-#[derive(Default)]
-struct InMemoryState {
-    next_id: u64,
-    waiting: HashMap<Queue, VecDeque<(String, Job)>>,
-    replies: HashMap<String, oneshot::Sender<Reply>>,
-}
+    use anyhow::{anyhow, bail};
+    use async_trait::async_trait;
+    use tokio::sync::{oneshot, Notify};
 
-impl InMemoryQueue {
-    fn lock(&self) -> std::sync::MutexGuard<'_, InMemoryState> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    use super::{Delivery, Job, JobQueue, Queue, Reply};
+
+    #[derive(Default)]
+    pub struct InMemoryQueue {
+        state: Mutex<InMemoryState>,
+        arrived: Notify,
     }
-}
 
-#[async_trait]
-impl JobQueue for InMemoryQueue {
-    async fn submit(&self, queue: Queue, job: Job, timeout: Duration) -> anyhow::Result<String> {
-        let (tx, rx) = oneshot::channel();
-        let id = {
-            let mut state = self.lock();
-            state.next_id += 1;
-            let id = state.next_id.to_string();
-            state.replies.insert(id.clone(), tx);
-            state.waiting.entry(queue).or_default().push_back((id.clone(), job));
-            id
-        };
-        self.arrived.notify_waiters();
-        let reply = tokio::time::timeout(timeout, rx).await;
-        self.lock().replies.remove(&id);
-        match reply {
-            Ok(Ok(Reply::Text(text))) => Ok(text),
-            Ok(Ok(Reply::Failed(why))) => bail!("worker failed: {why}"),
-            Ok(Err(_)) => Err(anyhow!("reply channel closed")),
-            Err(_) => Err(anyhow!("no reply within {timeout:?}")),
+    #[derive(Default)]
+    struct InMemoryState {
+        next_id: u64,
+        waiting: HashMap<Queue, VecDeque<(String, Job)>>,
+        replies: HashMap<String, oneshot::Sender<Reply>>,
+    }
+
+    impl InMemoryQueue {
+        fn lock(&self) -> std::sync::MutexGuard<'_, InMemoryState> {
+            self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
         }
     }
 
-    async fn next_job(&self, queue: Queue, wait: Duration) -> anyhow::Result<Option<Delivery>> {
-        let deadline = tokio::time::Instant::now() + wait;
-        loop {
-            // register interest before looking, so a job sent in between is not missed
-            let notified = self.arrived.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if let Some((id, job)) = self.lock().waiting.entry(queue).or_default().pop_front() {
-                return Ok(Some(Delivery { queue, receipt: id.clone(), id, job }));
-            }
-            if tokio::time::timeout_at(deadline, notified).await.is_err() {
-                return Ok(None);
+    #[async_trait]
+    impl JobQueue for InMemoryQueue {
+        async fn submit(&self, queue: Queue, job: Job, timeout: Duration) -> anyhow::Result<String> {
+            let (tx, rx) = oneshot::channel();
+            let id = {
+                let mut state = self.lock();
+                state.next_id += 1;
+                let id = state.next_id.to_string();
+                state.replies.insert(id.clone(), tx);
+                state.waiting.entry(queue).or_default().push_back((id.clone(), job));
+                id
+            };
+            self.arrived.notify_waiters();
+            let reply = tokio::time::timeout(timeout, rx).await;
+            self.lock().replies.remove(&id);
+            match reply {
+                Ok(Ok(Reply::Text(text))) => Ok(text),
+                Ok(Ok(Reply::Failed(why))) => bail!("worker failed: {why}"),
+                Ok(Err(_)) => Err(anyhow!("reply channel closed")),
+                Err(_) => Err(anyhow!("no reply within {timeout:?}")),
             }
         }
-    }
 
-    async fn complete(&self, delivery: Delivery, reply: Reply) -> anyhow::Result<()> {
-        // the requester may have given up already; its reply is then dropped, like a late SQS reply
-        if let Some(tx) = self.lock().replies.remove(&delivery.id) {
-            tx.send(reply).ok();
+        async fn next_job(&self, queue: Queue, wait: Duration) -> anyhow::Result<Option<Delivery>> {
+            let deadline = tokio::time::Instant::now() + wait;
+            loop {
+                // register interest before looking, so a job sent in between is not missed
+                let notified = self.arrived.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if let Some((id, job)) = self.lock().waiting.entry(queue).or_default().pop_front() {
+                    return Ok(Some(Delivery { queue, receipt: id.clone(), id, job }));
+                }
+                if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                    return Ok(None);
+                }
+            }
         }
-        Ok(())
+
+        async fn complete(&self, delivery: Delivery, reply: Reply) -> anyhow::Result<()> {
+            // the requester may have given up already; its reply is then dropped, like a late SQS reply
+            if let Some(tx) = self.lock().replies.remove(&delivery.id) {
+                tx.send(reply).ok();
+            }
+            Ok(())
+        }
     }
 }
+
+#[cfg(test)]
+pub use in_memory::InMemoryQueue;
 
 /// Speech to text on a Whisper worker behind a queue.
 pub struct QueuedWhisper {
@@ -142,6 +156,10 @@ impl QueuedWhisper {
 impl SpeechToText for QueuedWhisper {
     async fn transcribe(&self, audio: Vec<f32>, hint: String) -> anyhow::Result<String> {
         self.queue.submit(Queue::Whisper, Job::Transcribe { audio, hint }, self.timeout).await
+    }
+
+    async fn warm_up(&self) -> anyhow::Result<()> {
+        self.queue.submit(Queue::Whisper, Job::WarmUp, self.timeout).await.map(drop)
     }
 }
 
@@ -167,6 +185,10 @@ impl Judge for QueuedJudge {
     fn model(&self) -> &str {
         &self.model
     }
+
+    async fn warm_up(&self) -> anyhow::Result<()> {
+        self.queue.submit(Queue::Judge, Job::WarmUp, self.timeout).await.map(drop)
+    }
 }
 
 /// Runs the worker side once: takes one job, answers it with `handle`. Returns whether a job was handled.
@@ -189,6 +211,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::bail;
 
     const SHORT: Duration = Duration::from_millis(200);
 
@@ -280,6 +303,26 @@ mod tests {
         });
         let stt = QueuedWhisper::new(queue, Duration::from_secs(5));
         assert_eq!(stt.transcribe(vec![0.0; 3], "q".into()).await.unwrap(), "q:3");
+    }
+
+    #[tokio::test]
+    async fn warm_ups_go_to_each_adapters_own_queue() {
+        let queue = Arc::new(InMemoryQueue::default());
+        let worker = queue.clone();
+        tokio::spawn(async move {
+            for which in [Queue::Whisper, Queue::Judge] {
+                work_once(&*worker, which, Duration::from_secs(5), |job| async move {
+                    match job {
+                        Job::WarmUp => Ok(String::new()),
+                        other => bail!("unexpected {other:?}"),
+                    }
+                })
+                .await
+                .unwrap();
+            }
+        });
+        QueuedWhisper::new(queue.clone(), Duration::from_secs(5)).warm_up().await.unwrap();
+        QueuedJudge::new(queue, Duration::from_secs(5), "m".into()).warm_up().await.unwrap();
     }
 
     #[test]

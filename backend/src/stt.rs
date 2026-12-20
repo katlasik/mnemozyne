@@ -21,6 +21,11 @@ const MAX_GAIN: f32 = 10.0;
 pub trait SpeechToText: Send + Sync {
     /// `hint` (the question text) helps Whisper spell names and terms from the question correctly.
     async fn transcribe(&self, audio: Vec<f32>, hint: String) -> anyhow::Result<String>;
+
+    /// Gets Whisper ready for the first answer; only a worker behind a queue needs it (a cold start).
+    async fn warm_up(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// Whisper in this process; inference runs on a blocking thread.
