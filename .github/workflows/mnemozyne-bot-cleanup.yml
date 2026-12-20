@@ -1,0 +1,47 @@
+name: mnemozyne-bot cleanup
+
+# Removes the bot's state labels (see mnemozyne-bot.yml) from issues and PRs once they are closed or merged: the
+# workflows only read them on open ones, so on closed ones they only clutter the lists. If a closed issue is
+# reopened, mention the bot to start it again.
+# Run it by hand (workflow_dispatch) to sweep every closed issue and PR that still carries one.
+on:
+  issues:
+    types: [closed]
+  # pull_request_target so it can also edit labels on PRs from forks; it never checks out the PR's code
+  pull_request_target:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # The same labels as in mnemozyne-bot.yml
+      LABELS: bot-working bot-waiting-for-feedback bot-ready-for-review bot-interrupted
+      NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+    steps:
+      - name: Remove the bot's state labels
+        run: |
+          # Strip the bot's labels from issue or PR $1, those it has; ignores errors (a label already gone).
+          strip() {
+            have=$(gh api "repos/$GITHUB_REPOSITORY/issues/$1/labels" --jq '.[].name')
+            for l in $LABELS; do
+              if grep -qxF "$l" <<< "$have"; then
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$1/labels/$l" >/dev/null && echo "#$1: removed $l" || true
+              fi
+            done
+          }
+          if [ -n "$NUMBER" ]; then
+            strip "$NUMBER"
+          else
+            # By hand: every closed issue and PR with any of the labels
+            for l in $LABELS; do
+              gh api --paginate "repos/$GITHUB_REPOSITORY/issues?labels=$l&state=closed&per_page=100" --jq '.[].number'
+            done | sort -un | while read -r n; do strip "$n"; done
+          fi

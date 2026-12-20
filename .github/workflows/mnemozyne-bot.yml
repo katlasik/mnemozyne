@@ -17,7 +17,7 @@ name: mnemozyne-bot
 # Every hour the interrupted ones are resumed, so work cut off by the plan's usage limit carries on once it resets,
 # as are working ones whose run died without a word (remove the label to stop the retries), and Claude's PRs that
 # have merge conflicts with main get them resolved. Updating Claude's PRs and merging them once approved is done by
-# mnemozyne-bot-pr-upkeep.yml.
+# mnemozyne-bot-pr-upkeep.yml. mnemozyne-bot-cleanup.yml removes the state labels once an issue or PR is closed.
 on:
   issues:
     types: [opened]
