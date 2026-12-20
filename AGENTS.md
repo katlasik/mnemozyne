@@ -34,7 +34,8 @@ Cleanup of code you didn't otherwise touch goes in a separate, clearly labelled 
 ## Working through GitHub issues
 
 Plans and decisions are discussed in GitHub issues, not in chat. Before acting on an issue, read the whole
-thread (`gh issue view <n> --comments`). Answers in an issue are not a go-ahead: implement only when the
+thread (`gh issue view <n> --json title,body,comments`; `--comments` needs the `read:org` scope, which the bot's
+token doesn't have). Answers in an issue are not a go-ahead: implement only when the
 maintainer explicitly asks for it (e.g. "implement this"). Until then, reply in the issue: summarize the
 answers, point out what is still open, ask questions. The repo is public, so never put secrets, keys or
 IP addresses in issues or PRs.

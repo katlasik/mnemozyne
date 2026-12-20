@@ -242,9 +242,10 @@ jobs:
             AUTHOR: ${{ github.event.comment.user.login || github.event.review.user.login || github.event.issue.user.login || github.event.pull_request.user.login }}
 
             Something new just happened on #${{ matrix.target.number }}.
-            Read the whole thread first (`gh issue view <n> --comments`, or `gh pr view <n> --comments`
-            and `gh pr diff <n>` for a pull request), including your own earlier comments, and respond to
-            the newest message. Follow AGENTS.md, in particular "Working through GitHub issues":
+            Read the whole thread first (`gh issue view <n> --json title,body,comments`, or
+            `gh pr view <n> --json title,body,comments,reviews` and `gh pr diff <n>` for a pull request; not
+            `--comments`, which needs the `read:org` scope your token doesn't have), including your own earlier
+            comments, and respond to the newest message. Follow AGENTS.md, in particular "Working through GitHub issues":
             discuss and ask until the maintainer explicitly asks you to implement.
 
             - New issue or discussion: reply in a comment (summary, open questions, proposed plan).
