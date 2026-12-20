@@ -64,7 +64,7 @@ cat > "$work/plan-policy.json" <<JSON
  {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],
   "Resource":"arn:aws:s3:::$STATE_BUCKET/*.tflock"},
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$STATE_BUCKET"},
- {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","kms:Decrypt","secretsmanager:GetSecretValue"],
+ {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","ssm:GetParameterHistory","kms:Decrypt","secretsmanager:GetSecretValue","secretsmanager:BatchGetSecretValue"],
   "Resource":"*"}]}
 JSON
 create_role terraform-plan "$work/plan-trust.json"
