@@ -1,0 +1,66 @@
+name: Build images
+
+# ARM images for ECS, tagged with the commit sha, pushed to ECR on every push to main (issue #1). They wait there
+# until "Start test" deploys them. Skipped until the repository variables exist (README, "AWS setup").
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', 'frontend/**', 'Dockerfile', '.dockerignore', 'docker/**', 'caddy/**', 'piper/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.sha }}
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  image:
+    if: vars.AWS_ROLE_BUILD != ''
+    # Native ARM runner: no emulation, and whisper.cpp is built for Graviton (Dockerfile)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: app, context: ., target: app }
+          - { image: whisper, context: ., target: whisper }
+          - { image: judge, context: ., target: judge }
+          - { image: caddy, context: caddy, target: '' }
+          - { image: piper, context: piper, target: '' }
+    steps:
+      # The judge model is still to be chosen (ADR 0008); until JUDGE_MODEL is set, the judge image is skipped.
+      - name: Check the judge model
+        id: check
+        run: |
+          if [ "${{ matrix.image }}" = judge ] && [ -z "${{ vars.JUDGE_MODEL }}" ]; then
+            echo "JUDGE_MODEL is not set, skipping the judge image" >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - if: steps.check.outputs.skip != 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - if: steps.check.outputs.skip != 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      - if: steps.check.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: steps.check.outputs.skip != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          build-args: ${{ matrix.image == 'judge' && format('JUDGE_MODEL={0}', vars.JUDGE_MODEL) || '' }}
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/mnemozyne/${{ matrix.image }}:${{ github.sha }}
+          # Layer cache per image in the Actions cache, so unchanged stages (Rust deps, models) aren't rebuilt
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
