@@ -72,7 +72,8 @@ resource "aws_iam_role_policy" "github_build" {
 }
 
 # Deploys the test environment and scales it up and down: new task definition revisions with the commit's images,
-# service updates, and the end time in /mnemozyne/test/ends-at. Nothing else in ECS, and no secrets.
+# service updates, and the end time in /mnemozyne/test/ends-at (written by the workflow, not Terraform, since the
+# terraform-plan role may read no SSM parameter). Nothing else in ECS, and no secrets.
 resource "aws_iam_role" "github_test" {
   name               = "github-test"
   assume_role_policy = data.aws_iam_policy_document.github_main.json
@@ -102,6 +103,18 @@ resource "aws_iam_role_policy" "github_test" {
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }
+      },
+      {
+        # Finds the newest image to deploy
+        Effect   = "Allow"
+        Action   = ["ecr:DescribeImages"]
+        Resource = [for repo in aws_ecr_repository.image : repo.arn]
+      },
+      {
+        # Finds the environment's URL to print
+        Effect   = "Allow"
+        Action   = ["apigateway:GET"]
+        Resource = ["arn:aws:apigateway:${data.aws_region.current.region}::/apis", "arn:aws:apigateway:${data.aws_region.current.region}::/apis/*"]
       },
       {
         Effect   = "Allow"

@@ -246,7 +246,13 @@ gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:r
 # Created by infra/shared on its first apply; the build and test workflows use them
 gh variable set AWS_ROLE_BUILD            --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
 gh variable set AWS_ROLE_TEST             --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
+# Ollama model baked into the judge image (ADR 0008); the judge image isn't built until it is set
+gh variable set JUDGE_MODEL               --body <model>
 ```
+
+With these set, every push to main builds the images (`Build images` workflow), and the `Test environment` workflow
+(Actions → Test environment → Run workflow) deploys the newest of them to test and prints its URL. Test stops 30
+minutes after it is ready; running the workflow again redeploys and extends it.
 
 Then, in the repository settings on GitHub (or with `gh api`):
 
