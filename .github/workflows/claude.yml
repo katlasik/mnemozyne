@@ -1,6 +1,13 @@
 name: Claude
 
-# Claude responds to every new issue from the maintainer; on comments and reviews only when tagged with @claude.
+# Claude responds to every new issue from the maintainer; on comments and reviews only when they mention the bot
+# account named by the repository variable BOT_USER (e.g. @mnemozyne-bot). Until BOT_USER is set, only new issues
+# start a run.
+#
+# With the bot account set up (variable BOT_USER, secret BOT_TOKEN: the bot's token, see README), Claude acts as the
+# bot: its comments, commits and PRs show the bot, and the bot is assigned while Claude works. Whenever Claude needs
+# the maintainer (an answer, a review), the maintainer is assigned instead. Without it, Claude acts as the Claude
+# GitHub App, which GitHub can't assign, so only the maintainer assignment happens.
 #
 # Each issue or PR Claude works on carries one state label, set by this workflow:
 #   claude-working               a run is in progress
@@ -8,7 +15,9 @@ name: Claude
 #   claude-ready-for-review      the run finished with a PR marked ready for review
 #   claude-interrupted           the run stopped early (turn, time or usage limit, or an error)
 # Every hour the interrupted ones are resumed, so work cut off by the plan's usage limit carries on once it resets,
-# as are working ones whose run died without a word. Remove the label to stop the retries.
+# as are working ones whose run died without a word (remove the label to stop the retries), and Claude's PRs that
+# have merge conflicts with main get them resolved. Updating Claude's PRs and merging them once approved is done by
+# claude-pr-upkeep.yml.
 on:
   issues:
     types: [opened]
@@ -30,27 +39,32 @@ permissions:
   actions: read
 
 env:
+  MAINTAINER: ${{ github.repository_owner }}
+  BOT_USER: ${{ vars.BOT_USER }}
   INTERRUPTED_LABEL: claude-interrupted
   WORKING_LABEL: claude-working
   WAITING_LABEL: claude-waiting-for-feedback
   READY_LABEL: claude-ready-for-review
 
 jobs:
-  # The issues and PRs to work on: the one the event is about, or on the schedule the interrupted (and stuck) ones.
+  # What to work on, as a list of {number, mode}: the issue or PR the event is about (mode "event"), or on the
+  # schedule the interrupted and stuck ones (mode "resume") and Claude's PRs with merge conflicts (mode "conflict").
   targets:
-    # Public repo: only the maintainer triggers runs; bots (Claude itself) never do, so it can't loop.
+    # Public repo: only the maintainer triggers runs; bots (Claude itself, the bot account) never do, so it can't loop.
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (
-        github.event.sender.type != 'Bot' && github.actor == 'katlasik' && (
-          github.event_name == 'issues' ||
-          contains(github.event.comment.body, '@claude') ||
-          contains(github.event.review.body, '@claude')
+        github.event.sender.type != 'Bot' && github.actor == github.repository_owner && (
+          github.event_name == 'issues' || (
+            vars.BOT_USER != '' && (
+              contains(github.event.comment.body, format('@{0}', vars.BOT_USER)) ||
+              contains(github.event.review.body, format('@{0}', vars.BOT_USER))
+            )
+          )
         )
       )
     runs-on: ubuntu-latest
     outputs:
-      numbers: ${{ steps.find.outputs.numbers }}
-      resume: ${{ steps.find.outputs.resume }}
+      targets: ${{ steps.find.outputs.targets }}
     steps:
       - id: find
         env:
@@ -60,8 +74,7 @@ jobs:
           STALE_MINUTES: 75
         run: |
           if [ -n "$NUMBER" ]; then
-            echo "numbers=[$NUMBER]" >> "$GITHUB_OUTPUT"
-            echo "resume=false" >> "$GITHUB_OUTPUT"
+            echo "targets=[{\"number\": $NUMBER, \"mode\": \"event\"}]" >> "$GITHUB_OUTPUT"
           else
             # Interrupted issues and PRs (the issues API lists pull requests too), resumed only once their branch
             # has gone quiet: no commit for STALE_MINUTES, so nothing (a run, or the maintainer) is still pushing.
@@ -85,22 +98,30 @@ jobs:
               fi
               numbers+=("$n")
             done
-            echo "numbers=$(printf '%s\n' "${numbers[@]}" | jq -cs 'map(select(. != null))')" >> "$GITHUB_OUTPUT"
-            echo "resume=true" >> "$GITHUB_OUTPUT"
+            # Claude's open PRs that conflict with main and aren't being worked on already. GitHub works out
+            # `mergeable` lazily, so a PR still UNKNOWN now is picked up on a later run.
+            conflicts=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+              --json number,headRefName,mergeable,labels \
+              --jq ".[] | select((.headRefName | startswith(\"claude/\")) and .mergeable == \"CONFLICTING\"
+                and ([.labels[].name] | index(\"$WORKING_LABEL\") | not)) | .number")
+            {
+              printf '%s\n' "${numbers[@]}" | jq -R 'select(. != "") | {number: tonumber, mode: "resume"}'
+              printf '%s\n' $conflicts | jq -R 'select(. != "") | {number: tonumber, mode: "conflict"}'
+            } | jq -cs 'unique_by(.number)' | sed 's/^/targets=/' >> "$GITHUB_OUTPUT"
           fi
 
   claude:
     needs: targets
-    if: needs.targets.outputs.numbers != '[]'
+    if: needs.targets.outputs.targets != '[]'
     strategy:
       matrix:
-        number: ${{ fromJSON(needs.targets.outputs.numbers) }}
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
       # One resume at a time, so a usage limit that hasn't reset yet stops them all in turn, cheaply.
       max-parallel: 1
       fail-fast: false
     # One run at a time per issue/PR; later comments queue instead of racing on the same branch.
     concurrency:
-      group: claude-${{ matrix.number }}
+      group: claude-${{ matrix.target.number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     # Claude's own limit is on its step, so the steps below still get time to record a failed run.
@@ -123,7 +144,8 @@ jobs:
           --health-retries 15
     env:
       GH_TOKEN: ${{ github.token }}
-      NUMBER: ${{ matrix.number }}
+      NUMBER: ${{ matrix.target.number }}
+      MODE: ${{ matrix.target.mode }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -142,12 +164,17 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm --prefix frontend ci
 
-      - name: Announce the resume
-        if: needs.targets.outputs.resume == 'true'
+      - name: Announce scheduled work
+        if: matrix.target.mode != 'event'
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "🔄 Resuming the interrupted Claude run: picking up from the last pushed step.
+          if [ "$MODE" = "conflict" ]; then
+            what="🔀 Resolving the merge conflicts with main."
+          else
+            what="🔄 Resuming the interrupted Claude run: picking up from the last pushed step."
+          fi
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "$what
           Log: $RUN_URL"
 
       - name: Mark as working
@@ -161,23 +188,30 @@ jobs:
             gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "$l" >/dev/null 2>&1 || true
           done
           gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "$WORKING_LABEL"
+          # The bot takes the issue while it works (GitHub can't assign the Claude app, so only with BOT_USER).
+          if [ -n "$BOT_USER" ]; then
+            gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-assignee "$BOT_USER" --remove-assignee "$MAINTAINER" ||
+              echo "::warning::could not assign $BOT_USER: is it a collaborator of the repository?"
+          fi
 
       - id: claude
         uses: anthropics/claude-code-action@v1
         timeout-minutes: 60
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Act as the bot account when it is set up; empty means the Claude GitHub App
+          github_token: ${{ secrets.BOT_TOKEN }}
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 80
             --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
-            NUMBER: ${{ matrix.number }}
+            NUMBER: ${{ matrix.target.number }}
             EVENT: ${{ github.event_name }}
-            RESUME: ${{ needs.targets.outputs.resume }}
+            MODE: ${{ matrix.target.mode }}
 
-            Something new just happened on #${{ matrix.number }}.
+            Something new just happened on #${{ matrix.target.number }}.
             Read the whole thread first (`gh issue view <n> --comments`, or `gh pr view <n> --comments`
             and `gh pr diff <n>` for a pull request), including your own earlier comments, and respond to
             the newest message. Follow AGENTS.md, in particular "Working through GitHub issues":
@@ -196,13 +230,19 @@ jobs:
               pushing and commenting after each step in the same way.
             - Asked to continue: check out the existing `claude/issue-<n>` branch and pick up from the last
               progress comment instead of starting over.
-            - RESUME is true: your last run here was interrupted (turn, time or usage limit) and this is the
+            - MODE is resume: your last run here was interrupted (turn, time or usage limit) and this is the
               scheduled resume. Treat it as "Asked to continue": carry on with the work the maintainer already
               asked for and start nothing new.
+            - MODE is conflict: this PR has merge conflicts with main. Check out its branch, merge `origin/main`
+              into it and resolve each conflict so both sides' intent survives (read what main changed, don't just
+              pick a side). Verify per the skills, commit the merge, push, and comment which files conflicted and
+              how you resolved them. Change nothing else.
 
             This run is limited in turns and time and may stop at any moment, so never keep more than one
             step of work unpushed. Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
             The repo is public: never put secrets, keys or IP addresses in comments, commits or PRs.
+            Never add attribution to commits, PRs or comments: no "Generated with Claude Code" line and no
+            Co-Authored-By trailer.
 
       # The end state, from facts rather than from what Claude wrote: a finished run with a PR marked ready is
       # ready for review, any other finished run waits for the maintainer, and a run that didn't finish is
@@ -212,7 +252,6 @@ jobs:
         if: always()
         env:
           OUTCOME: ${{ steps.claude.outcome }}
-          RESUME: ${{ needs.targets.outputs.resume }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -222,6 +261,11 @@ jobs:
               [ "$l" = "$2" ] || gh issue edit "$1" --repo "$GITHUB_REPOSITORY" --remove-label "$l" >/dev/null 2>&1 || true
             done
             gh issue edit "$1" --repo "$GITHUB_REPOSITORY" --add-label "$2"
+          }
+          # Hand issue or PR $1 to the maintainer: Claude is done with it until they answer or review.
+          hand_over() {
+            gh issue edit "$1" --repo "$GITHUB_REPOSITORY" --add-assignee "$MAINTAINER" \
+              ${BOT_USER:+--remove-assignee "$BOT_USER"} || true
           }
 
           if [ "$OUTCOME" = "success" ]; then
@@ -233,12 +277,17 @@ jobs:
             state=$WAITING_LABEL
             [ "$pr_draft" = "false" ] && state=$READY_LABEL
             set_state "$NUMBER" "$state"
-            [ -n "$pr_number" ] && [ "$pr_number" != "$NUMBER" ] && set_state "$pr_number" "$state"
+            hand_over "$NUMBER"
+            if [ -n "$pr_number" ] && [ "$pr_number" != "$NUMBER" ]; then
+              set_state "$pr_number" "$state"
+              hand_over "$pr_number"
+            fi
             exit 0
           fi
 
+          # Interrupted: the bot stays assigned, as the schedule will resume it.
           set_state "$NUMBER" "$INTERRUPTED_LABEL"
-          [ "$RESUME" = "true" ] && exit 0
+          [ "$MODE" = "event" ] || exit 0
 
           reason="it failed or was stopped (time limit, usage limit or an error)"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then

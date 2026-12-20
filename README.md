@@ -163,6 +163,29 @@ curl -L -o models/ggml-large-v3.bin \
 WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 ```
 
+## Claude on GitHub
+
+`.github/workflows/` runs Claude on issues and PRs: `claude.yml` (it answers new issues from the maintainer and comments
+that mention the bot), `claude-pr-upkeep.yml` (keeps Claude's PRs up to date and merges them once
+approved) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
+
+Claude acts as a bot account of its own, which can be assigned and @mentioned (the Claude GitHub App can't be
+assigned). Until it is set up, Claude still answers new issues, but mentions start nothing. To set it up once:
+
+1. Sign up a new GitHub account for the bot, e.g. `mnemozyne-bot`, with its own email address (an alias such as
+   `you+mnemozyne-bot@example.com` works) and two-factor authentication.
+2. From the maintainer account, invite it as a collaborator with write access and accept the invitation as the bot:
+   `gh api -X PUT repos/<owner>/mnemozyne/collaborators/mnemozyne-bot -f permission=push`
+3. As the bot, create a classic token (Settings → Developer settings → Personal access tokens → Tokens (classic))
+   with the `repo` and `workflow` scopes and an expiry you'll remember to renew. A fine-grained token won't do: it
+   only reaches repositories its own account or organization owns, and the bot is just a collaborator here. The
+   classic token reaches no more than the bot can, which is this repository.
+4. Store both in this repository:
+   `gh variable set BOT_USER --body mnemozyne-bot` and `gh secret set BOT_TOKEN` (paste the token).
+
+From then on Claude comments, commits and opens PRs as the bot, the bot is assigned while Claude works and the
+maintainer whenever Claude needs them, and mentioning `@mnemozyne-bot` in a comment or review starts a run.
+
 ## Questions
 
 `questions.jsonl` is JSON Lines — one `{ "id", "source", "question", "answer" }` object per line, so

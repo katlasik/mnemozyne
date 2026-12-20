@@ -5,7 +5,7 @@ name: CI
 #   frontend  type check, tests and production build
 #   review    a separate Claude instance reviews the PR once the checks pass, whoever opened it: a person or the
 #             Claude workflow. It starts fresh, knowing only the PR and the repo, and only comments: it never
-#             approves, requests changes or edits code (ask in the PR with @claude to have changes made).
+#             approves, requests changes or edits code (mention the bot in the PR to have changes made).
 #             Drafts are skipped, so Claude's implementation PRs are reviewed once marked ready, then on every push.
 on:
   pull_request:

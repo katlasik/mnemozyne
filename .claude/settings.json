@@ -48,5 +48,10 @@
       "Bash(npm test)",
       "Bash(npm run typecheck)"
     ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
   }
 }
