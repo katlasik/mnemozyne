@@ -158,6 +158,8 @@ jobs:
   # The bot can't approve or request changes on its own PR, and nobody watches its failed checks, so on the bot's
   # own ready PRs this starts the bot to fix either. Its fix pushes, which runs CI again, so the rounds are capped:
   # after MAX_FIX_ROUNDS the code owners are asked to step in.
+  # Two quick pushes don't start two fix runs: the workflow's concurrency group cancels the older CI run before
+  # it gets here, and mnemozyne-bot.yml queues runs per PR, keeping only the newest pending one.
   bot-fix:
     needs: [backend, frontend, review]
     if: >-

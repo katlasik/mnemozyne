@@ -38,6 +38,8 @@ on:
       mode:
         description: "event, resume, conflict, fix (review findings) or fix-checks (failed CI)"
         required: false
+        type: choice
+        options: [event, resume, conflict, fix, fix-checks]
         default: event
 
 permissions:
@@ -86,6 +88,12 @@ jobs:
           STALE_MINUTES: 75
         run: |
           if [ -n "$NUMBER" ]; then
+            # Dispatch inputs end up in JSON and shell commands, so take only what they can legitimately be.
+            [[ "$NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::number must be an issue or PR number: $NUMBER"; exit 1; }
+            case "$REQUESTED_MODE" in
+              event | resume | conflict | fix | fix-checks) ;;
+              *) echo "::error::unknown mode: $REQUESTED_MODE"; exit 1 ;;
+            esac
             echo "targets=[{\"number\": $NUMBER, \"mode\": \"$REQUESTED_MODE\"}]" >> "$GITHUB_OUTPUT"
           else
             # Interrupted issues and PRs (the issues API lists pull requests too), resumed only once their branch
@@ -256,7 +264,8 @@ jobs:
               progress comment instead of starting over.
             - MODE is resume: your last run here was interrupted (turn, time or usage limit) and this is the
               scheduled resume. Treat it as "Asked to continue": carry on with the work the maintainer already
-              asked for and start nothing new.
+              asked for and start nothing new. If the last announcement before the interruption was "🛠️ Fixing
+              the failing checks." or "🛠️ Fixing the review findings.", carry on as in MODE fix-checks or fix.
             - MODE is conflict: this PR has merge conflicts with main. Check out its branch, merge `origin/main`
               into it and resolve each conflict so both sides' intent survives (read what main changed, don't just
               pick a side). Verify per the skills, commit the merge, push, and comment which files conflicted and
@@ -328,7 +337,7 @@ jobs:
 
           # Interrupted: the bot stays assigned, as the schedule will resume it.
           set_state "$NUMBER" "$INTERRUPTED_LABEL"
-          [ "$MODE" = "event" ] || [ "$MODE" = "fix" ] || exit 0
+          [ "$MODE" = "event" ] || [ "$MODE" = "fix" ] || [ "$MODE" = "fix-checks" ] || exit 0
 
           reason="it failed or was stopped (time limit, usage limit or an error)"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
