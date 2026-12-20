@@ -6,7 +6,7 @@
 // an answer is being judged lets the verdict through and stops before the next question.
 
 import { speechT } from "../i18n";
-import { fetchQuestions, sendReport, submitAnswer, type PublicQuestion } from "./api";
+import { fetchQuestions, sendReport, submitAnswer, warmUp, type PublicQuestion } from "./api";
 import { Mic, WHISPER_RATE } from "./mic";
 import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
 
@@ -22,7 +22,7 @@ export type Verdict =
   | { kind: "bad"; expected: string; explanation?: string }
   | { kind: "error" }
   | null;
-export type GameError = "microphone" | "unsupported" | "loadQuestions" | null;
+export type GameError = "microphone" | "unsupported" | "loadQuestions" | "warmUp" | null;
 
 export interface WrongAnswer {
   question: string;
@@ -87,6 +87,8 @@ export interface GameState {
   verdict: Verdict;
   error: GameError;
   starting: boolean;
+  /** Waiting for the speech-to-text and judge workers to start. */
+  preparing: boolean;
   /** Voice and tone volume, 0..1; remembered between visits. */
   volume: number;
   /** Dev only: shows what Whisper heard and keeps the question readable while paused. */
@@ -125,6 +127,8 @@ export class Game {
   private onAbort: () => void = () => {};
   private abortSignal = this.newAbortSignal();
   private onResume: (() => void) | null = null;
+  /** The warm-up sent when the page opened, until a game starts and waits for it. */
+  private pendingWarmUp: Promise<void> | null = null;
 
   constructor(private readonly view: GameView) {
     const supported = browserSupported();
@@ -142,6 +146,7 @@ export class Game {
       verdict: null,
       error: supported ? null : "unsupported",
       starting: false,
+      preparing: false,
       volume: loadVolume(),
       debug: loadDebug(),
       lastAnswer: null,
@@ -247,8 +252,8 @@ export class Game {
 
   /** Ends any running game (e.g. the page is left) and releases the microphone. */
   stop() {
+    this.stopped = true; // also ends a start() still waiting for the warm-up
     if (this.state.playing) {
-      this.stopped = true;
       this.onAbort();
       this.onResume?.();
     }
@@ -257,6 +262,12 @@ export class Game {
   }
 
   // --- game ---
+
+  /** Wakes the workers as soon as the page opens, so a cold start overlaps with the player reading it. */
+  warmUp() {
+    this.pendingWarmUp ??= warmUp();
+    this.pendingWarmUp.catch(() => {}); // reported by start(), which awaits it
+  }
 
   /** Must be called directly from the click handler (unlocks audio playback). */
   async start() {
@@ -281,6 +292,23 @@ export class Game {
     } catch (e) {
       console.error(e);
       this.set({ starting: false, error: "loadQuestions" });
+      return;
+    }
+
+    // a warm-up from long ago may be stale (idle workers stop), so each game after the first sends its own
+    const warming = this.pendingWarmUp ?? warmUp();
+    this.pendingWarmUp = null;
+    this.set({ preparing: true });
+    try {
+      await warming;
+    } catch (e) {
+      console.error(e);
+      this.set({ starting: false, preparing: false, error: "warmUp" });
+      return;
+    }
+    this.set({ preparing: false });
+    if (this.stopped) {
+      this.set({ starting: false }); // the page was left while the workers started
       return;
     }
 

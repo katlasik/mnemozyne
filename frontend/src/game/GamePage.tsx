@@ -12,6 +12,7 @@ export function GamePage() {
   const [game] = useState(() => new Game(domView(levelRef, timerRef)));
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
 
+  useEffect(() => game.warmUp(), [game]);
   useEffect(() => () => game.stop(), [game]);
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export function GamePage() {
             />
           </p>
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
+          {state.preparing && <p className="muted">{t("game.preparing")}</p>}
           <button
             className="primary"
             disabled={state.starting || state.error === "unsupported"}
@@ -116,6 +118,7 @@ export function GamePage() {
             </div>
           )}
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
+          {state.preparing && <p className="muted">{t("game.preparing")}</p>}
           <button className="primary" disabled={state.starting} onClick={() => void game.playAgain()}>
             {t("game.playAgain")}
           </button>

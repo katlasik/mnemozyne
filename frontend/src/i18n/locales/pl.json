@@ -32,10 +32,12 @@
     "correctAnswer": "Poprawna: {{answer}}",
     "playAgain": "Zagraj jeszcze raz",
     "volume": "Głośność lektora",
+    "preparing": "Przygotowuję grę… pierwsze uruchomienie może potrwać kilka minut.",
     "errors": {
       "microphone": "Potrzebny jest dostęp do mikrofonu.",
       "unsupported": "Ta przeglądarka nie obsługuje mowy lub nagrywania. Użyj Chrome, Edge lub Safari.",
-      "loadQuestions": "Nie udało się pobrać pytań."
+      "loadQuestions": "Nie udało się pobrać pytań.",
+      "warmUp": "Nie udało się uruchomić rozpoznawania mowy lub oceniania odpowiedzi. Spróbuj ponownie."
     }
   },
   "dev": {
