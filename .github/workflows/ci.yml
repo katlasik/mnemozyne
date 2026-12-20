@@ -8,9 +8,10 @@ name: CI
 #             PR to have changes made). With the bot account set up (BOT_USER, BOT_TOKEN) it reviews as the bot
 #             and approves or requests changes, which counts toward main's required approval; on the bot's own
 #             PRs GitHub doesn't allow that, so there it only comments and the maintainer approves. Without the bot
-#             account it only comments, as the Claude GitHub App. When it finds problems in the bot's own PR, it
-#             starts mnemozyne-bot.yml to fix them, at most MAX_FIX_ROUNDS times per PR; after that it @mentions
-#             the code owners.
+#             account it only comments, as the Claude GitHub App.
+#   bot-fix   on the bot's own ready PRs: failed checks, or a review verdict of "needs changes", start
+#             mnemozyne-bot.yml to fix them, at most MAX_FIX_ROUNDS times per PR; after that it @mentions the code
+#             owners.
 #             Drafts are skipped, so the bot's implementation PRs are reviewed once marked ready, then on every push.
 on:
   pull_request:
@@ -92,13 +93,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      issues: write
+      issues: read
       id-token: write
-      actions: write
-    env:
-      PR: ${{ github.event.pull_request.number }}
-      BOT_USER: ${{ vars.BOT_USER }}
-      MAX_FIX_ROUNDS: 3
+    outputs:
+      started_at: ${{ steps.start.outputs.at }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -157,28 +155,58 @@ jobs:
               post it as a comment with `gh pr comment <n> --body "<summary>"`; the maintainer approves.
             Never put secrets, keys or IP addresses in comments.
 
-      # The bot can't approve or request changes on its own PR, so when the review above found blocking problems
-      # there, the bot is started to fix them. The fix pushes, which runs this review again, so the rounds are
-      # capped: after MAX_FIX_ROUNDS the code owners are asked to step in.
-      - name: Have the bot fix its own PR
-        if: env.BOT_USER != '' && github.event.pull_request.user.login == env.BOT_USER
+  # The bot can't approve or request changes on its own PR, and nobody watches its failed checks, so on the bot's
+  # own ready PRs this starts the bot to fix either. Its fix pushes, which runs CI again, so the rounds are capped:
+  # after MAX_FIX_ROUNDS the code owners are asked to step in.
+  bot-fix:
+    needs: [backend, frontend, review]
+    if: >-
+      always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.BOT_USER != '' && github.event.pull_request.user.login == vars.BOT_USER
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      BOT_USER: ${{ vars.BOT_USER }}
+      MAX_FIX_ROUNDS: 3
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Start a fix run if needed
         env:
-          GH_TOKEN: ${{ github.token }}
-          SINCE: ${{ steps.start.outputs.at }}
+          CHECKS: ${{ needs.backend.result }} ${{ needs.frontend.result }}
+          REVIEW: ${{ needs.review.result }}
+          SINCE: ${{ needs.review.outputs.started_at }}
         run: |
           comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments")
-          verdict=$(jq -rs --arg u "$BOT_USER" --arg t "$SINCE" \
-            '[.[][] | select(.user.login == $u and .created_at >= $t and (.body | startswith("**Verdict:")))] | last | (.body // "" | split("\n")[0]) // ""' <<< "$comments")
-          echo "verdict: ${verdict:-none}"
-          [ "$verdict" = "**Verdict: needs changes**" ] || exit 0
-          # The announcement comes from mnemozyne-bot.yml's own steps, which post with the workflow token
+          if [[ " $CHECKS " == *" failure "* ]]; then
+            mode=fix-checks what="the checks still fail"
+          elif [ "$REVIEW" = "success" ]; then
+            # The summary Claude posted as the bot during this review
+            verdict=$(jq -rs --arg u "$BOT_USER" --arg t "$SINCE" \
+              '[.[][] | select(.user.login == $u and .created_at >= $t and (.body | startswith("**Verdict:")))] | last | (.body // "" | split("\n")[0]) // ""' <<< "$comments")
+            echo "verdict: ${verdict:-none}"
+            [ "$verdict" = "**Verdict: needs changes**" ] || exit 0
+            mode=fix what="the review still finds blocking problems"
+          else
+            echo "checks: $CHECKS, review: $REVIEW: nothing to fix"
+            exit 0
+          fi
+          # Fix announcements come from mnemozyne-bot.yml's own steps, which post with the workflow token
           # (github-actions[bot]); the verdict above comes from Claude, which posts as the bot.
-          rounds=$(jq -s '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("🛠️ Fixing the review findings")))] | length' <<< "$comments")
+          rounds=$(jq -s '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("🛠️ Fixing")))] | length' <<< "$comments")
           if [ "$rounds" -lt "$MAX_FIX_ROUNDS" ]; then
             gh workflow run mnemozyne-bot.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}" \
-              -f number="$PR" -f mode=fix
-            echo "fix round $(( rounds + 1 )) of $MAX_FIX_ROUNDS started"
+              -f number="$PR" -f mode="$mode"
+            echo "$mode: round $(( rounds + 1 )) of $MAX_FIX_ROUNDS started"
           else
             owners=$(awk '!/^#/ && $1 == "*" { for (i = 2; i <= NF; i++) printf "%s ", $i }' .github/CODEOWNERS 2>/dev/null)
-            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "${owners:-@${{ github.repository_owner }}} the review still finds blocking problems after $MAX_FIX_ROUNDS fix rounds by the bot, so it stops here. Please take a look; mention the bot to have it try again."
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "${owners:-@${{ github.repository_owner }}} $what after $MAX_FIX_ROUNDS fix rounds by the bot, so it stops here. Please take a look; mention the bot to have it try again."
           fi

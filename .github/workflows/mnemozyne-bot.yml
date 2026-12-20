@@ -29,14 +29,14 @@ on:
     types: [submitted]
   schedule:
     - cron: "23 * * * *"
-  # Also started by ci.yml when its review finds problems in the bot's own PR (mode "fix").
+  # Also started by ci.yml when the bot's own PR fails its checks (mode "fix-checks") or review (mode "fix").
   workflow_dispatch:
     inputs:
       number:
         description: "Issue or PR number (empty: the scheduled sweep)"
         required: false
       mode:
-        description: "event, resume, conflict or fix"
+        description: "event, resume, conflict, fix (review findings) or fix-checks (failed CI)"
         required: false
         default: event
 
@@ -184,8 +184,10 @@ jobs:
           if [ "$MODE" = "conflict" ]; then
             what="🔀 Resolving the merge conflicts with main."
           elif [ "$MODE" = "fix" ]; then
-            # ci.yml counts these comments (by github-actions[bot]) to cap the fix rounds: keep the wording.
+            # ci.yml counts the comments starting "🛠️ Fixing" (by github-actions[bot]) to cap the fix rounds.
             what="🛠️ Fixing the review findings."
+          elif [ "$MODE" = "fix-checks" ]; then
+            what="🛠️ Fixing the failing checks."
           else
             what="🔄 Resuming the interrupted bot run: picking up from the last pushed step."
           fi
@@ -219,7 +221,7 @@ jobs:
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 80
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
             NUMBER: ${{ matrix.target.number }}
@@ -260,6 +262,11 @@ jobs:
               saying why. Verify per the skills, commit, push (the review then runs again) and comment what you
               fixed. When a finding needs a decision you can't make, or you can't fix it, say so and @mention the
               code owners of the affected files (`.github/CODEOWNERS`).
+            - MODE is fix-checks: this is your own PR and its CI checks failed. Find what failed
+              (`gh pr checks <n>`, then `gh run view <run id> --log-failed`), reproduce it locally, fix the cause
+              (never skip, weaken or delete a test or a lint to make it pass), verify per the skills, commit, push
+              and comment what was wrong and how you fixed it. If the failure isn't caused by the PR (a flaky test,
+              an outage), say so and @mention the code owners instead of changing code.
 
             This run is limited in turns and time and may stop at any moment, so never keep more than one
             step of work unpushed. Always finish with a comment on the issue or PR saying what you did, linking the PR if any.
