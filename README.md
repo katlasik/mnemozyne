@@ -235,8 +235,9 @@ cat > plan-trust.json <<EOF
 EOF
 cat > plan-policy.json <<EOF
 {"Version":"2012-10-17","Statement":[
- {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
-  "Resource":"arn:aws:s3:::$STATE_BUCKET/*"},
+ {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::$STATE_BUCKET/*"},
+ {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],
+  "Resource":"arn:aws:s3:::$STATE_BUCKET/*.tflock"},
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$STATE_BUCKET"},
  {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","kms:Decrypt"],
   "Resource":"*"}]}
@@ -249,7 +250,7 @@ aws iam put-role-policy --role-name terraform-plan \
   --policy-name state-and-no-secrets --policy-document file://plan-policy.json
 ```
 
-The state bucket statement lets a plan write its lock file. The deny keeps PR code from reading SecureString
+The state bucket statements let a plan read state but write only its `*.tflock` lock file, never the state itself. The deny keeps PR code from reading SecureString
 values even though `ReadOnlyAccess` would otherwise allow it. (If a plan later needs to read a non-secret
 parameter, loosen the deny for that path in a reviewed change.)
 
