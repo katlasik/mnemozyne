@@ -1,6 +1,7 @@
 name: mnemozyne-bot PR upkeep
 
-# Looks after Claude's open pull requests (branches bot/*, BRANCH_PREFIX below) without asking Claude anything:
+# Looks after the bot's open pull requests (opened by the bot account BOT_USER; the branch name doesn't matter) without
+# asking Claude anything. PRs opened by anyone else are never updated or merged. Without BOT_USER it does nothing:
 #   - a PR behind main gets main merged in (GitHub's "Update branch"), so it's tested against the current main
 #   - a ready PR that the maintainer approved, with the required checks passed and no conflicts, is squash-merged
 #     and its branch deleted
@@ -37,13 +38,16 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.BOT_TOKEN || github.token }}
       HAS_BOT_TOKEN: ${{ secrets.BOT_TOKEN != '' }}
-      # The same prefix as in mnemozyne-bot.yml
-      BRANCH_PREFIX: bot/
+      BOT_USER: ${{ vars.BOT_USER }}
     steps:
       - name: Update and merge Claude's PRs
         run: |
-          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-            --json number,headRefName,isDraft --jq ".[] | select((.headRefName | startswith(\"$BRANCH_PREFIX\")) and (.isDraft | not)) | .number")
+          if [ -z "$BOT_USER" ]; then
+            echo "No bot account (variable BOT_USER), so no PR is the bot's: nothing to do"
+            exit 0
+          fi
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --author "$BOT_USER" \
+            --json number,isDraft --jq '.[] | select(.isDraft | not) | .number')
           for n in $prs; do
             read -r decision merge_state <<< "$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" \
               --json reviewDecision,mergeStateStatus --jq '"\(.reviewDecision // "NONE") \(.mergeStateStatus)"')"

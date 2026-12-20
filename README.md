@@ -274,7 +274,7 @@ roles. The RDS password (production only) is managed by RDS itself (`manage_mast
 ## Claude on GitHub
 
 `.github/workflows/` runs Claude on issues and PRs: `mnemozyne-bot.yml` (it answers new issues from the maintainer and comments
-that mention the bot), `mnemozyne-bot-pr-upkeep.yml` (keeps Claude's PRs up to date and merges them once
+that mention the bot), `mnemozyne-bot-pr-upkeep.yml` (keeps the bot's PRs up to date and merges them once
 approved), `mnemozyne-bot-cleanup.yml` (removes the bot's state labels from closed issues and PRs) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
 
 Claude acts as a bot account of its own, which can be assigned and @mentioned (the Claude GitHub App can't be
@@ -293,6 +293,25 @@ assigned). Until it is set up, Claude still answers new issues, but mentions sta
 
 From then on Claude comments, commits and opens PRs as the bot, the bot is assigned while Claude works and the
 maintainer whenever Claude needs them, and mentioning `@mnemozyne-bot` in a comment or review starts a run.
+
+The workflows tell the bot's PRs from everyone else's by their author (`BOT_USER`), never by the branch name. Only
+PRs opened by the bot are updated, merged once approved or have their conflicts resolved automatically. Without
+`BOT_USER`, none are.
+
+## Branch names
+
+Every branch, whether a person, the bot or Claude working locally makes it, is named `<type>/<description>`, with
+one of these types:
+
+| Type | For |
+|---|---|
+| `feature` | new behaviour in the app or infrastructure |
+| `fix` | a bug fix |
+| `docs` | documentation and ADRs only |
+| `ci` | workflows, hooks and other tooling |
+
+For work on an issue, the description starts with the issue number: `<type>/issue-<n>-<slug>`, e.g.
+`docs/issue-1-aws-setup`. The bot finds its branch for an issue by that `issue-<n>` part. Don't use a `bot/` prefix.
 
 ## Questions
 
