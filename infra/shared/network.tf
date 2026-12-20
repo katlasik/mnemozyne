@@ -1,5 +1,6 @@
-# One VPC for every environment. Tasks sit in public subnets with a public IP so they reach ECR, SQS, S3, DynamoDB
-# and SSM without a NAT gateway (~$35/month each); security groups keep inbound traffic out (issue #1).
+# One VPC for every environment; environments find it and its subnets by their Name tags. Tasks sit in public subnets
+# with a public IP so they reach ECR, SQS, S3, DynamoDB and SSM without a NAT gateway (~$35/month each); security
+# groups keep inbound traffic out (issue #1).
 
 locals {
   vpc_cidr = "10.40.0.0/16"
