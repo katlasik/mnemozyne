@@ -4,11 +4,24 @@ import { useTranslation } from "react-i18next";
 import type { Game, GameState } from "./engine";
 import { rms, WHISPER_RATE } from "./mic";
 
+/** Longest note the server accepts (MAX_REPORT_NOTE_CHARS in backend/src/main.rs). */
+const MAX_REPORT_NOTE_CHARS = 1000;
+
 /**
- * The bar under the game: a "something went wrong" report about the last answer, and with `?debug` the debug
- * tools (debug mode, the last recording).
+ * The bar under the game: a "something went wrong" report about the last answer for a logged-in player, and with
+ * `?debug` the debug tools (debug mode, the last recording).
  */
-export function GameBar({ game, state, debugTools }: { game: Game; state: GameState; debugTools: boolean }) {
+export function GameBar({
+  game,
+  state,
+  debugTools,
+  canReport,
+}: {
+  game: Game;
+  state: GameState;
+  debugTools: boolean;
+  canReport: boolean;
+}) {
   const { t } = useTranslation();
   /** null: the report form is closed. */
   const [note, setNote] = useState<string | null>(null);
@@ -45,9 +58,11 @@ export function GameBar({ game, state, debugTools }: { game: Game; state: GameSt
             {t("dev.playRecording")}
           </button>
         )}
-        <button type="button" className="secondary" disabled={!last || note !== null} onClick={openReport}>
-          {t("report.open")}
-        </button>
+        {canReport && (
+          <button type="button" className="secondary" disabled={!last || note !== null} onClick={openReport}>
+            {t("report.open")}
+          </button>
+        )}
         {state.reportStatus && <span className="muted">{t(`report.status.${state.reportStatus}`)}</span>}
       </div>
       {debug && last && recorded && (
@@ -58,7 +73,7 @@ export function GameBar({ game, state, debugTools }: { game: Game; state: GameSt
           })}
         </div>
       )}
-      {note !== null && last && (
+      {canReport && note !== null && last && (
         <form
           className="report-form"
           onSubmit={(e) => {
@@ -70,6 +85,7 @@ export function GameBar({ game, state, debugTools }: { game: Game; state: GameSt
           <textarea
             autoFocus
             rows={3}
+            maxLength={MAX_REPORT_NOTE_CHARS}
             value={note}
             placeholder={t("report.notePlaceholder")}
             onChange={(e) => setNote(e.target.value)}

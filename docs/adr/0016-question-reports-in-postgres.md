@@ -14,12 +14,14 @@ broken question too, and on Fargate a local folder is lost whenever the task is 
 
 ## Decision
 
-We will show the report button to every player, under the game, and save reports in Postgres, in a
+We will show the report button to every logged-in player, under the game, and save reports in Postgres, in a
 `question_reports` table, instead of a folder:
 
 - A report copies the question and its expected answer, like `game_answers` does, and keeps a link to the question
   that is cleared if the question is deleted.
-- It records the logged-in player who sent it, if any.
+- Only logged-in players can send one (401 otherwise), and it records who sent it.
+- The server rejects a blank note (400) and a note over 1000 characters, a transcript or explanation over 2000, or a
+  recording over 15 seconds (413).
 - The recording is stored with it as a WAV file in a `bytea` column.
 
 
@@ -29,5 +31,6 @@ We will show the report button to every player, under the game, and save reports
 - Recordings make the database bigger: 32-bit samples at 16 kHz are 64 KB a second, so up to about 1 MB per report
   (recordings are capped at 15 seconds).
 - Reading reports now means querying the table; there is no page for them yet.
-- Anyone can send a report without logging in, so the table can fill with junk; API Gateway's throttling is the only
-  limit for now.
+- Players who are not logged in cannot report a question.
+- A logged-in player can still send many reports; the size limits and API Gateway's throttling are the only limits
+  for now.

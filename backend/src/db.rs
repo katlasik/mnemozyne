@@ -519,8 +519,8 @@ pub async fn save_answer(
 /// A "something went wrong" report about an answer to `question`, sent from the game.
 pub struct NewReport<'a> {
     pub question: &'a Question,
-    /// None for a player who is not logged in.
-    pub user_id: Option<i64>,
+    /// Only logged-in players can send reports.
+    pub user_id: i64,
     pub transcript: Option<&'a str>,
     pub correct: Option<bool>,
     pub explanation: Option<&'a str>,
@@ -1034,7 +1034,7 @@ mod tests {
         let q = get_question(&pool, "a1").await.unwrap().unwrap();
         let report = NewReport {
             question: &q,
-            user_id: Some(ala),
+            user_id: ala,
             transcript: Some("dzień dobry"),
             correct: Some(false),
             explanation: None,
@@ -1076,12 +1076,12 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn a_report_needs_no_login_verdict_or_recording(pool: PgPool) {
-        player(&pool, "Ala").await;
+    async fn a_report_needs_no_verdict_or_recording(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
         let q = get_question(&pool, "a2").await.unwrap().unwrap();
         let report = NewReport {
             question: &q,
-            user_id: None,
+            user_id: ala,
             transcript: None,
             correct: None,
             explanation: None,

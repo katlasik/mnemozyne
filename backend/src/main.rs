@@ -13,7 +13,7 @@ use std::sync::{
 use anyhow::{bail, Context};
 use axum::{
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
     response::IntoResponse,
     routing::{any, get, post},
@@ -36,6 +36,14 @@ const MAX_ROUND_SIZE: i64 = 100;
 const MAX_AUDIO_SECS: usize = 15;
 /// Longest text accepted by /api/tts, in characters.
 const MAX_TTS_CHARS: usize = 1000;
+/// Longest note accepted by /api/reports, in characters (the frontend's MAX_REPORT_NOTE_CHARS).
+const MAX_REPORT_NOTE_CHARS: usize = 1000;
+/// Longest transcript or explanation accepted by /api/reports, in characters. Both come from the server, so this
+/// only stops forged requests.
+const MAX_REPORT_TEXT_CHARS: usize = 2000;
+/// Body limit of /api/reports. The recording travels as a JSON array of floats, up to ~25 bytes per sample, so
+/// MAX_AUDIO_SECS of it needs more than axum's default 2 MB.
+const MAX_REPORT_BYTES: usize = 8 * 1024 * 1024;
 /// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
 const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
@@ -215,7 +223,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/judge", post(judge_handler))
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
-        .route("/api/reports", post(report_handler))
+        .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
         .merge(admin::router())
         .merge(auth::router())
         .merge(stats::router())
@@ -461,20 +469,18 @@ async fn answer_handler(
     Ok(Json(AnswerResponse { transcript, verdict }))
 }
 
-/// Saves a player's report about their last answer to the database, with the recording as a WAV file. The
-/// question and its expected answer come from the database, not from the request.
+/// Saves a logged-in player's report about their last answer to the database, with the recording as a WAV file.
+/// The question and its expected answer come from the database, not from the request.
 async fn report_handler(
     State(state): State<Arc<AppState>>,
-    user: Option<auth::AuthUser>,
+    auth::AuthUser(user_id): auth::AuthUser,
     Json(req): Json<ReportRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE {
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
-    }
+    check_report(&req)?;
     let q = find_question(&state, &req.question_id).await?;
     let report = db::NewReport {
         question: &q,
-        user_id: user.map(|auth::AuthUser(id)| id),
+        user_id,
         transcript: req.transcript.as_deref(),
         correct: req.correct,
         explanation: req.explanation.as_deref(),
@@ -482,8 +488,24 @@ async fn report_handler(
         audio: (!req.audio.is_empty()).then(|| stt::wav_f32(&req.audio)),
     };
     let id = db::save_report(&state.db, report).await.map_err(internal_error)?;
-    println!("report {id} saved about question {}", q.id);
+    println!("report {id} saved about question {} by user {user_id}", q.id);
     Ok(StatusCode::CREATED)
+}
+
+/// 400 for a blank note, 413 when a text or the recording is longer than its limit.
+fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
+    if req.note.trim().is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let too_long = |text: Option<&str>, max: usize| text.is_some_and(|t| t.chars().count() > max);
+    if too_long(Some(&req.note), MAX_REPORT_NOTE_CHARS)
+        || too_long(req.transcript.as_deref(), MAX_REPORT_TEXT_CHARS)
+        || too_long(req.explanation.as_deref(), MAX_REPORT_TEXT_CHARS)
+        || req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE
+    {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    Ok(())
 }
 
 /// The judge is the LLM only — if it is unreachable the answer cannot be judged (503).
@@ -676,6 +698,47 @@ async fn post_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn report(note: &str) -> ReportRequest {
+        ReportRequest {
+            question_id: "a1".into(),
+            transcript: Some("dzień dobry".into()),
+            correct: Some(false),
+            explanation: None,
+            note: note.into(),
+            audio: vec![0.0; stt::SAMPLE_RATE],
+        }
+    }
+
+    #[test]
+    fn a_report_is_accepted_up_to_its_limits() {
+        assert_eq!(check_report(&report("powiedziałem żeromski")), Ok(()));
+        let mut longest = report(&"ż".repeat(MAX_REPORT_NOTE_CHARS));
+        longest.transcript = Some("a".repeat(MAX_REPORT_TEXT_CHARS));
+        longest.explanation = Some("a".repeat(MAX_REPORT_TEXT_CHARS));
+        longest.audio = vec![0.0; MAX_AUDIO_SECS * stt::SAMPLE_RATE];
+        assert_eq!(check_report(&longest), Ok(()));
+    }
+
+    #[test]
+    fn a_report_with_a_blank_note_is_a_bad_request() {
+        assert_eq!(check_report(&report("")), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(check_report(&report(" \n ")), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn a_report_over_any_limit_is_too_large() {
+        assert_eq!(check_report(&report(&"a".repeat(MAX_REPORT_NOTE_CHARS + 1))), Err(StatusCode::PAYLOAD_TOO_LARGE));
+        let mut r = report("x");
+        r.transcript = Some("a".repeat(MAX_REPORT_TEXT_CHARS + 1));
+        assert_eq!(check_report(&r), Err(StatusCode::PAYLOAD_TOO_LARGE));
+        let mut r = report("x");
+        r.explanation = Some("a".repeat(MAX_REPORT_TEXT_CHARS + 1));
+        assert_eq!(check_report(&r), Err(StatusCode::PAYLOAD_TOO_LARGE));
+        let mut r = report("x");
+        r.audio = vec![0.0; MAX_AUDIO_SECS * stt::SAMPLE_RATE + 1];
+        assert_eq!(check_report(&r), Err(StatusCode::PAYLOAD_TOO_LARGE));
+    }
 
     fn tour_de_ski() -> Question {
         Question {

@@ -321,4 +321,5 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
-  player's report about their last answer to the database; with a login cookie, it records who sent it
+  logged-in player's report about their last answer to the database (`401` without a login, `400` for a blank note,
+  `413` for a note over 1000 characters, a transcript or explanation over 2000, or a recording over 15 seconds)

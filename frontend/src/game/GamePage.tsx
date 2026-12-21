@@ -201,8 +201,10 @@ export function GamePage() {
         </section>
       )}
 
-      {/* before a game there is no answer to report, so players see the bar only from the first question on */}
-      {(debugTools || state.screen !== "start") && <GameBar game={game} state={state} debugTools={debugTools} />}
+      {/* only logged-in players can report, and before a game there is no answer to report */}
+      {(debugTools || (loggedIn && state.screen !== "start")) && (
+        <GameBar game={game} state={state} debugTools={debugTools} canReport={loggedIn} />
+      )}
     </main>
   );
 }
