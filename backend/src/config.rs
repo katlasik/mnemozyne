@@ -43,7 +43,7 @@ pub enum Mode {
 }
 
 /// The SQS queues of ADR 0004, by URL. On one machine none is set and requests stay in the process.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Queues {
     /// Set on the server: transcribe through Whisper workers instead of in the process. Read by the Whisper worker.
     pub whisper_jobs: Option<String>,
