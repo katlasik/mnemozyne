@@ -26,8 +26,12 @@ while idle, so separate copies cost almost nothing.
   worker services, DynamoDB text cache, S3 bucket, log group, and task and execution roles. `modules/app_env`
   creates all of it.
 - **Each PR preview is an environment of its own** (`pr-<n>`), created from the same module with its own Terraform
-  state, with its own queues and workers. Its lifetime stays as in 0013: created on `/preview`, removed 30 min after
-  it is ready or when the PR closes.
+  state: its own cluster, namespace, API, queues, workers and storage. Its lifetime stays as in 0013: created on
+  `/preview`, removed 30 min after it is ready or when the PR closes.
+- **Test and production each have their own VPC; previews share one**, `mnemozyne-preview`, kept by its own
+  Terraform root and applied on merge to `main`. A preview finds it by name instead of creating one, so creating and
+  removing a preview is quicker and the number of previews isn't limited by the VPC quota. Each preview still has its
+  own security groups.
 - **Shared by all environments:** the ECR repositories (an image built once is deployed to test, previews and
   production) and the GitHub OIDC provider, Terraform roles and the `github-build` role.
 - Roles that deploy an environment are limited by that environment's resources, e.g. `cluster/mnemozyne-test/*`,
@@ -38,13 +42,16 @@ while idle, so separate copies cost almost nothing.
 ## Consequences
 
 - Environments cannot see or affect each other's traffic, queues or tasks; tearing one down removes all of it.
-- Previews start slower: Terraform creates the whole environment (minutes, est.), and its workers start cold.
-- AWS allows 5 VPCs and 5 internet gateways per region by default. Test and production leave room for 3
-  previews at a time; more needs a quota increase (free) or a later change.
+- Previews start slower than with shared resources: Terraform creates the environment (minutes, est.), and its
+  workers start cold.
+- Three VPCs in all (test, production, previews), within AWS's default of 5 per region. The limit on concurrent
+  previews is now the HTTP API VPC link quota (10 per region by default, so 8 previews next to test and
+  production); a quota increase is free.
+- Previews share a network, so a preview's security groups are what keep it apart from the others.
 - The preview workflow runs `terraform apply` and `destroy` for `pr-<n>`. It must use Terraform code from `main`
   only, never from the PR, and build the PR's images in a job without access to that role. How exactly is part of
   the preview workflow's own design.
 - `infra/shared` (#30) shrinks to ECR and the GitHub roles; the VPC, cluster and namespace move into
-  `modules/app_env`.
+  `modules/app_env`, which either creates its VPC (test, production) or finds the preview VPC by name.
 - Within one environment the app still runs one task: several app tasks would share the `replies` queue
   (see [architecture](../architecture.md), "Open questions").

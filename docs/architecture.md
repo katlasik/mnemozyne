@@ -64,9 +64,10 @@ Everything is in `eu-north-1` ([0021](adr/0021-region-is-eu-north-1.md)) on ECS 
 app task runs all the time; Whisper and the judge scale between 0 and N tasks on their queues
 ([0003](adr/0003-ecs-fargate-scale-to-zero.md), [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)).
 
-Every environment (test, production, each PR preview) is a full copy of the diagram below: its own VPC, ECS
-cluster, Cloud Map namespace, API, queues, workers and storage. Only the ECR repositories and the GitHub roles are
-shared ([0024](adr/0024-every-environment-has-its-own-resources.md)).
+Every environment (test, production, each PR preview) is a full copy of the diagram below: its own ECS cluster,
+Cloud Map namespace, API, queues, workers and storage. Test and production each have their own VPC; all previews
+share one. Only the ECR repositories and the GitHub roles are shared across environments
+([0024](adr/0024-every-environment-has-its-own-resources.md)).
 
 ```mermaid
 flowchart LR
@@ -153,10 +154,11 @@ tagged with the commit sha (`pr-<n>-<sha>` for previews). Tags are immutable.
 
 ### Network
 
-A VPC per environment with two public subnets (`eu-north-1a`, `eu-north-1b`). Tasks get public IPs so they reach
-AWS services without a NAT gateway; security groups allow inbound traffic only from the environment's VPC link,
-and workers allow none. S3 and DynamoDB traffic goes through free gateway endpoints. AWS allows 5 VPCs per region by
-default, so test and production leave room for 3 previews at a time.
+A VPC for test, one for production and one shared by all previews, each with two public subnets (`eu-north-1a`,
+`eu-north-1b`). Tasks get public IPs so they reach AWS services without a NAT gateway; security groups allow
+inbound traffic only from the environment's VPC link, and workers allow none. S3 and DynamoDB traffic goes through
+free gateway endpoints. Previews in the shared VPC are kept apart by their security groups. The number of previews
+at a time is limited by the VPC link quota (10 per region by default).
 
 ## Infrastructure as code
 
@@ -168,7 +170,8 @@ Terraform in [`infra/`](../infra/), applied only by GitHub Actions with OIDC; no
 | `infra/shared` | ECR repositories, `github-build` and `github-test` roles | On merge to `main` |
 | `infra/envs/test` | `modules/app_env` with `name = "test"`: VPC, cluster, namespace, API, queues, workers, app service, DynamoDB, S3 | On merge to `main` |
 | `infra/envs/prod` | The same module for production, plus RDS | By the release workflow ([0018](adr/0018-releases-by-anyone-with-write-access.md)) |
-| Preview `pr-<n>` | The same module, with its own state per PR | Created and destroyed by the preview workflow, from `main`'s code only |
+| `infra/envs/preview` | The VPC shared by all previews | On merge to `main` |
+| Preview `pr-<n>` | `modules/app_env` in the preview VPC, with its own state per PR | Created and destroyed by the preview workflow, from `main`'s code only |
 
 Environment roots find the ECR repositories by name, not by reading `shared`'s state. A pull request that touches `infra/` gets a plan comment per root.
 
@@ -187,7 +190,7 @@ flowchart LR
 
 | Environment | Started by | Runs | Data |
 |---|---|---|---|
-| **Preview** | `/preview` comment on a PR, from someone with write access An environment of its own (`pr-<n>`) with `pr-<n>-<sha>` images, the app on Fargate Spot; removed 30 min after ready or when the PR closes ([0013](adr/0013-environments-and-timers.md), [0024](adr/0024-every-environment-has-its-own-resources.md)) | Throwaway |
+| **Preview** | `/preview` comment on a PR, from someone with write access An environment of its own (`pr-<n>`) in the shared preview VPC, with `pr-<n>-<sha>` images, the app on Fargate Spot; removed 30 min after ready or when the PR closes ([0013](adr/0013-environments-and-timers.md), [0024](adr/0024-every-environment-has-its-own-resources.md)) | Throwaway |
 | **Test** | Every merge to `main` that builds images | App at 1 task all the time; workers scale to 0 ([0023](adr/0023-test-runs-all-the-time.md)) | Throwaway, reset on each deploy |
 | **Production** | A `v*` tag, which only admins can create ([0022](adr/0022-release-tags-created-by-admins-only.md)) | RDS snapshot → `terraform apply` for `envs/prod` → deploy → smoke check | RDS |
 
