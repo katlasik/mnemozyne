@@ -141,10 +141,11 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
 | `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
-| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004) |
+| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004). On SIGTERM a worker finishes the job in hand and takes no more |
 | `WHISPER_JOBS_URL` | unset; on the server, the SQS queue that sends transcriptions to Whisper workers instead of running Whisper in the process |
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
-| `REPLY_QUEUE_URL` | unset (required on the server with either job queue); the SQS queue the workers reply to |
+| `DEPLOY_ENV`     | unset (required on the server with either job queue, and on workers); the environment, e.g. `test`. The server creates its own reply queue `mnemozyne-<env>-replies-<task id>` and deletes it on stop; workers reply only to queues with that prefix |
+| `ECS_CONTAINER_METADATA_URI_V4` | set by ECS; the server reads its task id there to name its reply queue (a random id outside ECS) |
 
 The queue settings need a backend built with `--features aws`; other builds refuse them at startup.
 

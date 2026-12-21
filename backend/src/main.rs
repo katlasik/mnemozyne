@@ -10,9 +10,12 @@ mod sqs;
 mod stats;
 mod stt;
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
 };
 
 use anyhow::Context;
@@ -36,6 +39,9 @@ use llm::HttpLlm;
 use services::{Judge, SpeechToText};
 use stt::{Transcriber, Whisper};
 
+/// ECS kills a task 30 s after asking it to stop; requests still running after this are given up, which leaves time
+/// to delete the reply queue.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
 /// Questions in a round when /api/questions is not given a count.
 const ROUND_SIZE: i64 = 40;
 /// Most questions /api/questions hands out at once.
@@ -210,9 +216,18 @@ async fn main() -> anyhow::Result<()> {
     let http = http_client()?;
     // with a job queue set, Whisper or the judge run in workers (ADR 0004) and this process only sends them jobs
     let queues = config.queues;
-    let dispatcher = match &queues.replies {
-        Some(replies) => Some(Dispatcher::start(jobs::connect().await?, replies.clone(), jobs::JOB_TIMEOUT)),
-        None => None,
+    let dispatcher = match (&queues.env, queues.reply_prefix()) {
+        (Some(env), Some(prefix)) if queues.whisper_jobs.is_some() || queues.judge_jobs.is_some() => {
+            let queue = jobs::connect().await?;
+            let task = match &config.task_metadata_url {
+                Some(url) => jobs::task_id(&http, url).await.context("cannot find this ECS task's id")?,
+                None => format!("{:016x}", rand::random::<u64>()),
+            };
+            let replies = queue.create_reply_queue(&format!("{prefix}{task}"), env).await?;
+            println!("replies come back on {replies}");
+            Some(Dispatcher::start(queue, replies, jobs::JOB_TIMEOUT))
+        }
+        _ => None,
     };
     let (stt, whisper): (Box<dyn SpeechToText>, _) = match (queues.whisper_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
@@ -267,28 +282,82 @@ async fn main() -> anyhow::Result<()> {
         db::count(&state.db).await.unwrap_or(-1),
         state.judge.model()
     );
-    axum::serve(listener, app).await.context("server failed")
+    let served = serve_until_stopped(listener, app).await;
+    if let Some(dispatcher) = dispatcher {
+        dispatcher.close().await;
+    }
+    served
+}
+
+/// Serves until SIGTERM (ECS stopping the task on a deploy or scale-in) or Ctrl-C, then stops taking requests and
+/// lets the ones in flight finish, for at most `DRAIN_TIMEOUT`.
+async fn serve_until_stopped(listener: tokio::net::TcpListener, app: Router) -> anyhow::Result<()> {
+    let (stopping, stopped) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stop_requested().await;
+        let _ = stopping.send(());
+    });
+    let server = std::future::IntoFuture::into_future(server);
+    tokio::pin!(server);
+    tokio::select! {
+        served = &mut server => return served.context("server failed"),
+        _ = stopped => println!("stopping: finishing the requests in flight"),
+    }
+    match tokio::time::timeout(DRAIN_TIMEOUT, server).await {
+        Ok(served) => served.context("server failed"),
+        Err(_) => {
+            eprintln!("requests still running after {DRAIN_TIMEOUT:?}, stopping anyway");
+            Ok(())
+        }
+    }
+}
+
+/// Resolves on SIGTERM or Ctrl-C.
+async fn stop_requested() {
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+            }
+            Err(e) => {
+                eprintln!("cannot listen for SIGTERM: {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate => {}
+    }
 }
 
 /// Worker mode (ADR 0005): answers the jobs on one queue with the services the server uses on one machine. The judge
 /// worker takes jobs only once its model is loaded, so a job's visibility timeout never covers the model loading.
 async fn work(config: Config) -> anyhow::Result<()> {
     let queues = config.queues;
+    let reply_prefix = queues.reply_prefix().context("the environment (DEPLOY_ENV) is not set")?;
     let (worker, jobs) = match config.mode {
         Mode::WhisperWorker => {
             let stt = local_whisper(&config.whisper_model, config.whisper_beam)?;
-            (Worker { stt: Some(Box::new(stt)), judge: None }, queues.whisper_jobs)
+            (Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix }, queues.whisper_jobs)
         }
         _ => {
             let judge = HttpLlm::new(http_client()?, config.llm);
             warm_up_judge(&judge).await;
-            (Worker { stt: None, judge: Some(Box::new(judge)) }, queues.judge_jobs)
+            (Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix }, queues.judge_jobs)
         }
     };
     let jobs = jobs.context("the worker's job queue is not set")?;
     let queue = jobs::connect().await?;
     println!("Mnemozyne worker: taking jobs from {jobs}");
-    worker.serve(queue.as_ref(), &jobs).await;
+    let stopping = Arc::new(AtomicBool::new(false));
+    let flag = stopping.clone();
+    tokio::spawn(async move {
+        stop_requested().await;
+        println!("stopping: finishing the job in hand");
+        flag.store(true, Ordering::Relaxed);
+    });
+    worker.serve(queue.as_ref(), &jobs, &stopping).await;
     Ok(())
 }
 

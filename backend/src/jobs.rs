@@ -4,7 +4,10 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -104,6 +107,14 @@ impl Dispatcher {
         }
     }
 
+    /// Deletes the reply queue, once no request waits for a reply any more (ADR 0004).
+    pub async fn close(&self) {
+        match self.queue.delete_queue(&self.replies).await {
+            Ok(()) => println!("deleted the reply queue {}", self.replies),
+            Err(e) => eprintln!("{e:#}"),
+        }
+    }
+
     /// A reply nobody waits for any more (it came after the timeout) is dropped.
     fn hand_over(&self, reply: Reply) {
         if let Some(waiting) = self.lock().remove(&reply.id) {
@@ -169,17 +180,37 @@ impl Judge for QueuedJudge {
     }
 }
 
+/// The name of a queue, the last part of its URL (`https://sqs.<region>.amazonaws.com/<account>/<name>`).
+fn queue_name(url: &str) -> &str {
+    url.rsplit('/').next().unwrap_or(url)
+}
+
+/// This ECS task's id, the last part of its ARN, from the task metadata endpoint at `metadata_url`.
+pub async fn task_id(http: &reqwest::Client, metadata_url: &str) -> anyhow::Result<String> {
+    #[derive(Deserialize)]
+    struct TaskMetadata {
+        #[serde(rename = "TaskARN")]
+        task_arn: String,
+    }
+    let url = format!("{metadata_url}/task");
+    let response = http.get(&url).send().await.and_then(|r| r.error_for_status());
+    let metadata: TaskMetadata = response.with_context(|| format!("cannot read {url}"))?.json().await?;
+    Ok(queue_name(&metadata.task_arn).to_string())
+}
+
 /// Takes jobs from a queue and answers them with what it was given; a job it has nothing for gets an error reply.
 pub struct Worker {
     pub stt: Option<Box<dyn SpeechToText>>,
     pub judge: Option<Box<dyn Judge>>,
+    /// Replies go only to queues whose name starts with this, the environment's reply prefix (ADR 0004).
+    pub reply_prefix: String,
 }
 
 impl Worker {
-    /// Answers the jobs on `jobs` one at a time, forever. Taking one job per receive leaves the others to other
-    /// workers, and keeps each job well within the visibility timeout.
-    pub async fn serve(&self, queue: &dyn JobQueue, jobs: &str) {
-        loop {
+    /// Answers the jobs on `jobs` one at a time until `stopping` is set; the job in hand is finished first. Taking one
+    /// job per receive leaves the others to other workers, and keeps each job well within the visibility timeout.
+    pub async fn serve(&self, queue: &dyn JobQueue, jobs: &str, stopping: &AtomicBool) {
+        while !stopping.load(Ordering::Relaxed) {
             match queue.receive(jobs, 1).await {
                 Ok(received) => {
                     for message in received {
@@ -207,7 +238,9 @@ impl Worker {
                     }
                 };
                 let reply = serde_json::to_string(&Reply { id: job.id, outcome }).expect("a reply always encodes");
-                if let Err(e) = queue.send(&job.reply_to, reply).await {
+                if !queue_name(&job.reply_to).starts_with(&self.reply_prefix) {
+                    eprintln!("not replying to {}: outside {}*", job.reply_to, self.reply_prefix);
+                } else if let Err(e) = queue.send(&job.reply_to, reply).await {
                     eprintln!("cannot reply to {}: {e:#}", job.reply_to);
                 }
             }
@@ -251,7 +284,7 @@ impl MemoryQueue {
 
     fn take(&self, queue: &str, max: usize) -> Vec<Received> {
         let mut queues = self.0.lock().unwrap();
-        let messages = queues.entry(queue.to_string()).or_default();
+        let Some(messages) = queues.get_mut(queue) else { return Vec::new() };
         let n = max.min(messages.len());
         messages.drain(..n).map(|body| Received { body, receipt: String::new() }).collect()
     }
@@ -280,6 +313,17 @@ impl JobQueue for MemoryQueue {
     fn delete<'a>(&'a self, _: &'a str, _: String) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async { Ok(()) })
     }
+
+    fn create_reply_queue<'a>(&'a self, name: &'a str, _: &'a str) -> BoxFuture<'a, anyhow::Result<String>> {
+        let url = format!("memory/{name}");
+        self.0.lock().unwrap().insert(url.clone(), Default::default());
+        Box::pin(async { Ok(url) })
+    }
+
+    fn delete_queue<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+        self.0.lock().unwrap().remove(queue);
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[cfg(test)]
@@ -287,7 +331,8 @@ mod tests {
     use super::*;
 
     const JOBS: &str = "jobs";
-    const REPLIES: &str = "replies";
+    const PREFIX: &str = "mnemozyne-t-replies-";
+    const REPLIES: &str = "memory/mnemozyne-t-replies-1";
 
     /// Says how many samples it heard, and the hint, so a test sees what travelled.
     struct CountingStt;
@@ -311,11 +356,15 @@ mod tests {
         }
     }
 
+    fn echo_worker() -> Worker {
+        Worker { stt: None, judge: Some(Box::new(EchoJudge)), reply_prefix: PREFIX.into() }
+    }
+
     /// A server side and one worker with `worker`'s services, sharing in-memory queues.
     fn start(worker: Worker, timeout: Duration) -> Arc<Dispatcher> {
         let queue = Arc::new(MemoryQueue::default());
         let worker_queue = queue.clone();
-        tokio::spawn(async move { worker.serve(worker_queue.as_ref(), JOBS).await });
+        tokio::spawn(async move { worker.serve(worker_queue.as_ref(), JOBS, &AtomicBool::new(false)).await });
         Dispatcher::start(queue, REPLIES.into(), timeout)
     }
 
@@ -350,7 +399,7 @@ mod tests {
 
     #[tokio::test]
     async fn queued_judge_and_stt_get_the_workers_answers() {
-        let worker = Worker { stt: Some(Box::new(CountingStt)), judge: Some(Box::new(EchoJudge)) };
+        let worker = Worker { stt: Some(Box::new(CountingStt)), ..echo_worker() };
         let dispatcher = start(worker, JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into() };
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
@@ -362,7 +411,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_job_comes_back_as_an_error() {
-        let dispatcher = start(Worker { stt: None, judge: Some(Box::new(EchoJudge)) }, JOB_TIMEOUT);
+        let dispatcher = start(echo_worker(), JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into() };
         let failed = judge.complete(String::new(), serde_json::json!({})).await.unwrap_err();
         assert!(failed.to_string().contains("empty prompt"));
@@ -381,5 +430,46 @@ mod tests {
         assert_eq!(job.reply_to, REPLIES);
         dispatcher.hand_over(Reply { id: job.id, outcome: Outcome::Text("late".into()) });
         assert!(dispatcher.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_worker_replies_only_to_the_environments_queues() {
+        let queue = MemoryQueue::default();
+        let task = || Task::Complete { prompt: "p".into(), schema: serde_json::json!({}) };
+        for reply_to in [REPLIES, "memory/mnemozyne-prod-replies-1", "memory/other"] {
+            let job = Job { id: "1".into(), reply_to: reply_to.into(), task: task() };
+            queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
+            let received = queue.take(JOBS, 1).pop().unwrap();
+            echo_worker().answer(&queue, JOBS, received).await;
+        }
+        assert_eq!(queue.take(REPLIES, 10).len(), 1);
+        assert!(queue.take("memory/mnemozyne-prod-replies-1", 10).is_empty());
+        assert!(queue.take("memory/other", 10).is_empty());
+    }
+
+    #[test]
+    fn a_queue_is_named_by_the_end_of_its_url_and_a_task_by_the_end_of_its_arn() {
+        let url = "https://sqs.eu-north-1.amazonaws.com/1/mnemozyne-test-replies-ab";
+        assert_eq!(queue_name(url), "mnemozyne-test-replies-ab");
+        assert_eq!(queue_name("arn:aws:ecs:eu-north-1:1:task/mnemozyne-test/0f1e"), "0f1e");
+    }
+
+    #[tokio::test]
+    async fn a_stopping_worker_takes_no_more_jobs() {
+        let queue = MemoryQueue::default();
+        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}) };
+        let job = Job { id: "1".into(), reply_to: REPLIES.into(), task };
+        queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
+        echo_worker().serve(&queue, JOBS, &AtomicBool::new(true)).await;
+        assert_eq!(queue.take(JOBS, 10).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn closing_deletes_the_reply_queue() {
+        let queue = Arc::new(MemoryQueue::default());
+        let replies = queue.create_reply_queue("mnemozyne-t-replies-1", "t").await.unwrap();
+        assert_eq!(replies, REPLIES);
+        Dispatcher::start(queue.clone(), replies, JOB_TIMEOUT).close().await;
+        assert!(!queue.0.lock().unwrap().contains_key(REPLIES));
     }
 }
