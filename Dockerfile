@@ -1,31 +1,52 @@
-# The Mnemozyne server image: the Rust server with Whisper on the CPU, serving the built frontend.
-# Models are not baked in: they are mounted at /app/models.
-# Build from the repo root: docker build -t mnemozyne .
-
-FROM node:24-bookworm-slim AS frontend
-WORKDIR /src/frontend
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm run build
+# syntax=docker/dockerfile:1
+# The server images for AWS (ADR 0003, architecture.md "Build and deploy"), one target each, built for linux/arm64:
+#   app      the game server, API only: CloudFront serves the frontend (ADR 0011)
+#   whisper  the Whisper worker, with the Whisper model
+#   judge    the judge worker: Ollama and Bielik 4.5B in the image (ADR 0017)
+# Build from the repo root: docker build --platform linux/arm64 --target <name> -t mnemozyne-<name> .
 
 FROM rust:1-bookworm AS backend
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang libclang-dev && rm -rf /var/lib/apt/lists/*
 # whisper.cpp would otherwise be tuned for the build machine's CPU (-march=native) and could crash on the server's
-# with "illegal instruction"; AVX2 runs on every current x86 EC2 instance
-ENV GGML_NATIVE=OFF GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON
+# with "illegal instruction". Fargate's ARM tasks run on Graviton 2 or newer (armv8.2-a with dotprod and fp16); the
+# AVX flags only apply to x86 builds, where AVX2 runs on every current EC2 instance.
+ENV GGML_NATIVE=OFF GGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY backend/ backend/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    cargo build --release --locked && cp target/release/mnemozyne /mnemozyne
+    cargo build --release --locked --features aws && cp target/release/mnemozyne /mnemozyne
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+
+FROM runtime AS whisper
+ENV WORKER=whisper WHISPER_MODEL=/app/models/ggml-large-v3-turbo-q5_0.bin
+# the model before the binary, so pushes where only the code changed reuse its layer
+ADD --checksum=sha256:394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2 \
+    https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin $WHISPER_MODEL
 COPY --from=backend /mnemozyne /usr/local/bin/mnemozyne
-COPY --from=frontend /src/frontend/dist /app/frontend/dist
-# Piper runs in its own container, so the server never tries to start it
-ENV BIND=0.0.0.0:3000 PIPER_PYTHON=""
+CMD ["mnemozyne"]
+
+FROM ollama/ollama:0.40.25 AS judge
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+# Ollama listens only inside the task; the model stays loaded between jobs until the task stops
+ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1
+# the local default OLLAMA_MODEL (backend/src/config.rs), pulled before the binary is copied so pushes where only the
+# code changed reuse its layer (ADR 0017)
+ARG OLLAMA_MODEL=SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0
+RUN ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull "$OLLAMA_MODEL"
+COPY --from=backend /mnemozyne /usr/local/bin/mnemozyne
+ENV WORKER=judge OLLAMA_MODEL=$OLLAMA_MODEL
+# the worker is the main process and gets the SIGTERM; it takes jobs only once Ollama has loaded the model
+ENTRYPOINT ["/bin/sh", "-c", "ollama serve & exec mnemozyne"]
+CMD []
+
+# last, so a plain `docker build .` builds the app
+FROM runtime AS app
+COPY --from=backend /mnemozyne /usr/local/bin/mnemozyne
+# Piper runs in its own container, so the server never tries to start it; no STATIC_DIR, so only the API is served
+ENV BIND=0.0.0.0:3000 PIPER_PYTHON="" STATIC_DIR=""
 EXPOSE 3000
 CMD ["mnemozyne"]

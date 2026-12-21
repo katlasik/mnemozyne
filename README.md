@@ -13,7 +13,8 @@ Everything runs on your machine — no audio or text leaves it.
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
 - `frontend/`: the React app
 - `models/`, `docker-compose.yml`: shared runtime files at the root
-- `Dockerfile`, `piper/Dockerfile`: container images for the server and for Piper
+- `Dockerfile`, `piper/Dockerfile`: the `linux/arm64` images for AWS: the `app`, `whisper` and `judge` targets, and Piper
+  (`docker build --platform linux/arm64 --target judge .`)
 - `docs/architecture.md`: how the app is put together and how it runs on AWS
 - `docs/adr/`: architecture decision records
 
