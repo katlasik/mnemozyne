@@ -16,7 +16,7 @@ pub const MAX_TAG_CHARS: usize = 40;
 const ADMIN_COLUMNS: &str = "id, question, answer, updated_at,
     ARRAY(SELECT tag FROM question_tags t WHERE t.question_id = questions.id ORDER BY tag) AS tags";
 
-/// A question as the admin panel sees it.
+/// A question as the questions page sees it.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct AdminQuestion {
     pub id: String,
@@ -1412,7 +1412,7 @@ mod stats_tests {
 }
 
 // =====================================================================================================================
-// Tags (the admin tag screen) and auto-tagging (`admin/ai.rs`).
+// Tags (the tag screen of the questions page) and auto-tagging (`admin/ai.rs`).
 //
 // A tag is a row of `tags`; `question_tags.tag` references it with ON UPDATE / ON DELETE CASCADE, so renaming or
 // deleting a tag carries over to every question that has it. Saving a question creates the tags it names that don't

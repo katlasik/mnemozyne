@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-/** The datalist with the tags in use, rendered once by AdminPage. */
+/** The datalist with the tags in use, rendered once by QuestionsPage. */
 export const TAG_LIST_ID = "tag-list";
 /** The server's limit; a longer tag is refused with a 400. */
 export const MAX_TAG_CHARS = 40;

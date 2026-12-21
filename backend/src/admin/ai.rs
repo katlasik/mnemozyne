@@ -1,4 +1,4 @@
-//! LLM tools of the admin editor: suggest tags for a question, check it, rephrase it for speech, and tag every
+//! LLM tools of the questions page: suggest tags for a question, check it, rephrase it for speech, and tag every
 //! untagged question in a background job. The task text is in `prompts/*.txt`; every reply is JSON constrained by a
 //! schema, and the code only moves the strings it gets.
 

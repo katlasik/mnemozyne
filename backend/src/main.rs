@@ -75,7 +75,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 /// Serves the built single-page app. Unknown paths get index.html so client-side routes such as
-/// /admin work on reload. Vite puts a content hash in asset file names, so a rebuilt frontend is
+/// /questions work on reload. Vite puts a content hash in asset file names, so a rebuilt frontend is
 /// picked up on the next page load without restarting the server.
 fn frontend(dir: &str) -> SetResponseHeader<ServeDir<ServeFile>, header::HeaderValue> {
     let index = std::path::Path::new(dir).join("index.html");
@@ -350,7 +350,7 @@ async fn warm_up_llm(state: Arc<AppState>) {
     }
 }
 
-/// 404 when the question is gone (e.g. deleted in the admin panel mid-round).
+/// 404 when the question is gone (e.g. deleted on the questions page mid-round).
 async fn find_question(state: &AppState, id: &str) -> Result<Question, StatusCode> {
     db::get_question(&state.db, id).await.map_err(internal_error)?.ok_or(StatusCode::NOT_FOUND)
 }
@@ -790,9 +790,9 @@ mod tests {
         };
         assert_eq!(get("/api/questions").await.unwrap().status(), StatusCode::OK);
         assert_eq!(get("/api/nope").await.unwrap().status(), StatusCode::NOT_FOUND);
-        let admin = get("/admin").await.unwrap();
-        assert_eq!(admin.status(), StatusCode::OK);
-        assert_eq!(admin.headers()[header::CACHE_CONTROL], "no-cache");
+        let page = get("/questions").await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(page.headers()[header::CACHE_CONTROL], "no-cache");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
