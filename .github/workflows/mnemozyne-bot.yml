@@ -276,8 +276,10 @@ jobs:
             - New issue or discussion: reply in a comment (summary, open questions, proposed plan).
             - Explicit go-ahead on an issue: implement on a new branch named `<type>/issue-<n>-<slug>`, where
               type is `feature`, `fix`, `docs` or `ci` (README, "Branch names") and slug is a few words. Push it and
-              open a draft PR with `gh pr create --draft` whose body says "Closes #<n>" as soon as the first
-              step works, then work in small steps: after each one, verify it per the backend/frontend
+              open a draft PR with `gh pr create --draft` as soon as the first step works. Its body says
+              "Closes #<n>" if the PR finishes the issue, or "Part of #<n>" if the issue is split into several PRs;
+              in the latter case it must not put a closing keyword before `#<n>` anywhere, even negated (AGENTS.md, "Working
+              through GitHub issues"), then work in small steps: after each one, verify it per the backend/frontend
               skills, commit, push, and post a short comment on the issue (what is done, what is next).
               Mark the PR ready (`gh pr ready`) when everything is done and verified, and only then: a ready
               PR labels the issue "ready for review", anything else "waiting for feedback". Hooks run the unit

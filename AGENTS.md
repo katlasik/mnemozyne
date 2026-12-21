@@ -43,6 +43,11 @@ IP addresses in issues or PRs.
 Name branches `<type>/<description>` with type `feature`, `fix`, `docs` or `ci`, and `<type>/issue-<n>-<slug>`
 for work on an issue (README, "Branch names"). Never use a `bot/` prefix.
 
+A PR that finishes an issue says "Closes #<n>" in its body. A PR that is one step of a larger issue says
+"Part of #<n>" and must not contain a closing keyword (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`,
+`resolve`, `resolves`, `resolved`) directly before `#<n>` anywhere in its title, body or commit messages, not even
+negated or quoted: GitHub ignores "Not" and quotes, so `Not "Closes #35"` still closes #35 on merge.
+
 Never add attribution to commits, PRs, issues or comments: no "Generated with Claude Code" line and no
 `Co-Authored-By` trailer (`.claude/settings.json` turns Claude Code's own off).
 
