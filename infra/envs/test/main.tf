@@ -6,6 +6,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    # Zips the cleanup Lambda (cleanup.tf)
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 
   # The bucket name is passed at init time: terraform init -backend-config="bucket=<TF_STATE_BUCKET>"
