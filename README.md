@@ -141,8 +141,8 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
-| `GOOGLE_CLIENT_ID` | unset (with `GOOGLE_CLIENT_SECRET` unset too, "Sign in with Google" is off) — the OAuth client id from Google Cloud |
-| `GOOGLE_CLIENT_SECRET` | unset — that client's secret; Google sign-in is on only when both are set |
+| `GOOGLE_CLIENT_ID` | unset ("Sign in with Google" is off) — the OAuth client id from Google Cloud |
+| `GOOGLE_CLIENT_SECRET` | unset — that client's secret; set both or neither (only one is an error) |
 | `GOOGLE_REDIRECT_URL` | the request's origin + `/api/auth/google/callback` (e.g. `http://localhost:5173/api/auth/google/callback` via Vite, `http://127.0.0.1:3000/...` directly; `https` when the proxy sends `X-Forwarded-Proto: https`) |
 
 For Google sign-in, create an OAuth client of type "Web application" in Google Cloud (APIs & Services →

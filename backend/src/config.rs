@@ -74,6 +74,23 @@ struct RawConfig {
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
+    #[env("JWT_SECRET")]
+    jwt_secret: Option<Secret<String>>,
+    #[env("GOOGLE_CLIENT_ID")]
+    google_client_id: Option<String>,
+    #[env("GOOGLE_CLIENT_SECRET")]
+    google_client_secret: Option<Secret<String>>,
+    #[env("GOOGLE_REDIRECT_URL")]
+    google_redirect_url: Option<String>,
+}
+
+/// The OAuth client registered in Google Cloud, for "Sign in with Google".
+#[derive(Debug)]
+pub struct GoogleClient {
+    pub client_id: String,
+    pub client_secret: Secret<String>,
+    /// GOOGLE_REDIRECT_URL; `None` builds it from the request's origin.
+    pub redirect_url: Option<String>,
 }
 
 #[derive(Debug)]
@@ -89,6 +106,10 @@ pub struct Config {
     pub piper_python: String,
     pub inbox_dir: String,
     pub static_dir: String,
+    /// Signs login tokens; `None` = a random secret, so every login ends when the server restarts.
+    pub jwt_secret: Option<Secret<String>>,
+    /// `None` = Google sign-in is off.
+    pub google: Option<GoogleClient>,
 }
 
 /// An empty variable counts as unset.
@@ -123,6 +144,14 @@ impl Config {
         let piper_python = raw
             .piper_python
             .unwrap_or_else(|| format!("{}/{PIPER_PYTHON_IN_HOME}", raw.home.unwrap_or_default()));
+        let google_client_secret = raw.google_client_secret.filter(|s| !s.is_empty());
+        let google = match (non_empty(raw.google_client_id), google_client_secret) {
+            (Some(client_id), Some(client_secret)) => {
+                Some(GoogleClient { client_id, client_secret, redirect_url: non_empty(raw.google_redirect_url) })
+            }
+            (None, None) => None,
+            _ => bail!("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for Google sign-in, or neither"),
+        };
         Ok(Self {
             bind: raw.bind,
             database_url: raw.database_url,
@@ -134,6 +163,8 @@ impl Config {
             piper_python,
             inbox_dir: raw.inbox_dir,
             static_dir: raw.static_dir,
+            jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
+            google,
         })
     }
 }
@@ -198,9 +229,39 @@ mod tests {
     }
 
     #[test]
-    #[env_vars(DATABASE_URL = "postgres://u:secret@db/m", LLM_API_URL = "u", LLM_API_KEY = "topsecret", LLM_API_MODEL = "m")]
+    #[env_vars(JWT_SECRET = "", GOOGLE_CLIENT_ID = "", GOOGLE_CLIENT_SECRET = "")]
+    fn empty_jwt_secret_and_google_client_are_unset() {
+        let c = Config::load().unwrap();
+        assert!(c.jwt_secret.is_none());
+        assert!(c.google.is_none());
+    }
+
+    #[test]
+    #[env_vars(GOOGLE_CLIENT_ID = "id", GOOGLE_CLIENT_SECRET = "s", GOOGLE_REDIRECT_URL = "")]
+    fn google_client_needs_id_and_secret_and_redirect_url_is_optional() {
+        let google = Config::load().unwrap().google.unwrap();
+        assert_eq!((google.client_id.as_str(), google.client_secret.as_str()), ("id", "s"));
+        assert_eq!(google.redirect_url, None);
+    }
+
+    #[test]
+    #[env_vars(GOOGLE_CLIENT_ID = "id")]
+    fn google_client_id_without_secret_is_an_error() {
+        assert!(Config::load().unwrap_err().to_string().contains("GOOGLE_CLIENT_SECRET"));
+    }
+
+    #[test]
+    #[env_vars(
+        DATABASE_URL = "postgres://u:hidden1@db/m",
+        LLM_API_URL = "u",
+        LLM_API_KEY = "hidden2",
+        LLM_API_MODEL = "m",
+        JWT_SECRET = "hidden3",
+        GOOGLE_CLIENT_ID = "id",
+        GOOGLE_CLIENT_SECRET = "hidden4"
+    )]
     fn secrets_stay_out_of_debug_output() {
         let shown = format!("{:?}", Config::load().unwrap());
-        assert!(!shown.contains("secret"), "{shown}");
+        assert!(!shown.contains("hidden"), "{shown}");
     }
 }

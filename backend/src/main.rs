@@ -100,7 +100,7 @@ struct AppState {
     inbox_dir: std::path::PathBuf,
     jwt: auth::Jwt,
     /// `None` when Google sign-in is off (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET unset).
-    google: Option<google::Google>,
+    google: Option<config::GoogleClient>,
 }
 
 #[derive(Deserialize)]
@@ -203,8 +203,8 @@ async fn main() -> anyhow::Result<()> {
         piper_voice: config.piper_voice,
         transcriber,
         inbox_dir: config.inbox_dir.into(),
-        jwt: auth::Jwt::from_env()?,
-        google: google::Google::from_env(),
+        jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
+        google: config.google,
     });
 
     let app = Router::new()

@@ -10,7 +10,7 @@
 //! login cookie is `SameSite=Strict`, so the browser does not send it on the way back from Google); the
 //! callback then links the Google account to that player and goes back to the profile.
 
-use std::{env, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use anyhow::{bail, ensure, Context};
 use axum::{
@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::{self, cookie, AuthUser},
+    config::GoogleClient,
     db::{self, GoogleLink},
     AppState,
 };
@@ -61,31 +62,6 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/auth/google/complete", post(complete))
 }
 
-/// The OAuth client registered in Google Cloud.
-pub struct Google {
-    client_id: String,
-    client_secret: String,
-    /// GOOGLE_REDIRECT_URL; `None` builds it from the request's origin.
-    redirect_url: Option<String>,
-}
-
-impl Google {
-    /// `None` (Google sign-in is off) unless both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set.
-    pub fn from_env() -> Option<Self> {
-        let var = |name| env::var(name).ok().filter(|v: &String| !v.is_empty());
-        match (var("GOOGLE_CLIENT_ID"), var("GOOGLE_CLIENT_SECRET")) {
-            (Some(client_id), Some(client_secret)) => {
-                Some(Google { client_id, client_secret, redirect_url: var("GOOGLE_REDIRECT_URL") })
-            }
-            (None, None) => None,
-            _ => {
-                eprintln!("only one of GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET is set — Google sign-in is off");
-                None
-            }
-        }
-    }
-}
-
 #[derive(Serialize)]
 struct AuthConfig {
     google: bool,
@@ -99,7 +75,7 @@ async fn config(State(app): State<Arc<AppState>>) -> Json<AuthConfig> {
 /// The URL Google sends the player back to: GOOGLE_REDIRECT_URL, or the callback on the origin the
 /// request came to (the Vite dev server keeps the browser's `Host`). Every value must be registered
 /// as a redirect URI of the OAuth client.
-fn redirect_uri(google: &Google, headers: &HeaderMap) -> Option<String> {
+fn redirect_uri(google: &GoogleClient, headers: &HeaderMap) -> Option<String> {
     if let Some(url) = &google.redirect_url {
         return Some(url.clone());
     }
@@ -269,11 +245,11 @@ struct TokenResponse {
 }
 
 /// Trades the authorization code for an ID token at Google's token endpoint.
-async fn exchange_code(http: &reqwest::Client, google: &Google, code: &str, redirect: &str) -> anyhow::Result<String> {
+async fn exchange_code(http: &reqwest::Client, google: &GoogleClient, code: &str, redirect: &str) -> anyhow::Result<String> {
     let form = [
         ("code", code),
         ("client_id", &google.client_id),
-        ("client_secret", &google.client_secret),
+        ("client_secret", google.client_secret.as_str()),
         ("redirect_uri", redirect),
         ("grant_type", "authorization_code"),
     ];
@@ -365,8 +341,12 @@ async fn complete(
 mod tests {
     use super::*;
 
-    fn google(redirect_url: Option<&str>) -> Google {
-        Google { client_id: "id".into(), client_secret: "secret".into(), redirect_url: redirect_url.map(Into::into) }
+    fn google(redirect_url: Option<&str>) -> GoogleClient {
+        GoogleClient {
+            client_id: "id".into(),
+            client_secret: tryphon::Secret("secret".into()),
+            redirect_url: redirect_url.map(Into::into),
+        }
     }
 
     fn headers(pairs: &[(&str, &str)]) -> HeaderMap {

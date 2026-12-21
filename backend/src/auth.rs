@@ -2,7 +2,7 @@
 //! `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes. Signing in with Google
 //! (and linking it to an account) is in `google.rs`.
 
-use std::{env, sync::Arc, sync::OnceLock};
+use std::{sync::Arc, sync::OnceLock};
 
 use anyhow::{anyhow, Context};
 use argon2::{
@@ -78,11 +78,11 @@ impl Jwt {
         })
     }
 
-    /// The secret from JWT_SECRET, or a random one (with a warning) when it is unset.
-    pub fn from_env() -> anyhow::Result<Self> {
-        match env::var("JWT_SECRET") {
-            Ok(secret) if !secret.is_empty() => Jwt::new(secret.as_bytes()).context("check JWT_SECRET"),
-            _ => {
+    /// Signs with `secret` (JWT_SECRET), or with a random one (and a warning) when it is unset.
+    pub fn from_secret(secret: Option<&str>) -> anyhow::Result<Self> {
+        match secret {
+            Some(secret) => Jwt::new(secret.as_bytes()).context("check JWT_SECRET"),
+            None => {
                 eprintln!("JWT_SECRET is not set — using a random secret; every login ends when the server restarts");
                 Jwt::new(&rand::random::<[u8; GENERATED_SECRET_LEN]>())
             }
