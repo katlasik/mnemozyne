@@ -75,7 +75,7 @@ aws iam attach-role-policy --role-name terraform-plan --policy-arn arn:aws:iam::
 aws iam put-role-policy --role-name terraform-plan --policy-name state-and-no-secrets \
   --policy-document "file://$work/plan-policy.json"
 
-# terraform-apply: only runs on main or in the production environment
+# terraform-apply: only runs on main
 cat > "$work/apply-trust.json" <<JSON
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow",
  "Principal":{"Federated":"$OIDC_ARN"},
@@ -83,8 +83,7 @@ cat > "$work/apply-trust.json" <<JSON
  "Condition":{
    "StringEquals":{"$OIDC_HOST:aud":"sts.amazonaws.com"},
    "StringLike":{"$OIDC_HOST:sub":[
-     "$SUB_PREFIX:ref:refs/heads/main",
-     "$SUB_PREFIX:environment:production"]}}}]}
+     "$SUB_PREFIX:ref:refs/heads/main"]}}}]}
 JSON
 create_role terraform-apply "$work/apply-trust.json"
 aws iam attach-role-policy --role-name terraform-apply --policy-arn arn:aws:iam::aws:policy/AdministratorAccess

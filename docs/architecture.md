@@ -1,0 +1,168 @@
+# Architecture
+
+How Mnemozyne is put together and how it runs on AWS. The reasons behind each choice are in the
+[ADRs](adr/README.md); this page links to them instead of repeating them.
+
+**Status (2026-12-21):** nothing is deployed yet. `main` has the app running on one machine and the Terraform
+skeleton; the AWS parts below are being built in [#30](https://github.com/katlasik/mnemozyne/pull/30) and
+[#27](https://github.com/katlasik/mnemozyne/pull/27). CloudFront comes in a later PR. Test is the only environment
+([0009](adr/0009-test-environment.md)).
+
+## What the app does
+
+A voice quiz in Polish. The browser reads 40 questions aloud and gives the player 3 seconds to answer out loud. The
+server transcribes the answer, a language model judges it, and wrong answers are listed at the end with the
+correct-answer sentence.
+
+| Part | Job |
+|---|---|
+| **Frontend** (React) | The game and the `/admin` question editor; plays speech, records answers |
+| **Server** | The API: questions, speech, answers; sends work to the engines below |
+| **Piper** | Text to speech, with a Polish voice |
+| **Whisper** | Speech to text for the player's answer ([0006](adr/0006-whisper-on-the-server.md)) |
+| **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
+| **Postgres** | Questions and their edits |
+
+The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
+server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
+
+## On one machine (development)
+
+```mermaid
+flowchart LR
+  B[Browser] --> S["Server<br/>(Whisper inside)<br/>serves the frontend"]
+  S --> O[Ollama]
+  S --> P[Piper]
+  S --> D[(Postgres)]
+```
+
+Postgres and Piper run in `docker-compose.yml`; Ollama and the server run natively so they can use the GPU. The
+server serves the built frontend, or the Vite dev server runs next to it with hot reload (README).
+
+## On AWS: the test environment
+
+Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)). Only the app task
+runs all the time; Whisper and the judge run only while there is work.
+
+```mermaid
+flowchart LR
+  B[Browser] -- HTTPS --> CF[CloudFront]
+  CF -- "static files" --> FS[(S3<br/>frontend)]
+  CF -- "/api/*" --> G["API Gateway<br/>HTTP API"]
+  G -- "VPC link + Cloud Map" --> A
+
+  subgraph app["App task · 1, always on"]
+    A[app] --> P[piper]
+    A --> DB[(postgres)]
+  end
+
+  A -- jobs --> QW[[whisper-jobs]]
+  A -- jobs --> QJ[[judge-jobs]]
+  QW --> W["Whisper worker<br/>0..N"]
+  QJ --> J["judge worker<br/>Ollama + model, 0..N"]
+  W --> R[[replies]]
+  J --> R
+  R --> A
+
+  A --> T[(DynamoDB<br/>text cache)]
+  S3D[(S3<br/>seed questions)] -. on start .-> DB
+```
+
+### Components
+
+| Component | What it does | ADR |
+|---|---|---|
+| **CloudFront** | The public HTTPS entry point. Serves the frontend from S3; passes `/api/*` to API Gateway, uncached | [0011](adr/0011-entry-point-and-frontend.md) |
+| **S3 frontend bucket** | The built frontend; private, read only by CloudFront | [0011](adr/0011-entry-point-and-frontend.md) |
+| **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
+| **App task** | One Fargate task, always on, with four containers sharing `localhost` (below) | [0009](adr/0009-test-environment.md) |
+| **SQS queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; `replies` carries results back; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **Whisper worker** | ECS service, 0..N tasks of 4 vCPU / 8 GB, model in the image | [0006](adr/0006-whisper-on-the-server.md) |
+| **Judge worker** | ECS service, 0..N tasks: Ollama and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md) |
+| **CloudWatch alarms** | Scale each worker from 0 when jobs wait, back to 0 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
+| **S3 data bucket** | `seed/questions.jsonl`, uploaded by hand | [0010](adr/0010-throwaway-test-database.md) |
+| **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
+
+The app task's containers:
+
+| Container | Job |
+|---|---|
+| `seed` | Copies `questions.jsonl` from the data bucket, then exits; the app waits for it |
+| `db` | Postgres with no lasting storage, filled from `questions.jsonl` on start ([0010](adr/0010-throwaway-test-database.md)) |
+| `piper` | Text to speech |
+| `app` | The API; reached by Cloud Map |
+
+### What happens in a game
+
+1. **Loading the page**: CloudFront serves `index.html` and the hashed assets from S3 (assets from its cache after the
+   first visit).
+2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
+   first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
+   30 s, so nothing waits longer than that.
+3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache, or from the judge worker on a
+   miss (then stores it), and has Piper turn it into audio.
+4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
+   [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
+   reply on `replies`. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
+
+### Network
+
+The test VPC has two public subnets (`eu-north-1a`, `eu-north-1b`). Tasks get public IPs so they reach ECR, SQS and
+the other AWS services without a NAT gateway. Security groups let in only the VPC link, on the app's port; workers
+accept no inbound traffic. S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-test-environment.md)).
+
+### Access
+
+Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
+default) cap what it can cost;
+`/admin` is open, and its edits last until the next deploy ([0011](adr/0011-entry-point-and-frontend.md)).
+
+## Build and deploy
+
+Frontend and backend are built separately ([0011](adr/0011-entry-point-and-frontend.md)).
+
+| Output | Built from | Goes to |
+|---|---|---|
+| `app` image | `Dockerfile`, backend only | The app container |
+| `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
+| `judge` image | `Dockerfile`, Ollama with the judge model | The judge worker (built once the model is chosen) |
+| `piper` image | `piper/` | The Piper container |
+| Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
+
+Images are built for `linux/arm64` and tagged with the commit sha.
+
+```mermaid
+flowchart LR
+  M[merge to main] --> TF["terraform apply<br/>shared, envs/test"]
+  M --> BI[build images] --> DS[deploy test services]
+  M --> BF[build frontend] --> UF["upload to S3<br/>(index.html last),<br/>invalidate /index.html"]
+```
+
+Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). Each deploy restarts the app task, so test's
+database starts fresh with the seed questions.
+
+## Infrastructure as code
+
+Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012-infrastructure-through-github-actions.md)):
+
+| Root | Holds |
+|---|---|
+| `infra/shared` | ECR repositories; the `github-build` and `github-test` roles |
+| `infra/envs/test` | Everything else in the diagram above |
+
+Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. The state bucket, the
+OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by `scripts/bootstrap-aws.sh`
+(README, "AWS setup").
+
+## Open questions
+
+- **Judge model**: not chosen yet; the judge image isn't built until it is ([0007](adr/0007-judge-with-local-model.md)).
+- **Accounts**: test is public until the app has them; they need their own ADR.
+- **More than one app task**: the tasks would share the `replies` queue and take each other's replies; needs a reply
+  queue per task first ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)).
+- **Whisper worker size**: measure answer times and move to 2 vCPU if fast enough ([0006](adr/0006-whisper-on-the-server.md)).
+- **Costs**: the estimates in the ADRs are not checked for `eu-north-1`.
+- **Weekly drift check**: decided, not built yet ([0012](adr/0012-infrastructure-through-github-actions.md)).
+- **Custom domain**: needs an ACM certificate in `us-east-1`; check that the account's region lock allows it
+  ([0011](adr/0011-entry-point-and-frontend.md)).
