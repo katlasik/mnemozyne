@@ -1,5 +1,5 @@
 # Dev services: `docker compose up -d --wait` starts Postgres and Piper.
-# Wipe the database (re-seeded on next dev start): `docker compose down -v`.
+# Wipe the database (the app then starts with no questions): `docker compose down -v`.
 # Ollama runs natively, not here: Docker on macOS has no GPU.
 services:
   db:

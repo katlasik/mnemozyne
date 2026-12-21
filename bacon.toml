@@ -1,6 +1,5 @@
 # Live reload: `bacon` rebuilds and restarts the server whenever the Rust sources or Cargo.toml
 # change. For the frontend, run `npm run dev` in frontend/ alongside (hot reload on :5173).
-# APP_ENV=dev fills an empty database from questions.jsonl on startup.
 
 default_job = "serve"
 
@@ -10,7 +9,6 @@ need_stdout = true
 allow_warnings = true
 background = false
 on_change_strategy = "kill_then_restart"
-env = { APP_ENV = "dev" }
 # the LLM prompts are compiled in with include_str!, so editing one must rebuild too
 watch = ["backend/prompts"]
 

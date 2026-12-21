@@ -39,7 +39,7 @@ piper:
 db-stop:
     docker compose stop
 
-# Wipe the dev database; the next `just dev` re-seeds it from questions.jsonl
+# Wipe the dev database; the next `just dev` starts with no questions
 db-reset:
     docker compose down -v
 

@@ -11,13 +11,13 @@ Everything runs on your machine — no audio or text leaves it.
 
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
 - `frontend/`: the React app
-- `models/`, `questions.jsonl`, `docker-compose.yml`: shared runtime files at the root
+- `models/`, `docker-compose.yml`: shared runtime files at the root
 - `Dockerfile`, `piper/Dockerfile`: container images for the server and for Piper
 - `docs/architecture.md`: how the app is put together and how it runs on AWS
 - `docs/adr/`: architecture decision records
 
 The root `Cargo.toml` is a workspace. Run `cargo` and `bacon` from the repo root, because the server finds
-`models/`, `questions.jsonl` and `frontend/dist` relative to the directory it's started in.
+`models/` and `frontend/dist` relative to the directory it's started in.
 
 ## Architecture decisions
 
@@ -81,7 +81,7 @@ cargo install --locked bacon   # once
 bacon                          # instead of `cargo run --release`
 ```
 
-`bacon` rebuilds and restarts the server when `backend/src/`, `backend/Cargo.toml` or `questions.jsonl` change
+`bacon` rebuilds and restarts the server when `backend/src/`, `backend/Cargo.toml` or `backend/prompts/` change
 (config in `bacon.toml`; press `t` for the test job).
 
 For the frontend, run the Vite dev server alongside it and open http://localhost:5173 instead. It
@@ -125,9 +125,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 
 | Variable         | Default                                  |
 |------------------|------------------------------------------|
-| `APP_ENV`        | `prod`; `dev` seeds an empty database from `QUESTIONS_FILE` (any other value is an error) |
 | `DATABASE_URL`   | `postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne` (matches `docker-compose.yml`) |
-| `QUESTIONS_FILE` | `questions.jsonl`                        |
 | `WHISPER_MODEL`  | `models/ggml-large-v3-turbo-q5_0.bin`    |
 | `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster; a value that is not a number is an error) |
 | `OLLAMA_MODEL`   | `qwen4`                                  |
@@ -243,11 +241,12 @@ pull request and a code owner review. This needs `.github/CODEOWNERS` (assigning
 
 The bot needs nothing AWS-related; it keeps using the token described under [Claude on GitHub](#claude-on-github).
 
-### 4. No secrets
+### 4. No secrets to set
 
 Test is public, so there is no password to set up ([ADR 0011](docs/adr/0011-entry-point-and-frontend.md)), and the
 server's settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS: the judge is a
-local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task roles.
+local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task roles. The one secret, the
+database password, is created and kept by RDS in Secrets Manager; nobody sets it by hand.
 
 ## Claude on GitHub
 
@@ -293,11 +292,10 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 
 ## Questions
 
-`questions.jsonl` is JSON Lines — one `{ "id", "source", "question", "answer" }` object per line, so
-adding a question means appending a line. The `id` is a 64-bit FNV-1a hash of the question text (hex);
-it may be left out when adding a question, and the server then derives it from the text. Once stored,
-the id stays the same even if the question's text is edited. Duplicate ids are rejected on startup.
-Each game picks up to 40 at random.
+The app starts with no questions: add them in the question editor at `/admin`, locally and on AWS
+([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Each question has a text, a reference answer and an optional
+source. Its id is a 64-bit FNV-1a hash of the text (hex), set when the question is added and kept when the text is
+edited later. Each game picks up to 40 at random.
 The `answer` is the reference answer given to the judge — players may phrase it differently.
 
 ## API

@@ -2,20 +2,13 @@
 //! whatever needs it: nothing else in the backend reads the environment.
 
 use anyhow::{bail, anyhow};
-use tryphon::{Config as _, ConfigValueDecoder, ErrorPrintMode, Secret};
+use tryphon::{Config as _, ErrorPrintMode, Secret};
 
 /// Matches docker-compose.yml.
 const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne";
 const DEFAULT_STATIC_DIR: &str = "frontend/dist";
 /// Where `uv tool install piper-tts` puts the interpreter, relative to `$HOME`.
 const PIPER_PYTHON_IN_HOME: &str = ".local/share/uv/tools/piper-tts/bin/python";
-
-#[derive(Debug, Clone, Copy, PartialEq, ConfigValueDecoder)]
-pub enum Env {
-    /// Seeds an empty database from `QUESTIONS_FILE`.
-    Dev,
-    Prod,
-}
 
 /// The LLM that judges answers and prepares text for speech.
 #[derive(Debug)]
@@ -44,12 +37,6 @@ struct RawConfig {
     #[env("DATABASE_URL")]
     #[default(Secret(DEFAULT_DATABASE_URL.to_string()))]
     database_url: Secret<String>,
-    #[env("APP_ENV")]
-    #[default(Env::Prod)]
-    app_env: Env,
-    #[env("QUESTIONS_FILE")]
-    #[default("questions.jsonl")]
-    questions_file: String,
     #[env("WHISPER_MODEL")]
     #[default("models/ggml-large-v3-turbo-q5_0.bin")]
     whisper_model: String,
@@ -93,8 +80,6 @@ struct RawConfig {
 pub struct Config {
     pub bind: String,
     pub database_url: Secret<String>,
-    pub app_env: Env,
-    pub questions_file: String,
     pub whisper_model: String,
     pub whisper_beam: i32,
     pub llm: Llm,
@@ -141,8 +126,6 @@ impl Config {
         Ok(Self {
             bind: raw.bind,
             database_url: raw.database_url,
-            app_env: raw.app_env,
-            questions_file: raw.questions_file,
             whisper_model: raw.whisper_model,
             whisper_beam: raw.whisper_beam,
             llm,
@@ -162,9 +145,8 @@ mod tests {
 
     #[test]
     #[env_vars(HOME = "/home/x")]
-    fn defaults_use_ollama_and_prod() {
+    fn defaults_use_ollama() {
         let c = Config::load().unwrap();
-        assert_eq!(c.app_env, Env::Prod);
         assert_eq!(c.whisper_beam, 5);
         assert_eq!(c.bind, "127.0.0.1:3000");
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
@@ -172,16 +154,10 @@ mod tests {
     }
 
     #[test]
-    #[env_vars(APP_ENV = "dev")]
-    fn app_env_dev_is_parsed() {
-        assert_eq!(Config::load().unwrap().app_env, Env::Dev);
-    }
-
-    #[test]
-    #[env_vars(APP_ENV = "devv", WHISPER_BEAM = "many")]
-    fn bad_values_are_reported_together() {
+    #[env_vars(WHISPER_BEAM = "many")]
+    fn bad_value_is_reported_by_name() {
         let e = Config::load().unwrap_err().to_string();
-        assert!(e.contains("APP_ENV") && e.contains("WHISPER_BEAM"), "{e}");
+        assert!(e.contains("WHISPER_BEAM"), "{e}");
     }
 
     #[test]

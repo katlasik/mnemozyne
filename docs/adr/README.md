@@ -19,6 +19,6 @@ the git history.
 | [0007](0007-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted |
 | [0008](0008-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
 | [0009](0009-test-environment.md) | One environment, test: always on, deployed on every merge | Accepted |
-| [0010](0010-throwaway-test-database.md) | Test's database is a throwaway Postgres container | Accepted |
+| [0010](0010-test-database-on-rds.md) | Test's database is RDS PostgreSQL; the app starts with no questions | Accepted |
 | [0011](0011-entry-point-and-frontend.md) | Entry point: CloudFront for the frontend, API Gateway for the API; no password | Accepted |
 | [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted |

@@ -1,4 +1,4 @@
-//! Postgres: connection, migrations, dev seeding and every query on the `questions` table.
+//! Postgres: connection, migrations and every query on the `questions` table.
 
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
@@ -185,7 +185,7 @@ pub async fn random_round(pool: &PgPool, n: i64) -> Result<Vec<PublicQuestion>, 
 }
 
 pub async fn get_question(pool: &PgPool, id: &str) -> Result<Option<Question>, sqlx::Error> {
-    sqlx::query_as("SELECT id, source, question, answer FROM questions WHERE id = $1")
+    sqlx::query_as("SELECT id, question, answer FROM questions WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
@@ -207,72 +207,26 @@ pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT COUNT(*) FROM questions").fetch_one(pool).await
 }
 
-/// Inserts `questions` in one transaction if the table is empty; returns how many were inserted
-/// (0 when the table already had rows — it is then left untouched).
-pub async fn seed_if_empty(pool: &PgPool, questions: &[Question]) -> Result<u64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    // keeps two servers starting at once from seeding twice
-    sqlx::query("LOCK TABLE questions IN EXCLUSIVE MODE").execute(&mut *tx).await?;
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM questions").fetch_one(&mut *tx).await?;
-    if existing > 0 {
-        return Ok(0);
-    }
-    let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
-    let sources: Vec<Option<&str>> = questions.iter().map(|q| q.source.as_deref()).collect();
-    let texts: Vec<&str> = questions.iter().map(|q| q.question.as_str()).collect();
-    let answers: Vec<&str> = questions.iter().map(|q| q.answer.as_str()).collect();
-    let inserted = sqlx::query(
-        "INSERT INTO questions (id, source, question, answer)
-         SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])",
-    )
-    .bind(&ids)
-    .bind(&sources)
-    .bind(&texts)
-    .bind(&answers)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    tx.commit().await?;
-    Ok(inserted)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TWO: &str = r#"{"id": "a1", "source": "s1", "question": "Q1?", "answer": "A1"}
-{"question": "Q2?", "answer": "A2"}"#;
-
-    #[sqlx::test]
-    async fn seed_fills_an_empty_table(pool: PgPool) {
-        let qs = crate::parse_questions(TWO).unwrap();
-        assert_eq!(seed_if_empty(&pool, &qs).await.unwrap(), 2);
-        assert_eq!(count(&pool).await.unwrap(), 2);
-        let src: Option<String> = sqlx::query_scalar("SELECT source FROM questions WHERE id = 'a1'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(src.as_deref(), Some("s1"));
-    }
-
-    #[sqlx::test]
-    async fn seed_skips_a_non_empty_table(pool: PgPool) {
-        sqlx::query("INSERT INTO questions (id, question, answer) VALUES ('x', 'X?', 'x')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let qs = crate::parse_questions(TWO).unwrap();
-        assert_eq!(seed_if_empty(&pool, &qs).await.unwrap(), 0);
-        assert_eq!(count(&pool).await.unwrap(), 1);
-    }
-
-    async fn seeded(pool: &PgPool, raw: &str) {
-        seed_if_empty(pool, &crate::parse_questions(raw).unwrap()).await.unwrap();
+    /// Inserts questions with the given ids directly, bypassing `create` (which derives ids from the text).
+    async fn insert(pool: &PgPool, rows: &[(&str, &str, &str)]) {
+        for &(id, question, answer) in rows {
+            sqlx::query("INSERT INTO questions (id, question, answer) VALUES ($1, $2, $3)")
+                .bind(id)
+                .bind(question)
+                .bind(answer)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
     }
 
     #[sqlx::test]
     async fn round_has_at_most_n_questions_and_no_answers(pool: PgPool) {
-        seeded(&pool, &format!("{TWO}\n{{\"question\": \"Q3?\", \"answer\": \"A3\"}}")).await;
+        insert(&pool, &[("a1", "Q1?", "A1"), ("a2", "Q2?", "A2"), ("a3", "Q3?", "A3")]).await;
         assert_eq!(random_round(&pool, 2).await.unwrap().len(), 2);
         let round = random_round(&pool, 40).await.unwrap();
         assert_eq!(round.len(), 3);
@@ -282,7 +236,7 @@ mod tests {
 
     #[sqlx::test]
     async fn get_question_finds_by_id_and_misses_deleted(pool: PgPool) {
-        seeded(&pool, TWO).await;
+        insert(&pool, &[("a1", "Q1?", "A1")]).await;
         assert_eq!(get_question(&pool, "a1").await.unwrap().unwrap().answer, "A1");
         sqlx::query("DELETE FROM questions WHERE id = 'a1'").execute(&pool).await.unwrap();
         assert!(get_question(&pool, "a1").await.unwrap().is_none());
@@ -321,7 +275,7 @@ mod tests {
     async fn create_retries_when_hash_id_is_taken(pool: PgPool) {
         // a question whose text was edited away from "X?" still holds X?'s hash id
         let taken = crate::question_id("X?");
-        seeded(&pool, &format!(r#"{{"id": "{taken}", "question": "Y?", "answer": "y"}}"#)).await;
+        insert(&pool, &[(taken.as_str(), "Y?", "y")]).await;
         let q = create(&pool, input("", "X?", "x")).await.unwrap();
         assert_eq!(q.id, crate::question_id("X?#2"));
     }
@@ -398,11 +352,5 @@ mod tests {
         create(&pool, input("s2", "C?", "c")).await.unwrap();
         create(&pool, input("", "D?", "d")).await.unwrap();
         assert_eq!(sources(&pool).await.unwrap(), vec!["s1", "s2"]);
-    }
-
-    #[sqlx::test]
-    async fn sample_questions_seed(pool: PgPool) {
-        let qs = crate::parse_questions(crate::SAMPLE_QUESTIONS).unwrap();
-        assert_eq!(seed_if_empty(&pool, &qs).await.unwrap(), 10);
     }
 }

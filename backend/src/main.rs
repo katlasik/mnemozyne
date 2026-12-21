@@ -5,7 +5,7 @@ mod stt;
 
 use std::sync::Arc;
 
-use anyhow::{bail, Context};
+use anyhow::Context;
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -20,7 +20,7 @@ use tower_http::{
     set_header::SetResponseHeader,
 };
 
-use config::{Config, Env, Llm};
+use config::{Config, Llm};
 use stt::Transcriber;
 
 const ROUND_SIZE: usize = 40;
@@ -40,27 +40,11 @@ const FACT_PROMPT: &str = include_str!("../prompts/fact.txt");
 const SPEAKABLE_PROMPT: &str = include_str!("../prompts/speakable.txt");
 /// Spoken before the correct answer when the player's answer was too broad.
 const TOO_GENERAL_PREFIX: &str = "Za mało konkretnie — ";
-/// Ten made-up questions in the `questions.jsonl` format, for tests: the real bank is kept out of the repo.
-#[cfg(test)]
-const SAMPLE_QUESTIONS: &str = r#"{"question": "Ile to dwa plus dwa?", "answer": "cztery"}
-{"question": "Jaka jest stolica Polski?", "answer": "Warszawa"}
-{"question": "Ile nóg ma pająk?", "answer": "osiem"}
-{"question": "Jakiego koloru jest niebo w pogodny dzień?", "answer": "niebieskiego"}
-{"question": "Który ocean jest największy?", "answer": "Spokojny"}
-{"source": "Przyroda", "question": "Jaki gaz wydychają ludzie?", "answer": "dwutlenek węgla"}
-{"source": "Przyroda", "question": "Jak nazywa się najbliższa Ziemi gwiazda?", "answer": "Słońce"}
-{"source": "Historia", "question": "W którym roku zaczęła się druga wojna światowa?", "answer": "1939"}
-{"source": "Literatura", "question": "Kto napisał Pana Tadeusza?", "answer": "Adam Mickiewicz"}
-{"source": "Geografia", "question": "Jaka rzeka przepływa przez Kraków?", "answer": "Wisła"}"#;
-
-#[derive(Clone, Deserialize, sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 struct Question {
-    /// Stable id stored in the file — initially the hash of the question text (see `question_id`),
-    /// kept as is when the text is later edited. Derived from the text when a line has none.
-    #[serde(default)]
+    /// Stable id: the hash of the question text when it was added (see `question_id`), kept when the text is
+    /// later edited.
     id: String,
-    #[serde(default)]
-    source: Option<String>,
     question: String,
     answer: String,
 }
@@ -97,32 +81,6 @@ fn frontend(dir: &str) -> SetResponseHeader<ServeDir<ServeFile>, header::HeaderV
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-cache"),
     )
-}
-
-/// Reads JSON Lines: one `{ "id", "question", "answer", ... }` object per line; blank lines are
-/// skipped. A line without an `id` gets one derived from its question text.
-fn load_questions(path: &str) -> anyhow::Result<Vec<Question>> {
-    let raw = std::fs::read_to_string(path).with_context(|| format!("cannot read {path}"))?;
-    parse_questions(&raw).with_context(|| format!("invalid {path}"))
-}
-
-fn parse_questions(raw: &str) -> anyhow::Result<Vec<Question>> {
-    let mut seen = std::collections::HashMap::new();
-    let mut questions = Vec::new();
-    for (i, line) in raw.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let mut q: Question = serde_json::from_str(line).with_context(|| format!("invalid line {}", i + 1))?;
-        if q.id.trim().is_empty() {
-            q.id = question_id(&q.question);
-        }
-        if let Some(prev) = seen.insert(q.id.clone(), i + 1) {
-            bail!("line {} has the same id as line {prev}", i + 1);
-        }
-        questions.push(q);
-    }
-    Ok(questions)
 }
 
 struct AppState {
@@ -198,15 +156,6 @@ async fn main() -> anyhow::Result<()> {
     let db = db::connect(&config.database_url)
         .await
         .context("cannot use the database — is it running? (docker compose up -d)")?;
-    if config.app_env == Env::Dev {
-        let path = &config.questions_file;
-        let seeded = db::seed_if_empty(&db, &load_questions(path)?)
-            .await
-            .with_context(|| format!("seeding from {path} failed"))?;
-        if seeded > 0 {
-            println!("seeded {seeded} questions from {path}");
-        }
-    }
 
     ensure_piper(&config.piper_url, &config.piper_voice, &config.piper_python).await;
 
@@ -246,7 +195,7 @@ async fn main() -> anyhow::Result<()> {
     // load the judge model into memory now rather than on the first answer
     let warm = state.clone();
     tokio::spawn(async move {
-        let probe = Question { id: String::new(), source: None, question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
+        let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
         if let Err(e) = ask_judge(&warm, &probe, "cztery").await {
             eprintln!("LLM warm-up failed: {e:#}");
         }
@@ -657,7 +606,6 @@ mod tests {
     fn tour_de_ski() -> Question {
         Question {
             id: String::new(),
-            source: None,
             question: "Tour de Ski to turniej w której dyscyplinie?".into(),
             answer: "w biegach narciarskich".into(),
         }
@@ -798,35 +746,7 @@ mod tests {
 
     #[test]
     fn whisper_prompt_ends_with_the_answer() {
-        for q in &parse_questions(crate::SAMPLE_QUESTIONS).unwrap() {
-            let prompt = whisper_prompt(q);
-            assert!(prompt.starts_with(&q.question), "{prompt}");
-            assert!(prompt.ends_with(&q.answer), "{prompt}");
-        }
-    }
-
-    #[test]
-    fn sample_questions_parse() {
-        let qs = parse_questions(crate::SAMPLE_QUESTIONS).unwrap();
-        assert_eq!(qs.len(), 10);
-        assert_eq!(qs[5].source.as_deref(), Some("Przyroda"));
-        assert_eq!(qs[0].id, question_id("Ile to dwa plus dwa?"));
-    }
-
-    #[test]
-    fn stored_id_is_kept_and_missing_id_is_derived() {
-        let raw = r#"{"id": "custom", "question": "Edited text?", "answer": "a"}
-{"question": "Ile to dwa plus dwa?", "answer": "cztery"}"#;
-        let qs = parse_questions(raw).unwrap();
-        assert_eq!(qs[0].id, "custom");
-        assert_eq!(qs[1].id, question_id("Ile to dwa plus dwa?"));
-    }
-
-    #[test]
-    fn duplicate_ids_are_rejected() {
-        let raw = r#"{"id": "x", "question": "A?", "answer": "a"}
-{"id": "x", "question": "B?", "answer": "b"}"#;
-        let err = parse_questions(raw).err().expect("duplicate ids must be rejected");
-        assert!(err.to_string().contains("line 2"), "{err:#}");
+        let q = Question { id: "x".into(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
+        assert_eq!(whisper_prompt(&q), "Ile to dwa plus dwa? cztery");
     }
 }
