@@ -112,7 +112,7 @@ One task with these containers, sharing `localhost`:
 | `db` | Postgres | Throwaway database, seeded from `questions.jsonl` on start ([0017](adr/0017-test-database-is-throwaway.md)); production uses RDS instead ([0010](adr/0010-production-database.md)) |
 | `piper` | `mnemozyne/piper` | Text to speech with the Polish voice baked in |
 | `app` | `mnemozyne/app` | The server and the built frontend |
-| `caddy` | `mnemozyne/caddy` | Password check (test and previews only) |
+| `caddy` | `mnemozyne/caddy` | Password check (test and previews only); hashes the password from SSM when it starts |
 
 ### Workers and queues
 
@@ -137,7 +137,7 @@ Whisper and the judge need most of the CPU, so they run only when there's work
 | RDS (production) | Same | Lasting, snapshot before each release |
 | DynamoDB, per environment | LLM text that doesn't depend on the player (spoken form of a line, correct-answer sentence), keyed by a hash of model and prompt | Lasting |
 | S3, per environment | `seed/questions.jsonl`, dev-bar reports | Lasting |
-| SSM Parameter Store | Environment password and its bcrypt hash | Lasting, never in Terraform state |
+| SSM Parameter Store | Environment password (test, previews); Caddy hashes it when it starts ([0025](adr/0025-caddy-hashes-the-password-at-start.md)) | Lasting, never in Terraform state |
 
 ### Images
 

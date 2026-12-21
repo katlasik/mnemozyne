@@ -1,6 +1,6 @@
 # 0019. Password only for test and previews; production waits for accounts
 
-- Status: Accepted
+- Status: Accepted; where the password hash comes from amended by [0025](0025-caddy-hashes-the-password-at-start.md)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 - Amends: [0011](0011-https-entry-point.md) (password in every environment)

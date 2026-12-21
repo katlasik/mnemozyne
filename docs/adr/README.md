@@ -22,9 +22,10 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0016](0016-infrastructure-changes-through-github-actions.md) | Change infrastructure only through GitHub Actions | Accepted (amended by 0018, 0020) |
 | [0017](0017-test-database-is-throwaway.md) | Test database is throwaway, no EFS | Accepted (amended by 0023) |
 | [0018](0018-releases-by-anyone-with-write-access.md) | Releases by anyone with write access; CODEOWNERS review for risky paths | Accepted (amended by 0022) |
-| [0019](0019-password-for-test-and-previews-prod-waits-for-accounts.md) | Password only for test and previews; production waits for accounts | Accepted |
+| [0019](0019-password-for-test-and-previews-prod-waits-for-accounts.md) | Password only for test and previews; production waits for accounts | Accepted (amended by 0025) |
 | [0020](0020-terraform-actions-from-dflook.md) | Use the dflook Terraform actions for plan and apply | Accepted |
 | [0021](0021-region-is-eu-north-1.md) | Region is eu-north-1 | Accepted |
 | [0022](0022-release-tags-created-by-admins-only.md) | Release tags are created by admins only | Accepted |
 | [0023](0023-test-runs-all-the-time.md) | Test runs all the time; every merge deploys it | Accepted |
 | [0024](0024-every-environment-has-its-own-resources.md) | Every environment has its own resources; each preview is an environment | Accepted |
+| [0025](0025-caddy-hashes-the-password-at-start.md) | Caddy hashes the environment password when it starts | Accepted |
