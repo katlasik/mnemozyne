@@ -13,6 +13,7 @@ Everything runs on your machine — no audio or text leaves it.
 - `frontend/`: the React app
 - `models/`, `questions.jsonl`, `docker-compose.yml`: shared runtime files at the root
 - `Dockerfile`, `piper/Dockerfile`: container images for the server and for Piper
+- `docs/architecture.md`: how the app is put together and how it runs on AWS
 - `docs/adr/`: architecture decision records
 
 The root `Cargo.toml` is a workspace. Run `cargo` and `bacon` from the repo root, because the server finds
@@ -20,11 +21,12 @@ The root `Cargo.toml` is a workspace. Run `cargo` and `bacon` from the repo root
 
 ## Architecture decisions
 
-Decisions about how Mnemozyne is built and deployed are recorded as ADRs in [`docs/adr/`](docs/adr/README.md),
-one numbered file each: context, options, decision and consequences. Discussion happens in GitHub issues and
-each record links to its issue. A **Proposed** record lists the options for an open question; it becomes
-**Accepted** once the question is answered. A changed decision gets a new record that supersedes the old one.
-New records start from [`docs/adr/template.md`](docs/adr/template.md).
+The overall picture is in [`docs/architecture.md`](docs/architecture.md). Decisions about how Mnemozyne is built
+and deployed are recorded as ADRs in [`docs/adr/`](docs/adr/README.md), one numbered file each: context, options,
+decision and consequences. Discussion happens in GitHub issues and each record links to its issue. A **Proposed**
+record lists the options for an open question; it becomes **Accepted** once the question is answered. A changed
+decision gets a new record that supersedes the old one. New records start from
+[`docs/adr/template.md`](docs/adr/template.md).
 
 ## Quick start (just)
 
