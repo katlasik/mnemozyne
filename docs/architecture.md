@@ -40,7 +40,7 @@ Game code reaches the engines only through traits, and configuration picks the i
 | `Judge` | `HttpLlm` (Ollama or an OpenAI-compatible API) | `QueuedJudge`: job on SQS, a judge worker answers |
 | `JobQueue` | in memory (tests) | `SqsQueue` |
 | `TextCache` | in memory | DynamoDB ([0015](adr/0015-cached-llm-text-in-dynamodb.md)) |
-| `Inbox` (dev-bar reports) | a local folder | S3 |
+| `Inbox` (dev-bar reports) | a local folder | none: the dev bar exists only in local development |
 
 The AWS implementations sit behind the `aws` Cargo feature. The workers are the same `mnemozyne` binary
 (`mnemozyne worker whisper|judge`) calling the same in-process implementations, so AWS runs the code that runs
@@ -92,7 +92,7 @@ flowchart LR
   R --> A
 
   A --> T[(DynamoDB<br/>text cache)]
-  A --> S3[(S3<br/>seed questions, reports)]
+  A --> S3[(S3<br/>seed questions)]
 ```
 
 ### Entry point
@@ -149,7 +149,7 @@ Whisper and the judge need most of the CPU, so they run only when there's work
 | Postgres sidecar (test, previews) | Questions, `/admin` edits | Until the task stops or is redeployed |
 | RDS (production) | Same | Lasting, snapshot before each release |
 | DynamoDB, per environment | LLM text that doesn't depend on the player (spoken form of a line, correct-answer sentence), keyed by a hash of model and prompt | Lasting |
-| S3, per environment | `seed/questions.jsonl`, dev-bar reports | Lasting |
+| S3, per environment | `seed/questions.jsonl` | Lasting |
 | S3 frontend bucket (test, production) | The built frontend, served by CloudFront | Replaced on deploy; old assets kept for a while |
 
 ### Images

@@ -26,6 +26,6 @@ wants test to be usable by anyone, with real authentication added to the app lat
   (`max_workers`).
 - `/admin` is open in test and previews, so anyone can edit or delete questions until the next deploy reseeds the
   database ([0017](0017-test-database-is-throwaway.md), [0023](0023-test-runs-all-the-time.md)). Dev-bar reports
-  can be written to S3 by anyone.
+  (`/api/reports`) are for local development only and are not served on AWS.
 - Fewer moving parts: no sidecar, no secrets to set up before the first deploy, one image less to build.
 - Authentication in the app needs its own ADR, before production launches.
