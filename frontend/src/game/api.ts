@@ -42,6 +42,20 @@ export async function fetchTags(signal?: AbortSignal): Promise<TagCount[]> {
   return res.json();
 }
 
+/** Which services a game needs are up (`GET /api/status`). */
+export interface ServiceStatus {
+  /** The language model is loaded (it judges the answers and prepares the text for speech). */
+  llm: boolean;
+  /** The speech synthesizer answers. */
+  speech: boolean;
+}
+
+export async function fetchStatus(signal?: AbortSignal): Promise<ServiceStatus> {
+  const res = await fetch("/api/status", { signal });
+  if (!res.ok) throw new Error(`status failed: ${res.status}`);
+  return res.json();
+}
+
 /** Dev tool: "something went wrong" with an answer; the server saves it to its inbox folder. */
 export interface AnswerReport {
   question_id: string;

@@ -71,6 +71,11 @@
     "seconds_other": "{{count}} sekundy",
     "intro": "Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
     "customGame": "Własna gra",
+    "waiting": {
+      "server": "Serwer nie odpowiada — czekam…",
+      "llm": "Ładuję model językowy…",
+      "speech": "Czekam na syntezator mowy…"
+    },
     "questions": "Pytania",
     "custom": {
       "count": "Liczba pytań",

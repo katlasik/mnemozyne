@@ -7,6 +7,7 @@ import { Header } from "../Header";
 import { CustomGame } from "./CustomGame";
 import { DevBar } from "./DevBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
+import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
 import { ANSWER_MS, Game, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
 
@@ -46,7 +47,8 @@ export function GamePage() {
   }, [game, state.playing]);
 
   const showScore = state.screen !== "start";
-  const cannotStart = state.starting || state.error === "unsupported";
+  const waiting = useWaiting();
+  const cannotStart = state.starting || state.error === "unsupported" || waiting?.length !== 0;
   const seconds = t("game.seconds", { count: ANSWER_MS / 1000 });
   const reviewed = state.reviewing === null ? undefined : state.answers[state.reviewing];
 
@@ -75,6 +77,11 @@ export function GamePage() {
             <Trans i18nKey="game.intro" values={{ seconds }} components={{ strong: <strong /> }} />
           </p>
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
+          {waiting?.map((service) => (
+            <p key={service} className="muted">
+              {t(`game.waiting.${service}`)}
+            </p>
+          ))}
           {!customOpen && (
             <div className="plates">
               {QUICK_GAME_SIZES.map((count, i) => (

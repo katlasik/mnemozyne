@@ -306,6 +306,9 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `GET /api/questions?count=N&tags=a,b` — shuffled round (without answers); `count` 1–100, default 40
   (out of range → `400`); with `tags`, only questions carrying any of them
 - `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
+- `GET /api/status` — `{ "llm", "speech" }`: whether the LLM has loaded its model (it answered the warm-up
+  question, retried every 5 s) and whether Piper answers. The start screen keeps the game buttons disabled until
+  both are true
 - `/api/admin/questions` — question list (`?q=&tag=&page=&per_page=`), create, update, delete;
   a question carries `tags: string[]` (sorted), which create and update replace (`400` on an invalid tag).
   Every change and the LLM tools under `/api/admin/` need a login (`401` otherwise); reading does not

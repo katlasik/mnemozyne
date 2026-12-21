@@ -5,7 +5,10 @@ mod db;
 mod stats;
 mod stt;
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use anyhow::{bail, Context};
 use axum::{
@@ -38,6 +41,8 @@ const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How often the LLM warm-up is retried while the LLM does not answer.
+const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
 /// Slots such as `{question}` are filled by `fill_prompt`.
 const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
@@ -98,6 +103,8 @@ struct AppState {
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
     jwt: auth::Jwt,
+    /// Set once the LLM answered the warm-up question (`warm_up_llm`).
+    llm_ready: AtomicBool,
 }
 
 #[derive(Deserialize)]
@@ -201,11 +208,13 @@ async fn main() -> anyhow::Result<()> {
         transcriber,
         inbox_dir: config.inbox_dir.into(),
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
+        llm_ready: AtomicBool::new(false),
     });
 
     let app = Router::new()
         .route("/api/questions", get(questions_handler))
         .route("/api/tags", get(tags_handler))
+        .route("/api/status", get(status_handler))
         .route("/api/judge", post(judge_handler))
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
@@ -218,14 +227,8 @@ async fn main() -> anyhow::Result<()> {
         .fallback_service(frontend(&config.static_dir))
         .with_state(state.clone());
 
-    // load the judge model into memory now rather than on the first answer
-    let warm = state.clone();
-    tokio::spawn(async move {
-        let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
-        if let Err(e) = ask_judge(&warm, &probe, "cztery").await {
-            eprintln!("LLM warm-up failed: {e:#}");
-        }
-    });
+    // load the judge model into memory now rather than on the first answer; games start once it is in
+    tokio::spawn(warm_up_llm(state.clone()));
 
     println!(
         "Mnemozyne: {} questions in the database, whisper {whisper_model}, judge model {} — open http://{addr}",
@@ -315,6 +318,39 @@ fn tag_list(raw: &str) -> Vec<String> {
 
 async fn tags_handler(State(state): State<Arc<AppState>>) -> Result<Json<Vec<db::TagCount>>, StatusCode> {
     Ok(Json(db::tags(&state.db).await.map_err(internal_error)?))
+}
+
+/// Which services a game needs are up; the start screen waits for all of them. Whisper and the database need no
+/// entry: they are ready before the server takes requests.
+#[derive(Debug, PartialEq, Serialize)]
+struct ServiceStatus {
+    /// The LLM answered the warm-up question, so its model is loaded.
+    llm: bool,
+    /// Piper answers.
+    speech: bool,
+}
+
+async fn status_handler(State(state): State<Arc<AppState>>) -> Json<ServiceStatus> {
+    let llm = state.llm_ready.load(Ordering::Relaxed);
+    Json(ServiceStatus { llm, speech: reachable(&state.piper_url).await })
+}
+
+/// Asks the judge a warm-up question until the LLM answers (loading its model on the way), then marks it ready.
+/// Only the first failure is logged, so a stopped Ollama does not flood the log.
+async fn warm_up_llm(state: Arc<AppState>) {
+    let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
+    for attempt in 1.. {
+        match ask_judge(&state, &probe, "cztery").await {
+            Ok(_) => {
+                state.llm_ready.store(true, Ordering::Relaxed);
+                println!("LLM ready (model {})", state.llm.model());
+                return;
+            }
+            Err(e) if attempt == 1 => eprintln!("LLM not ready, retrying every {LLM_RETRY:?}: {e:#}"),
+            Err(_) => {}
+        }
+        tokio::time::sleep(LLM_RETRY).await;
+    }
 }
 
 /// 404 when the question is gone (e.g. deleted in the admin panel mid-round).
