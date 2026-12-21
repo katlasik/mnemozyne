@@ -63,7 +63,7 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public[0].id
 }
 
-# Free gateway endpoints: S3 (ECR image layers, inbox) and DynamoDB (text cache) traffic stays inside AWS.
+# Free gateway endpoints: S3 (ECR image layers, seed questions) and DynamoDB (text cache) traffic stays inside AWS.
 resource "aws_vpc_endpoint" "gateway" {
   for_each = local.create_vpc ? toset(["s3", "dynamodb"]) : toset([])
 

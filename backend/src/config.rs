@@ -83,8 +83,7 @@ struct RawConfig {
     #[env("HOME")]
     home: Option<String>,
     #[env("INBOX_DIR")]
-    #[default("inbox")]
-    inbox_dir: String,
+    inbox_dir: Option<String>,
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
@@ -94,8 +93,6 @@ struct RawConfig {
     judge_queue_url: Option<String>,
     #[env("REPLIES_QUEUE_URL")]
     replies_queue_url: Option<String>,
-    #[env("INBOX_BUCKET")]
-    inbox_bucket: Option<String>,
     #[env("TEXT_CACHE_TABLE")]
     text_cache_table: Option<String>,
 }
@@ -113,9 +110,8 @@ pub struct Config {
     pub piper_voice: String,
     /// Empty = never start Piper.
     pub piper_python: String,
-    pub inbox_dir: String,
-    /// The S3 bucket for reports; when set, INBOX_DIR is not used.
-    pub inbox_bucket: Option<String>,
+    /// Where dev-bar reports are saved; `None` (deployed environments) doesn't serve /api/reports.
+    pub inbox_dir: Option<String>,
     pub static_dir: String,
     /// The SQS queues of ADR 0004; `None` when none of the three variables is set (everything runs in-process).
     pub queues: Option<QueueUrls>,
@@ -175,8 +171,7 @@ impl Config {
             piper_url: raw.piper_url,
             piper_voice: raw.piper_voice,
             piper_python,
-            inbox_dir: raw.inbox_dir,
-            inbox_bucket: non_empty(raw.inbox_bucket),
+            inbox_dir: non_empty(raw.inbox_dir),
             static_dir: raw.static_dir,
             queues,
             text_cache_table: non_empty(raw.text_cache_table),
@@ -264,9 +259,9 @@ mod tests {
     }
 
     #[test]
-    #[env_vars(INBOX_BUCKET = "")]
-    fn empty_inbox_bucket_keeps_reports_on_disk() {
-        assert!(Config::load().unwrap().inbox_bucket.is_none());
+    #[env_vars(INBOX_DIR = "")]
+    fn empty_inbox_dir_means_no_inbox() {
+        assert!(Config::load().unwrap().inbox_dir.is_none());
     }
 
     #[test]

@@ -98,7 +98,7 @@ The dev server also shows a dev bar under the game:
   back. It also stops the pause from blurring the question.
 - **Something went wrong** pauses the game and takes a note about the last answer. The server saves the note
   with the question, the transcript, the verdict and the recording to `inbox/<time>-<question id>.json` + `.wav`
-  (`POST /api/reports`). A Claude Code hook (`.claude/hooks/inbox.sh`) shows open reports to Claude with
+  (`POST /api/reports`, served only when `INBOX_DIR` is set, which `just dev` does). A Claude Code hook (`.claude/hooks/inbox.sh`) shows open reports to Claude with
   every prompt. Handled ones are moved to `inbox/done/`.
 
 ## Frontend
@@ -140,8 +140,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `PIPER_URL`      | `http://127.0.0.1:5005`                  |
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper); `$HOME` is only used for this default |
-| `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
-| `INBOX_BUCKET` | unset; name of an S3 bucket to save dev-bar reports in instead of `INBOX_DIR` (ECS tasks have no lasting disk) |
+| `INBOX_DIR`      | unset; the folder where dev-bar reports are saved. `/api/reports` is served only when it is set (`bacon` sets `inbox`), so deployed environments have no inbox |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `WHISPER_QUEUE_URL`, `JUDGE_QUEUE_URL`, `REPLIES_QUEUE_URL` | unset; set all three (SQS queue URLs, ADR 0004) to send transcription and judging to workers (`mnemozyne worker whisper` / `mnemozyne worker judge`) instead of running them in-process; setting only some is an error |
@@ -150,7 +149,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
 
-The queue, `TEXT_CACHE_TABLE` and `INBOX_BUCKET` settings use AWS, which is built in through the `aws` Cargo feature
+The queue and `TEXT_CACHE_TABLE` settings use AWS, which is built in through the `aws` Cargo feature
 (on by default). `cargo build --no-default-features` leaves the AWS SDK out, and that build refuses those settings.
 
 Answers are judged only by the LLM. If Ollama is unreachable, the answer endpoints return `503` and
@@ -339,7 +338,7 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
-  dev-bar report to the inbox
+  dev-bar report to the inbox (only when `INBOX_DIR` is set)
 - `POST /api/warm-up` — sent when a game opens; `204` once Whisper and the judge are ready (at once when they run
   in-process), `202` if a queue worker is still starting after 20 s (it may be scaling up from zero; API Gateway
   ends requests after 30 s), so the game asks again; `503` if one can't be reached

@@ -100,7 +100,6 @@ locals {
         { name = "DATABASE_URL", value = local.db_url },
         { name = "QUESTIONS_FILE", value = "${local.seed_dir}/questions.jsonl" },
         { name = "PIPER_URL", value = "http://127.0.0.1:${local.piper_port}" },
-        { name = "INBOX_BUCKET", value = aws_s3_bucket.data.id },
         { name = "TEXT_CACHE_TABLE", value = aws_dynamodb_table.text_cache.name },
         ], var.judge_model == null ? [] : [
         { name = "OLLAMA_MODEL", value = var.judge_model },

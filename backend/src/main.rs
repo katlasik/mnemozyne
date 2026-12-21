@@ -30,7 +30,7 @@ use tower_http::{
 };
 
 use config::{Config, Env};
-use inbox::{DirInbox, Inbox};
+use inbox::DirInbox;
 use llm::{HttpLlm, Judge};
 use queue::{QueuedJudge, QueuedWhisper};
 use stt::{LocalWhisper, SpeechToText, Transcriber};
@@ -152,8 +152,8 @@ struct AppState {
     stt: Arc<dyn SpeechToText>,
     /// Spoken text and correct-answer sentences generated before (ADR 0015).
     text_cache: Arc<dyn TextCache>,
-    /// Where /api/reports saves the reports (INBOX_DIR or INBOX_BUCKET).
-    inbox: Arc<dyn Inbox>,
+    /// Where /api/reports saves the reports (INBOX_DIR); `None` doesn't serve the route.
+    inbox: Option<DirInbox>,
     warm_up: WarmUp,
 }
 
@@ -264,10 +264,8 @@ async fn main() -> anyhow::Result<()> {
         Some(table) => cloud::text_cache(table).await?,
         None => Arc::new(InMemoryCache::default()),
     };
-    let inbox: Arc<dyn Inbox> = match config.inbox_bucket {
-        Some(bucket) => cloud::inbox(bucket).await?,
-        None => Arc::new(DirInbox::new(config.inbox_dir.into())),
-    };
+    let inbox = config.inbox_dir.map(|dir| DirInbox::new(dir.into()));
+    let serve_reports = inbox.is_some();
     let state = Arc::new(AppState {
         db,
         http,
@@ -280,14 +278,18 @@ async fn main() -> anyhow::Result<()> {
         warm_up: WarmUp::default(),
     });
 
-    let app = Router::new()
+    let mut api = Router::new()
         .route("/api/questions", get(questions_handler))
         .route("/api/judge", post(judge_handler))
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
-        .route("/api/reports", post(report_handler))
         .route("/api/warm-up", post(warm_up_handler))
-        .merge(admin::router())
+        .merge(admin::router());
+    // the dev bar's reports exist only in local development (INBOX_DIR); deployed environments are public
+    if serve_reports {
+        api = api.route("/api/reports", post(report_handler));
+    }
+    let app = api
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(frontend(&config.static_dir))
@@ -502,11 +504,14 @@ async fn report_handler(
     if req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
+    let Some(inbox) = &state.inbox else {
+        return Err(StatusCode::NOT_FOUND);
+    };
     let q = find_question(&state, &req.question_id).await?;
     let now = chrono::Local::now();
     let stem = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), q.id);
     let report = report_json(&q, &req, &stem, &now.to_rfc3339());
-    save_report(state.inbox.as_ref(), &stem, &report, &req.audio).await.map_err(|e| {
+    save_report(inbox, &stem, &report, &req.audio).await.map_err(|e| {
         eprintln!("cannot save report: {e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
@@ -531,12 +536,12 @@ fn report_json(q: &Question, req: &ReportRequest, stem: &str, created_at: &str) 
 }
 
 /// Saves the recording before the JSON, so a report that is there is complete.
-async fn save_report(inbox: &dyn Inbox, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
+async fn save_report(inbox: &DirInbox, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
     if !audio.is_empty() {
-        inbox.save(&format!("{stem}.wav"), "audio/wav", stt::wav_f32(audio)).await?;
+        inbox.save(&format!("{stem}.wav"), stt::wav_f32(audio)).await?;
     }
     let json = serde_json::to_string_pretty(report)? + "\n";
-    let saved = inbox.save(&format!("{stem}.json"), "application/json", json.into_bytes()).await?;
+    let saved = inbox.save(&format!("{stem}.json"), json.into_bytes()).await?;
     println!("report saved: {saved}");
     Ok(())
 }

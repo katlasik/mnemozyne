@@ -36,7 +36,7 @@ locals {
   }
 
   task_statements = {
-    # Sends jobs, reads replies, uses the cache, saves reports and reads the seed questions.
+    # Sends jobs, reads replies, uses the cache and reads the seed questions.
     app = [
       local.ecs_exec_statement,
       {
@@ -53,16 +53,6 @@ locals {
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem"]
         Resource = [aws_dynamodb_table.text_cache.arn]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:PutObject"]
-        Resource = ["${aws_s3_bucket.data.arn}/*"]
-      },
-      {
-        Effect   = "Deny"
-        Action   = ["s3:PutObject"]
-        Resource = ["${aws_s3_bucket.data.arn}/seed/*"]
       },
       {
         Effect   = "Allow"

@@ -15,7 +15,7 @@ output "services" {
 }
 
 output "data_bucket" {
-  description = "Bucket with the dev-bar reports; upload questions.jsonl to seed_key before the first start"
+  description = "Bucket for the seed questions; upload questions.jsonl to seed_key before the first start"
   value       = aws_s3_bucket.data.id
 }
 

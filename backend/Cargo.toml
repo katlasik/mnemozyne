@@ -19,13 +19,12 @@ async-trait = "0.1.92"
 aws-config = { version = "1", features = ["behavior-version-latest"], optional = true }
 aws-sdk-sqs = { version = "1", optional = true }
 aws-sdk-dynamodb = { version = "1", optional = true }
-aws-sdk-s3 = { version = "1", optional = true }
 
-# SQS queues, the DynamoDB text cache and the S3 inbox (ADR 0006). On by default; self-hosted and desktop builds
+# SQS queues and the DynamoDB text cache (ADR 0006). On by default; self-hosted and desktop builds
 # leave it out with --no-default-features.
 [features]
 default = ["aws"]
-aws = ["dep:aws-config", "dep:aws-sdk-sqs", "dep:aws-sdk-dynamodb", "dep:aws-sdk-s3"]
+aws = ["dep:aws-config", "dep:aws-sdk-sqs", "dep:aws-sdk-dynamodb"]
 
 # Whisper runs on the GPU through Metal on macOS, and on the CPU elsewhere (the Linux server image)
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -1,4 +1,4 @@
-# Text cache (ADR 0015) and the bucket for dev-bar reports and the seed questions.
+# Text cache (ADR 0015) and the bucket for the seed questions.
 
 resource "aws_dynamodb_table" "text_cache" {
   name         = "${local.prefix}-text-cache"
@@ -11,8 +11,7 @@ resource "aws_dynamodb_table" "text_cache" {
   }
 }
 
-# Reports at the top level (INBOX_BUCKET); questions.jsonl, which isn't in the repository, uploaded by hand to
-# seed/questions.jsonl and copied into the app task at start (ADR 0017).
+# Holds only questions.jsonl, which isn't in the repository: uploaded by hand to seed/questions.jsonl and copied into the app task at start (ADR 0017).
 resource "aws_s3_bucket" "data" {
   bucket = "${local.prefix}-data-${data.aws_caller_identity.current.account_id}"
 }
