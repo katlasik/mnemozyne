@@ -207,8 +207,10 @@ git clone https://github.com/katlasik/mnemozyne && ./mnemozyne/scripts/bootstrap
 `AWS_REGION`, `REPO` and `STATE_BUCKET` can be overridden through the environment. The script skips what already
 exists, so running it again is safe, and it prints the values you need for step 3.
 
-- **`terraform-plan`** is used by pull request runs, so it is read-only (`ReadOnlyAccess`) and cannot read SSM or
-  Secrets Manager secrets. It trusts only `pull_request` tokens of this repository (fork PRs get no AWS access). It
+- **`terraform-plan`** is used by pull request runs and the weekly drift check, so it is read-only (`ReadOnlyAccess`)
+  and cannot read SSM or Secrets Manager secrets. It trusts only this repository's `pull_request` tokens and runs on
+  `main` (fork PRs get no AWS access). If you ran the script before the drift check existed, run it again once so the
+  role also trusts `main` ([ADR 0015](docs/adr/0015-drift-check-with-the-plan-role.md)). It
   may read the state bucket but write only `*.tflock` lock files, never the state itself. An explicit deny keeps PR
   code from reading SecureString values even though `ReadOnlyAccess` would otherwise allow it. **Limit:** it can read
   the Terraform state, so keep secrets out of the state. (If a plan later needs to read a non-secret parameter,
