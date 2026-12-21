@@ -6,8 +6,9 @@ How Mnemozyne is put together and how it runs on AWS. The reasons behind each ch
 **Status (2026-12-21):** `main` still has the single-process server (Whisper in the app, Ollama and Piper next
 to it). The AWS parts below come with [#30](https://github.com/katlasik/mnemozyne/pull/30) (`infra/shared`) and
 [#27](https://github.com/katlasik/mnemozyne/pull/27) (queues, workers, `envs/test`, build and test workflows).
-The always-on test environment ([0023](adr/0023-test-runs-all-the-time.md)) is decided but not yet built, and
-neither are previews, the release workflow or production.
+Two decisions are not built yet: test running all the time ([0023](adr/0023-test-runs-all-the-time.md)) and
+separate resources for every environment ([0024](adr/0024-every-environment-has-its-own-resources.md); #30 still
+shares the VPC and cluster). Previews, the release workflow and production don't exist yet.
 
 ## What the app does
 
@@ -63,6 +64,10 @@ Everything is in `eu-north-1` ([0021](adr/0021-region-is-eu-north-1.md)) on ECS 
 app task runs all the time; Whisper and the judge scale between 0 and N tasks on their queues
 ([0003](adr/0003-ecs-fargate-scale-to-zero.md), [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)).
 
+Every environment (test, production, each PR preview) is a full copy of the diagram below: its own VPC, ECS
+cluster, Cloud Map namespace, API, queues, workers and storage. Only the ECR repositories and the GitHub roles are
+shared ([0024](adr/0024-every-environment-has-its-own-resources.md)).
+
 ```mermaid
 flowchart LR
   B[Browser] -- HTTPS --> G["API Gateway<br/>HTTP API"]
@@ -113,7 +118,7 @@ One task with these containers, sharing `localhost`:
 Whisper and the judge need most of the CPU, so they run only when there's work
 ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)):
 
-- The app puts a job on `whisper-jobs` or `judge-jobs` and waits for the reply with the same job id on `replies`.
+- The app puts a job on its environment's `whisper-jobs` or `judge-jobs` and waits for the reply with the same job id on `replies`.
   Audio travels inline in the message, as 16-bit PCM in base64 ([0005](adr/0005-audio-inline-in-messages.md)).
 - CloudWatch alarms scale a worker service from 0 when jobs wait and back to 0 after 15 minutes without jobs. No
   app code starts or stops tasks.
@@ -148,9 +153,10 @@ tagged with the commit sha (`pr-<n>-<sha>` for previews). Tags are immutable.
 
 ### Network
 
-One VPC for all environments with two public subnets (`eu-north-1a`, `eu-north-1b`). Tasks get public IPs so they
-reach AWS services without a NAT gateway; security groups allow inbound traffic only from the environment's VPC
-link, and workers allow none. S3 and DynamoDB traffic goes through free gateway endpoints.
+A VPC per environment with two public subnets (`eu-north-1a`, `eu-north-1b`). Tasks get public IPs so they reach
+AWS services without a NAT gateway; security groups allow inbound traffic only from the environment's VPC link,
+and workers allow none. S3 and DynamoDB traffic goes through free gateway endpoints. AWS allows 5 VPCs per region by
+default, so test and production leave room for 3 previews at a time.
 
 ## Infrastructure as code
 
@@ -159,12 +165,12 @@ Terraform in [`infra/`](../infra/), applied only by GitHub Actions with OIDC; no
 
 | Root | Holds | Applied |
 |---|---|---|
-| `infra/shared` | VPC, ECR repositories, ECS cluster, Cloud Map namespace, `github-build` and `github-test` roles | On merge to `main` |
-| `infra/envs/test` | `modules/app_env` with `name = "test"`: API, queues, workers, app service, DynamoDB, S3 | On merge to `main` |
+| `infra/shared` | ECR repositories, `github-build` and `github-test` roles | On merge to `main` |
+| `infra/envs/test` | `modules/app_env` with `name = "test"`: VPC, cluster, namespace, API, queues, workers, app service, DynamoDB, S3 | On merge to `main` |
 | `infra/envs/prod` | The same module for production, plus RDS | By the release workflow ([0018](adr/0018-releases-by-anyone-with-write-access.md)) |
+| Preview `pr-<n>` | The same module, with its own state per PR | Created and destroyed by the preview workflow, from `main`'s code only |
 
-Environment roots find the shared resources by name (VPC by tag, cluster, namespace, repositories), not by reading
-`shared`'s state. A pull request that touches `infra/` gets a plan comment per root.
+Environment roots find the ECR repositories by name, not by reading `shared`'s state. A pull request that touches `infra/` gets a plan comment per root.
 
 The `terraform-plan` and `terraform-apply` roles, the OIDC provider and the state bucket are created once by
 [`scripts/bootstrap-aws.sh`](../scripts/bootstrap-aws.sh) (README, "AWS setup").
@@ -181,7 +187,7 @@ flowchart LR
 
 | Environment | Started by | Runs | Data |
 |---|---|---|---|
-| **Preview** | `/preview` comment on a PR, from someone with write access | App task on Fargate Spot with `pr-<n>-<sha>` images; deleted 30 min after ready or when the PR closes; uses test's queues and workers ([0013](adr/0013-environments-and-timers.md)) | Throwaway |
+| **Preview** | `/preview` comment on a PR, from someone with write access An environment of its own (`pr-<n>`) with `pr-<n>-<sha>` images, the app on Fargate Spot; removed 30 min after ready or when the PR closes ([0013](adr/0013-environments-and-timers.md), [0024](adr/0024-every-environment-has-its-own-resources.md)) | Throwaway |
 | **Test** | Every merge to `main` that builds images | App at 1 task all the time; workers scale to 0 ([0023](adr/0023-test-runs-all-the-time.md)) | Throwaway, reset on each deploy |
 | **Production** | A `v*` tag, which only admins can create ([0022](adr/0022-release-tags-created-by-admins-only.md)) | RDS snapshot → `terraform apply` for `envs/prod` → deploy → smoke check | RDS |
 
@@ -191,6 +197,9 @@ on `main` (or its environment); fork PRs get no AWS access.
 
 ## Open questions
 
+- **More than one app task per environment**: the tasks would share the `replies` queue, and each deletes every
+  reply it reads, also replies meant for the other task. Needs a reply queue per task (or another reply channel)
+  before the app can scale out.
 - **Judge model**: not chosen yet ([0008](adr/0008-judge-with-local-model.md)); the judge image isn't built until it is.
 - **Accounts**: production waits for them, and they need their own ADR ([0019](adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md)).
 - **Whisper worker size**: measure answer times after launch and drop to 2 vCPU if fast enough ([0012](adr/0012-whisper-model-and-size.md)).
