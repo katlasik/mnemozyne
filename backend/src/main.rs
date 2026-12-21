@@ -34,7 +34,7 @@ use tower_http::{
 };
 
 use config::{Config, Mode};
-use jobs::{Dispatcher, QueuedJudge, QueuedStt, Worker};
+use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
 use services::{Judge, SpeechToText};
 use stt::{Transcriber, Whisper};
@@ -127,6 +127,8 @@ struct AppState {
     cookie_secure: bool,
     /// Set once the LLM answered the warm-up question (`warm_up_judge`), or at once when judging is queued.
     llm_ready: AtomicBool,
+    /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
+    warm_up: Option<Arc<WarmUp>>,
 }
 
 #[derive(Deserialize)]
@@ -229,6 +231,10 @@ async fn main() -> anyhow::Result<()> {
         }
         _ => None,
     };
+    let warm_up = dispatcher.as_ref().map(|dispatcher| {
+        let jobs = [&queues.whisper_jobs, &queues.judge_jobs].into_iter().flatten().cloned().collect();
+        WarmUp::new(dispatcher.clone(), jobs)
+    });
     let (stt, whisper): (Box<dyn SpeechToText>, _) = match (queues.whisper_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
             (Box::new(QueuedStt { dispatcher: dispatcher.clone(), jobs }), "in the workers".into())
@@ -250,6 +256,7 @@ async fn main() -> anyhow::Result<()> {
         cookie_secure: config.cookie_secure,
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
+        warm_up,
     });
 
     let app = Router::new()
@@ -441,6 +448,7 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
+/// A new round's questions; the start of a game, so queued workers are woken up here.
 async fn questions_handler(
     State(state): State<Arc<AppState>>,
     Query(query): Query<RoundQuery>,
@@ -448,6 +456,9 @@ async fn questions_handler(
     let count = query.count.unwrap_or(ROUND_SIZE);
     if !(1..=MAX_ROUND_SIZE).contains(&count) {
         return Err(StatusCode::BAD_REQUEST);
+    }
+    if let Some(warm_up) = &state.warm_up {
+        warm_up.send();
     }
     let tags = tag_list(query.tags.as_deref().unwrap_or_default());
     Ok(Json(db::random_round(&state.db, count, &tags).await.map_err(internal_error)?))

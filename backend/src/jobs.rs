@@ -40,6 +40,8 @@ pub enum Task {
     Transcribe { audio: String, hint: String },
     /// One `Judge::complete` call.
     Complete { prompt: String, schema: serde_json::Value },
+    /// Answered at once: it only makes the queue's scaling start a worker (`WarmUp`).
+    WarmUp,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -198,6 +200,37 @@ pub async fn task_id(http: &reqwest::Client, metadata_url: &str) -> anyhow::Resu
     Ok(queue_name(&metadata.task_arn).to_string())
 }
 
+/// Wakes the workers when a game opens (ADR 0004): a job on each queue makes its scaling start a worker while the
+/// player reads the first question. One warm-up per queue at a time, so a burst of new games sends no pile of them.
+pub struct WarmUp {
+    dispatcher: Arc<Dispatcher>,
+    /// Each job queue, and whether a warm-up sent there still waits for its reply.
+    queues: Vec<(String, AtomicBool)>,
+}
+
+impl WarmUp {
+    pub fn new(dispatcher: Arc<Dispatcher>, queues: Vec<String>) -> Arc<Self> {
+        Arc::new(Self { dispatcher, queues: queues.into_iter().map(|q| (q, AtomicBool::new(false))).collect() })
+    }
+
+    /// Sends the warm-up jobs in the background.
+    pub fn send(self: &Arc<Self>) {
+        for i in 0..self.queues.len() {
+            if self.queues[i].1.swap(true, Ordering::Relaxed) {
+                continue;
+            }
+            let this = self.clone();
+            tokio::spawn(async move {
+                let (jobs, pending) = &this.queues[i];
+                if let Err(e) = this.dispatcher.run(jobs, Task::WarmUp).await {
+                    eprintln!("warm-up: {e:#}");
+                }
+                pending.store(false, Ordering::Relaxed);
+            });
+        }
+    }
+}
+
 /// Takes jobs from a queue and answers them with what it was given; a job it has nothing for gets an error reply.
 pub struct Worker {
     pub stt: Option<Box<dyn SpeechToText>>,
@@ -260,6 +293,7 @@ impl Worker {
             Task::Complete { prompt, schema } => {
                 self.judge.as_ref().context("this worker does not judge")?.complete(prompt, schema).await
             }
+            Task::WarmUp => Ok(String::new()),
         }
     }
 }
@@ -471,5 +505,26 @@ mod tests {
         assert_eq!(replies, REPLIES);
         Dispatcher::start(queue.clone(), replies, JOB_TIMEOUT).close().await;
         assert!(!queue.0.lock().unwrap().contains_key(REPLIES));
+    }
+
+    #[tokio::test]
+    async fn a_warm_up_sends_one_job_per_queue_until_it_is_answered() {
+        let queue = Arc::new(MemoryQueue::default());
+        let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), JOB_TIMEOUT);
+        let warm_up = WarmUp::new(dispatcher, vec!["w".into(), "j".into()]);
+        warm_up.send();
+        warm_up.send();
+        tokio::time::sleep(MemoryQueue::POLL).await;
+        for jobs in ["w", "j"] {
+            let mut sent = queue.take(jobs, 10);
+            assert_eq!(sent.len(), 1, "{jobs}");
+            let job = sent.pop().unwrap();
+            assert_eq!(serde_json::from_str::<Job>(&job.body).unwrap().task, Task::WarmUp);
+            echo_worker().answer(queue.as_ref(), jobs, job).await;
+        }
+        tokio::time::sleep(MemoryQueue::WAIT).await;
+        warm_up.send();
+        tokio::time::sleep(MemoryQueue::POLL).await;
+        assert_eq!(queue.take("w", 10).len(), 1);
     }
 }
