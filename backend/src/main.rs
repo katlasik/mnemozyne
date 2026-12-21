@@ -87,16 +87,7 @@ struct Question {
 /// Stable id for a question: 64-bit FNV-1a of the trimmed text, as hex.
 /// (std's DefaultHasher is not guaranteed stable across Rust versions.)
 fn question_id(text: &str) -> String {
-    format!("{:016x}", fnv1a(text.trim().as_bytes()))
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
+    format!("{:016x}", cache::fnv1a(cache::FNV_OFFSET, text.trim().as_bytes()))
 }
 
 /// Serves the built single-page app. Unknown paths get index.html so client-side routes such as

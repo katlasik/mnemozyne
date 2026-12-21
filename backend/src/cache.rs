@@ -14,12 +14,16 @@ pub fn key(model: &str, prompt: &str, schema: &serde_json::Value) -> String {
     format!("{:016x}{:016x}", fnv1a(FNV_OFFSET, input.as_bytes()), fnv1a(FNV_OFFSET_2, input.as_bytes()))
 }
 
-const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+/// FNV-1a's standard 64-bit offset basis.
+pub const FNV_OFFSET: u64 = 0xcbf29ce484222325;
 /// Any other offset basis gives an independent second hash.
 const FNV_OFFSET_2: u64 = 0x84222325cbf29ce4;
+const FNV_PRIME: u64 = 0x100000001b3;
 
-fn fnv1a(offset: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(offset, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+/// 64-bit FNV-1a starting from `offset`; also hashes question ids (std's DefaultHasher is not stable across Rust
+/// versions).
+pub fn fnv1a(offset: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(offset, |h, &b| (h ^ b as u64).wrapping_mul(FNV_PRIME))
 }
 
 /// Texts in memory: they last until the server stops.
