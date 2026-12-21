@@ -4,9 +4,8 @@ How Mnemozyne is put together and how it runs on AWS. The reasons behind each ch
 [ADRs](adr/README.md); this page links to them instead of repeating them.
 
 **Status (2026-12-21):** nothing is deployed yet. `main` has the app running on one machine and the Terraform
-skeleton; the AWS parts below are being built in [#30](https://github.com/katlasik/mnemozyne/pull/30) and
-[#27](https://github.com/katlasik/mnemozyne/pull/27). CloudFront comes in a later PR. Test is the only environment
-([0009](adr/0009-test-environment.md)).
+skeleton; the AWS parts below are built in [#35](https://github.com/katlasik/mnemozyne/issues/35). Test is the only
+environment ([0009](adr/0009-test-environment.md)).
 
 ## What the app does
 
@@ -41,8 +40,9 @@ server serves the built frontend, or the Vite dev server runs next to it with ho
 
 ## On AWS: the test environment
 
-Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)). Only the app task
-runs all the time; Whisper and the judge run only while there is work.
+Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)), on Fargate Spot
+([0014](adr/0014-fargate-spot.md)). Only the app task runs all the time; Whisper and the judge run only while there is
+work.
 
 ```mermaid
 flowchart LR
@@ -59,10 +59,11 @@ flowchart LR
   A -- jobs --> QW[[whisper-jobs]]
   A -- jobs --> QJ[[judge-jobs]]
   QW --> W["Whisper worker<br/>0..N"]
-  QJ --> J["judge worker<br/>Ollama + model, 0..N"]
+  QJ --> J["judge worker<br/>Ollama + qwen4, 0..N"]
   W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
   R --> A
+  MB[(S3<br/>models)] -. "qwen4, copied<br/>on start" .-> J
   L["cleanup Lambda<br/>every 15 min"] -. "deletes queues of<br/>tasks that are gone" .-> R
 
   A --> T[(DynamoDB<br/>text cache)]
@@ -75,13 +76,14 @@ flowchart LR
 | **CloudFront** | The public HTTPS entry point. Serves the frontend from S3; passes `/api/*` to API Gateway, uncached | [0011](adr/0011-entry-point-and-frontend.md) |
 | **S3 frontend bucket** | The built frontend; private, read only by CloudFront | [0011](adr/0011-entry-point-and-frontend.md) |
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
-| **App task** | One Fargate task, always on: the `app` container (the API, reached by Cloud Map) and `piper` (text to speech), sharing `localhost` | [0009](adr/0009-test-environment.md) |
+| **App task** | One Fargate Spot task, always on: the `app` container (the API, reached by Cloud Map) and `piper` (text to speech), sharing `localhost` | [0009](adr/0009-test-environment.md) |
 | **RDS PostgreSQL** | The questions; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager; 7 days of backups | [0010](adr/0010-test-database-on-rds.md) |
 | **SQS job queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
-| **Cleanup Lambda** | Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 0..N tasks of 4 vCPU / 8 GB, model in the image | [0006](adr/0006-whisper-on-the-server.md) |
-| **Judge worker** | ECS service, 0..N tasks: Ollama and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md) |
+| **Judge worker** | ECS service, 0..N tasks of 8 vCPU / 60 GB: Ollama and the worker in one container; `qwen4` is copied from the models bucket when a task starts | [0007](adr/0007-judge-with-local-model.md), [0013](adr/0013-judge-model-qwen4-from-s3.md) |
+| **S3 models bucket** | `qwen4` in Ollama's layout, kept up to date by the deploy workflow; shared root `infra/shared` | [0013](adr/0013-judge-model-qwen4-from-s3.md) |
 | **CloudWatch alarms** | Scale each worker from 0 when jobs wait, back to 0 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
@@ -125,7 +127,8 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama with the judge model | The judge worker (built once the model is chosen) |
+| `judge` image | `Dockerfile`, Ollama and the worker, without the model | The judge worker |
+| `qwen4` | The Ollama registry, streamed to S3 when it changes | The S3 models bucket ([0013](adr/0013-judge-model-qwen4-from-s3.md)) |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
@@ -135,6 +138,7 @@ Images are built for `linux/arm64` and tagged with the commit sha.
 flowchart LR
   M[merge to main] --> TF["terraform apply<br/>shared, envs/test"]
   M --> BI[build images] --> DS[deploy test services]
+  M --> MM["copy qwen4 to S3<br/>(only if changed)"] --> DS
   M --> BF[build frontend] --> UF["upload to S3<br/>(index.html last),<br/>invalidate /index.html"]
 ```
 
@@ -147,7 +151,7 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 
 | Root | Holds |
 |---|---|
-| `infra/shared` | ECR repositories; the `github-build` and `github-test` roles |
+| `infra/shared` | ECR repositories; the models bucket; the `github-build` and `github-test` roles |
 | `infra/envs/test` | Everything else in the diagram above |
 
 Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. The state bucket, the
@@ -156,12 +160,14 @@ OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once
 
 ## Open questions
 
-- **Judge model**: not chosen yet; the judge image isn't built until it is ([0007](adr/0007-judge-with-local-model.md)).
+- **Judge model size**: `qwen4` is large, so a cold judge start includes copying about 37 GB from S3. If that's too
+  slow, measure a smaller Polish model such as Bielik ([0013](adr/0013-judge-model-qwen4-from-s3.md)).
 - **Accounts**: test is public until the app has them; they need their own ADR.
 - **More than one app task**: possible since each task has its own reply queue
   ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)); test runs one, and scaling the app is a separate choice.
 - **Whisper worker size**: measure answer times and move to 2 vCPU if fast enough ([0006](adr/0006-whisper-on-the-server.md)).
 - **Costs**: the estimates in the ADRs are not checked for `eu-north-1`.
-- **Weekly drift check**: decided, not built yet ([0012](adr/0012-infrastructure-through-github-actions.md)).
+- **Weekly drift check**: decided, not built yet; it runs as `terraform-plan`
+  ([0015](adr/0015-drift-check-with-the-plan-role.md)).
 - **Custom domain**: needs an ACM certificate in `us-east-1`; check that the account's region lock allows it
   ([0011](adr/0011-entry-point-and-frontend.md)).
