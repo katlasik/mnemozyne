@@ -71,7 +71,43 @@ export function exportUrl(filter: QuestionFilter): string {
   return params ? `/api/admin/questions/export?${params}` : "/api/admin/questions/export";
 }
 
-export const createQuestion = (input: QuestionInput) => api<AdminQuestion>("POST", "/api/admin/questions", input);
+/** What an import did; `updated`: lines with the id of an existing question, `skipped`: lines with a taken text. */
+export interface ImportReport {
+  added: number;
+  updated: number;
+  skipped: number;
+}
+
+/** A line the server refused, numbered from 1; `error` as in its 400 messages (`invalid json`, `invalid answer`, …). */
+export interface BadLine {
+  line: number;
+  error: string;
+}
+
+/** An import refused because of bad lines; nothing was imported. `lines`: the first of them, `total`: how many. */
+export class ImportRefused extends Error {
+  constructor(
+    readonly lines: BadLine[],
+    readonly total: number,
+  ) {
+    super("invalid lines");
+  }
+}
+
+/** Sends a `questions.jsonl` file as it is; throws `ImportRefused` when any line is bad. */
+export async function importQuestions(file: string): Promise<ImportReport> {
+  const res = await fetch("/api/admin/questions/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-ndjson" },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 400 && Array.isArray(data.lines)) throw new ImportRefused(data.lines, data.bad_lines);
+  if (!res.ok) throw new ApiError(data.error || `HTTP ${res.status}`, res.status);
+  return data as ImportReport;
+}
+
+export const createQuestion =(input: QuestionInput) => api<AdminQuestion>("POST", "/api/admin/questions", input);
 export const updateQuestion = (id: string, input: QuestionInput) => api<AdminQuestion>("PUT", questionPath(id), input);
 export const deleteQuestion = (id: string) => api<null>("DELETE", questionPath(id));
 

@@ -311,6 +311,11 @@ The `answer` is the reference answer given to the judge — players may phrase i
   Every change and the LLM tools under `/api/admin/` need a login (`401` otherwise); reading does not
 - `GET /api/admin/questions/export` — every question matching the list's filters (`?q=&tag=`), in its
   order, as a `questions.jsonl` download that loads back with the same ids
+- `POST /api/admin/questions/import` — body: a `questions.jsonl` file, one `{ "id"?, "question", "answer", "tags"? }`
+  per line (other fields are ignored). A line with the id of an existing question overwrites it, a line whose text
+  another question already has is skipped, any other line adds a question; returns `{ "added", "updated",
+  "skipped" }`. If any line is bad, nothing is imported: `400` with `bad_lines` and the first 20 `lines`
+  (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)

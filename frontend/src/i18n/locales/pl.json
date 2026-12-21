@@ -225,6 +225,22 @@
     "allTags": "Tag: wszystkie",
     "add": "+ Dodaj",
     "export": "Eksportuj",
+    "import": {
+      "button": "Importuj",
+      "working": "Importuję…",
+      "done": "Import zakończony: dodane {{added}}, zaktualizowane {{updated}}, pominięte (pytanie już istnieje) {{skipped}}.",
+      "refused": "Plik ma błędne wiersze ({{total}}) — nic nie zaimportowano. Popraw je i spróbuj ponownie:",
+      "failed": "Nie udało się zaimportować ({{message}}).",
+      "close": "Zamknij",
+      "lineErrors": {
+        "json": "Wiersz {{line}}: to nie jest poprawny JSON z polami question i answer.",
+        "question": "Wiersz {{line}}: puste pytanie.",
+        "answer": "Wiersz {{line}}: pusta odpowiedź.",
+        "tags": "Wiersz {{line}}: zły tag (pusty, dłuższy niż 40 znaków albo z przecinkiem).",
+        "id": "Wiersz {{line}}: puste id.",
+        "other": "Wiersz {{line}}: błędny."
+      }
+    },
     "tagsLink": "Tagi",
     "columns": {
       "question": "Pytanie",

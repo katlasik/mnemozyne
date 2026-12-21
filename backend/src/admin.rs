@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -18,7 +18,7 @@ use serde_json::ser::Formatter;
 
 use crate::{
     auth::AuthUser,
-    db::{self, AdminQuestion, DbError, ListFilter, Page, QuestionInput, TagInfo, TagInput},
+    db::{self, AdminQuestion, DbError, ImportLine, ImportReport, ListFilter, Page, QuestionInput, TagInfo, TagInput},
     AppState, Question,
 };
 use ai::{CheckReport, Draft, JobStatus, Rephrasings, TagSuggestion, JOB};
@@ -28,12 +28,17 @@ const EXPORT_HEADERS: [(header::HeaderName, &str); 2] = [
     (header::CONTENT_TYPE, "application/x-ndjson; charset=utf-8"),
     (header::CONTENT_DISPOSITION, "attachment; filename=\"questions.jsonl\""),
 ];
+/// Largest `questions.jsonl` an import accepts (the full question set is under 1 MB).
+const MAX_IMPORT_BYTES: usize = 16 * 1024 * 1024;
+/// Bad lines listed in a refused import; the rest are only counted.
+const MAX_REPORTED_LINES: usize = 20;
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/admin/questions", get(list).post(create))
         // a static segment wins over `:id`, so this is not taken for a question id
         .route("/api/admin/questions/export", get(export))
+        .route("/api/admin/questions/import", post(import).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES)))
         .route("/api/admin/questions/autotag", post(autotag))
         .route("/api/admin/questions/check", post(check))
         .route("/api/admin/questions/rephrase", post(rephrase))
@@ -43,9 +48,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/admin/autotag-job", get(job_status).post(start_job).delete(stop_job))
 }
 
-impl IntoResponse for DbError {
-    fn into_response(self) -> Response {
-        let (status, message) = match self {
+impl DbError {
+    /// The HTTP status and the `error` message sent for it; a database error is logged here.
+    fn status_and_message(self) -> (StatusCode, String) {
+        match self {
             DbError::Invalid(field) => (StatusCode::BAD_REQUEST, format!("invalid {field}")),
             DbError::Duplicate => (StatusCode::CONFLICT, "duplicate".into()),
             DbError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
@@ -53,7 +59,13 @@ impl IntoResponse for DbError {
                 eprintln!("database error: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
             }
-        };
+        }
+    }
+}
+
+impl IntoResponse for DbError {
+    fn into_response(self) -> Response {
+        let (status, message) = self.status_and_message();
         (status, Json(serde_json::json!({ "error": message }))).into_response()
     }
 }
@@ -110,6 +122,44 @@ fn questions_jsonl(questions: Vec<AdminQuestion>) -> anyhow::Result<String> {
         out.push(b'\n');
     }
     String::from_utf8(out).context("export is not UTF-8")
+}
+
+/// A line of an import that cannot be imported: its number (from 1) and why, e.g. `invalid json`, `invalid answer`.
+#[derive(Debug, PartialEq, Serialize)]
+struct BadLine {
+    line: usize,
+    error: String,
+}
+
+/// The lines of a `questions.jsonl` file, each parsed and validated; blank lines are left out. On failure, every bad
+/// line.
+fn import_lines(file: &str) -> Result<Vec<ImportLine>, Vec<BadLine>> {
+    let (mut lines, mut bad) = (Vec::new(), Vec::new());
+    let file = file.strip_prefix('\u{feff}').unwrap_or(file); // a byte order mark some editors save
+    for (i, text) in file.lines().enumerate().filter(|(_, text)| !text.trim().is_empty()) {
+        let parsed = serde_json::from_str::<ImportLine>(text).map_err(|_| "invalid json".to_string());
+        match parsed.and_then(|line| line.validated().map_err(|e| e.status_and_message().1)) {
+            Ok(line) => lines.push(line),
+            Err(error) => bad.push(BadLine { line: i + 1, error }),
+        }
+    }
+    if bad.is_empty() { Ok(lines) } else { Err(bad) }
+}
+
+/// Adds or updates questions from a `questions.jsonl` file (the request body, as the export writes it). Nothing is
+/// imported when any line is bad: the answer is then a 400 with the first `MAX_REPORTED_LINES` bad lines.
+async fn import(_user: AuthUser, State(state): State<Arc<AppState>>, body: String) -> Result<Response, DbError> {
+    match import_lines(&body) {
+        Ok(lines) => Ok(Json::<ImportReport>(db::import(&state.db, lines).await?).into_response()),
+        Err(bad) => {
+            let body = serde_json::json!({
+                "error": "invalid lines",
+                "bad_lines": bad.len(),
+                "lines": &bad[..bad.len().min(MAX_REPORTED_LINES)],
+            });
+            Ok((StatusCode::BAD_REQUEST, Json(body)).into_response())
+        }
+    }
 }
 
 async fn create(
@@ -315,5 +365,65 @@ mod tests {
         // the edited question keeps the id of its original text
         assert!(loaded.iter().any(|q| q.0 == crate::question_id("Ile to \"dwa\" plus dwa?")));
         assert_eq!(loaded.len(), 2);
+    }
+
+    #[test]
+    fn import_lines_read_the_export_format_and_skip_blank_lines() {
+        let file = "\u{feff}{\"question\": \" A? \", \"answer\": \"a\", \"source\": \"s1\"}\r\n\n   \n\
+                    {\"id\": \"x\", \"question\": \"B?\", \"answer\": \"b\", \"tags\": [\"sport\"]}";
+        let lines: Vec<_> = import_lines(file)
+            .unwrap()
+            .into_iter()
+            .map(|l| (l.id, l.input.question, l.input.answer, l.input.tags))
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                (None, "A?".to_string(), "a".to_string(), vec![]),
+                (Some("x".to_string()), "B?".to_string(), "b".to_string(), vec!["sport".to_string()]),
+            ]
+        );
+        assert!(import_lines("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn import_lines_report_every_bad_line_by_number() {
+        let file = "{\"question\": \"A?\", \"answer\": \"a\"}\n\
+                    nie json\n\
+                    {\"question\": \"B?\"}\n\
+                    {\"question\": \"C?\", \"answer\": \" \"}\n\
+                    {\"id\": \" \", \"question\": \"D?\", \"answer\": \"d\"}\n\
+                    {\"question\": \"E?\", \"answer\": \"e\", \"tags\": [\"a,b\"]}";
+        let bad = |line, error: &str| BadLine { line, error: error.into() };
+        assert_eq!(
+            import_lines(file).unwrap_err(),
+            vec![
+                bad(2, "invalid json"),
+                bad(3, "invalid json"),
+                bad(4, "invalid answer"),
+                bad(5, "invalid id"),
+                bad(6, "invalid tags"),
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    async fn an_export_imports_back_unchanged(pool: PgPool) {
+        let input = |question: &str, tags: &[&str]| QuestionInput {
+            question: question.into(),
+            answer: "tak".into(),
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+        };
+        db::create(&pool, input("A?", &["sport"])).await.unwrap();
+        db::create(&pool, input("B?", &[])).await.unwrap();
+        let before = db::export(&pool, &ListFilter::default()).await.unwrap();
+        let file = questions_jsonl(db::export(&pool, &ListFilter::default()).await.unwrap()).unwrap();
+
+        let report = db::import(&pool, import_lines(&file).unwrap()).await.unwrap();
+        assert_eq!(report, ImportReport { added: 0, updated: 2, skipped: 0 });
+        let after = db::export(&pool, &ListFilter::default()).await.unwrap();
+        let rows =
+            |qs: &[AdminQuestion]| qs.iter().map(|q| (q.id.clone(), q.question.clone(), q.tags.clone())).collect::<Vec<_>>();
+        assert_eq!(rows(&after), rows(&before));
     }
 }

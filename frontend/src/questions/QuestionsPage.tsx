@@ -18,6 +18,7 @@ import {
   type AdminQuestion,
   type Page,
 } from "./api";
+import { ImportButton } from "./ImportButton";
 import { Pager } from "./Pager";
 import { QuestionForm } from "./QuestionForm";
 import { TAG_LIST_ID } from "./TagInput";
@@ -109,6 +110,14 @@ export function QuestionsPage() {
         <Link className="secondary" to="/questions/tags">
           {t("questions.tagsLink")}
         </Link>
+        {canEdit && (
+          <ImportButton
+            onImported={() => {
+              reload();
+              reloadChoices(); // imported lines may bring new tags
+            }}
+          />
+        )}
         {canEdit && (
           <button className="primary" type="button" onClick={() => setAdding(true)}>
             {t("questions.add")}

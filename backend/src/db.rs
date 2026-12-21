@@ -181,29 +181,56 @@ async fn admin_question(tx: &mut sqlx::PgConnection, id: &str) -> Result<AdminQu
     sqlx::query_as(&format!("SELECT {ADMIN_COLUMNS} FROM questions WHERE id = $1")).bind(id).fetch_one(tx).await
 }
 
-/// Adds a question with its tags; its id is the hash of its text, or of `text#2`, `text#3`, … when
-/// that id is still held by a question whose text was since edited.
-pub async fn create(pool: &PgPool, input: QuestionInput) -> Result<AdminQuestion, DbError> {
-    let input = input.validated()?;
-    let mut tx = pool.begin().await?;
-    let mut id = question_id(&input.question);
+async fn id_taken(tx: &mut sqlx::PgConnection, id: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM questions WHERE id = $1)").bind(id).fetch_one(tx).await
+}
+
+/// The id of a new question: the hash of its text, or of `text#2`, `text#3`, … when that id is still held by a
+/// question whose text was since edited.
+async fn free_id(tx: &mut sqlx::PgConnection, question: &str) -> Result<String, sqlx::Error> {
+    let mut id = question_id(question);
     for n in 2.. {
-        let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM questions WHERE id = $1)")
-            .bind(&id)
-            .fetch_one(&mut *tx)
-            .await?;
-        if !taken {
+        if !id_taken(&mut *tx, &id).await? {
             break;
         }
-        id = question_id(&format!("{}#{n}", input.question));
+        id = question_id(&format!("{question}#{n}"));
     }
+    Ok(id)
+}
+
+/// Inserts a question (already validated) with its tags under `id`.
+async fn insert(tx: &mut sqlx::PgConnection, id: &str, input: &QuestionInput) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO questions (id, question, answer) VALUES ($1, $2, $3)")
-        .bind(&id)
+        .bind(id)
         .bind(&input.question)
         .bind(&input.answer)
         .execute(&mut *tx)
         .await?;
-    replace_tags(&mut tx, &id, &input.tags).await?;
+    replace_tags(tx, id, &input.tags).await
+}
+
+/// Overwrites a question's text, answer and tags (already validated); false when there is no question `id`.
+async fn overwrite(tx: &mut sqlx::PgConnection, id: &str, input: &QuestionInput) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query("UPDATE questions SET question = $2, answer = $3, updated_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(&input.question)
+        .bind(&input.answer)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if updated == 0 {
+        return Ok(false);
+    }
+    replace_tags(tx, id, &input.tags).await?;
+    Ok(true)
+}
+
+/// Adds a question with its tags, under the id `free_id` gives it.
+pub async fn create(pool: &PgPool, input: QuestionInput) -> Result<AdminQuestion, DbError> {
+    let input = input.validated()?;
+    let mut tx = pool.begin().await?;
+    let id = free_id(&mut tx, &input.question).await?;
+    insert(&mut tx, &id, &input).await?;
     let created = admin_question(&mut tx, &id).await?;
     tx.commit().await?;
     Ok(created)
@@ -213,20 +240,77 @@ pub async fn create(pool: &PgPool, input: QuestionInput) -> Result<AdminQuestion
 pub async fn update(pool: &PgPool, id: &str, input: QuestionInput) -> Result<AdminQuestion, DbError> {
     let input = input.validated()?;
     let mut tx = pool.begin().await?;
-    let updated = sqlx::query("UPDATE questions SET question = $2, answer = $3, updated_at = now() WHERE id = $1")
-        .bind(id)
-        .bind(&input.question)
-        .bind(&input.answer)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    if updated == 0 {
+    if !overwrite(&mut tx, id, &input).await? {
         return Err(DbError::NotFound);
     }
-    replace_tags(&mut tx, id, &input.tags).await?;
     let question = admin_question(&mut tx, id).await?;
     tx.commit().await?;
     Ok(question)
+}
+
+/// One line of an imported `questions.jsonl`, in the format the export writes; other fields are ignored.
+#[derive(Debug, Deserialize)]
+pub struct ImportLine {
+    /// Absent: a new question, with the id `free_id` gives it.
+    pub id: Option<String>,
+    #[serde(flatten)]
+    pub input: QuestionInput,
+}
+
+impl ImportLine {
+    /// Like `QuestionInput::validated`; an `id` must also be non-blank (it is trimmed).
+    pub fn validated(self) -> Result<ImportLine, DbError> {
+        let id = match self.id.map(|id| id.trim().to_string()) {
+            Some(id) if id.is_empty() => return Err(DbError::Invalid("id")),
+            id => id,
+        };
+        Ok(ImportLine { id, input: self.input.validated()? })
+    }
+}
+
+/// What an import did, line by line.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct ImportReport {
+    pub added: usize,
+    /// Lines whose id belongs to an existing question, which they overwrote.
+    pub updated: usize,
+    /// Lines whose question text another question already has (also an earlier line of the file).
+    pub skipped: usize,
+}
+
+/// Imports validated lines in one transaction, so a failure leaves the questions as they were. A line with the id
+/// of an existing question overwrites it; any other line adds a question (under its own id, if it has one), unless
+/// its text is already taken.
+pub async fn import(pool: &PgPool, lines: Vec<ImportLine>) -> Result<ImportReport, DbError> {
+    let mut tx = pool.begin().await?;
+    let mut report = ImportReport::default();
+    for ImportLine { id, input } in lines {
+        let holder: Option<String> = sqlx::query_scalar("SELECT id FROM questions WHERE question = $1")
+            .bind(&input.question)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let existing = match &id {
+            Some(id) if id_taken(&mut tx, id).await? => Some(id.as_str()),
+            _ => None,
+        };
+        match (existing, holder) {
+            (Some(id), holder) if holder.as_deref().is_none_or(|h| h == id) => {
+                overwrite(&mut tx, id, &input).await?;
+                report.updated += 1;
+            }
+            (_, Some(_)) => report.skipped += 1,
+            (_, None) => {
+                let id = match id {
+                    Some(id) => id,
+                    None => free_id(&mut tx, &input.question).await?,
+                };
+                insert(&mut tx, &id, &input).await?;
+                report.added += 1;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(report)
 }
 
 pub async fn delete(pool: &PgPool, id: &str) -> Result<(), DbError> {
@@ -637,6 +721,48 @@ mod tests {
         let sport = ListFilter { tag: Some("sport".into()), ..filter("", 1, 50) };
         assert_eq!(questions(&pool, sport).await, ["A?", "C?"]);
         assert_eq!(questions(&pool, filter("d", 1, 50)).await, ["D?"]);
+    }
+
+    fn line(id: Option<&str>, question: &str, answer: &str, tags: &[&str]) -> ImportLine {
+        ImportLine { id: id.map(str::to_string), input: tagged(question, answer, tags) }
+    }
+
+    #[sqlx::test]
+    async fn import_adds_updates_by_id_and_skips_taken_texts(pool: PgPool) {
+        let kept = create(&pool, tagged("A?", "a", &["sport"])).await.unwrap();
+        let lines = vec![
+            line(Some(&kept.id), "A, poprawione?", "a2", &["historia"]), // overwrites A
+            line(None, "B?", "b", &["nowy"]),                             // added under the hash of its text
+            line(Some("own-id"), "C?", "c", &[]),                         // added under its own id
+            line(None, "B?", "inna", &[]),                                // text taken by an earlier line
+            line(Some("other"), "C?", "c", &[]),                          // text taken, unknown id
+        ];
+        let report = import(&pool, lines).await.unwrap();
+        assert_eq!(report, ImportReport { added: 2, updated: 1, skipped: 2 });
+
+        let rows: Vec<_> = export(&pool, &ListFilter::default())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|q| (q.id, q.question, q.answer, q.tags))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (kept.id, "A, poprawione?".into(), "a2".into(), strings(&["historia"])),
+                (question_id("B?"), "B?".into(), "b".into(), strings(&["nowy"])),
+                ("own-id".into(), "C?".into(), "c".into(), vec![]),
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    async fn import_does_not_let_an_update_take_another_questions_text(pool: PgPool) {
+        create(&pool, input("A?", "a")).await.unwrap();
+        let b = create(&pool, input("B?", "b")).await.unwrap();
+        let report = import(&pool, vec![line(Some(&b.id), "A?", "zmiana", &[])]).await.unwrap();
+        assert_eq!(report, ImportReport { added: 0, updated: 0, skipped: 1 });
+        assert_eq!(get_question(&pool, &b.id).await.unwrap().unwrap().question, "B?");
     }
 
     #[sqlx::test]
