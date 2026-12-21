@@ -135,7 +135,7 @@ fn autotag_schema(known: &[TagInfo]) -> serde_json::Value {
 
 /// Tags for the question, chosen by the LLM from `known`.
 pub async fn suggest_tags(state: &AppState, draft: &Draft, known: &[TagInfo]) -> anyhow::Result<TagSuggestion> {
-    let reply: TagSuggestion = llm_json(state, &autotag_prompt(draft, known), autotag_schema(known)).await?;
+    let reply: TagSuggestion = llm_json(state.judge.as_ref(), &autotag_prompt(draft, known), autotag_schema(known)).await?;
     Ok(reply.checked(known))
 }
 
@@ -191,7 +191,7 @@ fn check_schema() -> serde_json::Value {
 }
 
 pub async fn check(state: &AppState, draft: &Draft) -> anyhow::Result<CheckReport> {
-    let reply: CheckReport = llm_json(state, &check_prompt(draft), check_schema()).await?;
+    let reply: CheckReport = llm_json(state.judge.as_ref(), &check_prompt(draft), check_schema()).await?;
     Ok(reply.checked(draft))
 }
 
@@ -237,7 +237,7 @@ fn rephrase_schema() -> serde_json::Value {
 }
 
 pub async fn rephrase(state: &AppState, draft: &Draft) -> anyhow::Result<Rephrasings> {
-    let reply: Rephrasings = llm_json(state, &rephrase_prompt(draft), rephrase_schema()).await?;
+    let reply: Rephrasings = llm_json(state.judge.as_ref(), &rephrase_prompt(draft), rephrase_schema()).await?;
     Ok(reply.checked(draft))
 }
 
