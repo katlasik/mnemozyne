@@ -16,7 +16,8 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 6. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
 7. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
 8. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
-9. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
+9. W przypadku nazw własnych literę "c" w nazwie najczęściej wymawiamy jako "k".
+10. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
 </instructions>
 
 <pronunciation_dictionary>
@@ -43,6 +44,14 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
     <entry>
         <word>Marshalla</word>
         <pronunciation>Marszala</pronunciation>
+    </entry>
+    <entry>
+        <word>Dracula</word>
+        <pronunciation>Drakula</pronunciation>
+    </entry>
+    <entry>
+        <word>Rosemary</word>
+        <pronunciation>Rozmary</pronunciation>
     </entry>
 </pronunciation_dictionary>
 
