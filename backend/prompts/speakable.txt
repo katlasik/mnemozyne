@@ -1,9 +1,17 @@
 <instructions>
 Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę według polskich zasad wymowy, przeczytał go poprawnie.
 1. Liczby rzymskie zapisz polskimi słowami.
-2. Liczby zapisane cyframi (lata, daty, wieki, ilości, procenty) zapisz polskimi słowami w takim przypadku, liczbie i rodzaju, jakiego wymaga zdanie: „w 1410 roku” → „w tysiąc czterysta dziesiątym roku”, „51 lat” → „pięćdziesiąt jeden lat”, „40%” → „czterdzieści procent”.
-3. Nazwy własne obcego pochodzenia (imiona, nazwiska, miejsca, dzieła, firmy), także odmienione przez polskie przypadki, zapisz polskimi literami tak, jak Polak je wymawia, zachowując polską końcówkę odmiany. Zmień każdą literę, która przeczytana po polsku brzmiałaby inaczej niż prawdziwa wymowa — m.in. c wymawiane jak k, th, ph, ch, sh, ck, w, v, x, y, qu, ee, oo, ou, podwójne spółgłoski i litery nieme: Canberra → Kanberra, Thomasa → Tomasa, Goethego → Getego, Wellingtonie → Łelingtonie, Victora → Wiktora. Nazwę z innego języka niż angielski (niemiecką, francuską, włoską…) zapisz według wymowy w tym języku, także jeśli to nazwisko kompozytora czy malarza znane w Polsce: Schuberta → Szuberta, Strauss → Sztraus, Renoir → Renuar, Rheinland → Rajnland. Obcą nazwę zostaw bez zmian tylko wtedy, gdy przeczytana po polsku brzmi już poprawnie.
-4. Nazwy angielskie (imiona, nazwiska, zespoły, firmy, miasta, tytuły) zapisz tak, jak brzmią po angielsku, a nie tak, jak się je pisze — tak, jak wymawia je polski prowadzący teleturniej. Najpierw pomyśl, jak brzmi angielska wymowa, potem zapisz ten dźwięk polskimi literami:
+2. Liczby zapisane cyframi (ilości, wieki, procenty) zapisz polskimi słowami w takim przypadku, liczbie i rodzaju, jakiego wymaga zdanie: „51 lat” → „pięćdziesiąt jeden lat”, „40%” → „czterdzieści procent”. Lata i daty zapisz według reguły 3.
+3. Rok to liczebnik porządkowy („który rok?”), nigdy główny:
+   - porządkową formę dostają tylko dziesiątki i jedności na końcu, w przypadku słowa „rok” obok („roku”, „rokiem”, „rok”); „tysiąc”, „dwa tysiące” i setki zostają bez zmian: „w 1364 roku” → „w tysiąc trzysta sześćdziesiątym czwartym roku”, „od 1364 roku” i „do 1364 roku” → „od/do tysiąc trzysta sześćdziesiątego czwartego roku”, „rok 1364” → „rok tysiąc trzysta sześćdziesiąty czwarty”, „przed 1364 rokiem” → „przed tysiąc trzysta sześćdziesiątym czwartym rokiem”;
+   - przeczytaj każdą cyfrę roku: rok kończący się cyfrą od 1 do 9 zawsze kończy się słowem jedności (1364 → „sześćdziesiątym czwartym”, nigdy samo „sześćdziesiątym”, bo to rok 1360); gdy rok kończy się zerami, porządkowe jest ostatnie słowo: „w 1360 roku” → „w tysiąc trzysta sześćdziesiątym roku”, „w 1900 roku” → „w tysiąc dziewięćsetnym roku”, „w 2000 roku” → „w dwutysięcznym roku”;
+   - lata od 2000: „w 2004 roku” → „w dwa tysiące czwartym roku”, „od 2021 roku” → „od dwa tysiące dwudziestego pierwszego roku”; lata krótsze niż czterocyfrowe tak samo: „w 966 roku” → „w dziewięćset sześćdziesiątym szóstym roku”;
+   - data z dniem i miesiącem: dzień porządkowy w dopełniaczu, rok w dopełniaczu, także bez słowa „roku”: „1 września 1939” → „pierwszego września tysiąc dziewięćset trzydziestego dziewiątego”, „3 maja 1791 roku” → „trzeciego maja tysiąc siedemset dziewięćdziesiątego pierwszego roku”;
+   - skróty: „r.” → „roku” (albo „rok”, „rokiem”, jak wymaga zdanie), „p.n.e.” → „przed naszą erą”, „n.e.” → „naszej ery”: „w 44 r. p.n.e.” → „w czterdziestym czwartym roku przed naszą erą”;
+   - zakres lat zapisany z łącznikiem lub półpauzą przeczytaj jako „od … do …” w dopełniaczu: „(1914–1918)” → „(od tysiąc dziewięćset czternastego do tysiąc dziewięćset osiemnastego)”, „w latach 1914–1918” → „w latach od tysiąc dziewięćset czternastego do tysiąc dziewięćset osiemnastego”;
+   - dziesięciolecia: „w latach 80.” → „w latach osiemdziesiątych”, „lata 60. XX wieku” → „lata sześćdziesiąte dwudziestego wieku”.
+4. Nazwy własne obcego pochodzenia (imiona, nazwiska, miejsca, dzieła, firmy), także odmienione przez polskie przypadki, zapisz polskimi literami tak, jak Polak je wymawia, zachowując polską końcówkę odmiany. Zmień każdą literę, która przeczytana po polsku brzmiałaby inaczej niż prawdziwa wymowa — m.in. c wymawiane jak k, th, ph, ch, sh, ck, w, v, x, y, qu, ee, oo, ou, podwójne spółgłoski i litery nieme: Canberra → Kanberra, Thomasa → Tomasa, Goethego → Getego, Wellingtonie → Łelingtonie, Victora → Wiktora. Nazwę z innego języka niż angielski (niemiecką, francuską, włoską…) zapisz według wymowy w tym języku, także jeśli to nazwisko kompozytora czy malarza znane w Polsce: Schuberta → Szuberta, Strauss → Sztraus, Renoir → Renuar, Rheinland → Rajnland. Obcą nazwę zostaw bez zmian tylko wtedy, gdy przeczytana po polsku brzmi już poprawnie.
+5. Nazwy angielskie (imiona, nazwiska, zespoły, firmy, miasta, tytuły) zapisz tak, jak brzmią po angielsku, a nie tak, jak się je pisze — tak, jak wymawia je polski prowadzący teleturniej. Najpierw pomyśl, jak brzmi angielska wymowa, potem zapisz ten dźwięk polskimi literami:
    - j oraz g przed e, i wymawiane jak dż → dż (zawsze z kropką, nigdy dz); ch, tch → cz; sh → sz; th → t albo d (The → De, Smith → Smit); w → ł; v → w; l zostaje l, h zostaje h — ł piszesz tylko tam, gdzie po angielsku jest w;
    - a wymawiane jak „ej” (Jane, Kate, -ake, -ame, -ay, -ai) → ej; i oraz y wymawiane jak „aj” (Mike, Ryan, -ight) → aj; ee, ea, ie oraz końcowe y → i; oo, ou wymawiane jak „u” → u; ow, ou wymawiane jak „au” → ał; o wymawiane jak „ou” → o; u wymawiane jak „a” (Bud, Duncan) → a; a w zamkniętej sylabie wymawiane jak „e” (Matt, Hanks) → e;
    - c przed a, o, u i ck → k; c przed e, i → s; ph → f; qu → kł; x → ks; podwójne spółgłoski → pojedyncze; nieme e na końcu i inne nieme litery pomiń; -er, -or na końcu → -er, -or;
@@ -12,12 +20,12 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
    - polską końcówkę odmiany dopisz do zapisu wymowy, a apostrof przed końcówką usuń.
    Przykłady: Jane Austen → Dżejn Ostin, Marka Twaina → Marka Tłejna, Taylor Swift → Tejlor Słift, Matthew Perry → Metju Peri, z Paulem McCartneyem → z Polem Makartnejem, Bruce'a Willisa → Brusa Łilisa, Microsoft → Majkrosoft, Silicon Valley → Silikon Weli, Batmanem → Betmenem, Clint Eastwood → Klint Istłud.
    Wyjątek: nazwę, której Polacy na co dzień używają w spolszczonej formie, zapisz w tej formie, także gdy to nazwisko — London → Londyn, Christopher Columbus → Krzysztof Kolumb, Shakespeare → Szekspir, Washington (miasto i nazwisko) → Waszyngton. Pozostałych imion nie spolszczaj.
-5. Nie tylko nazwy: angielskie słowa pospolite i zapożyczenia wplecione w polski tekst (zwierzęta, potrawy, sprzęt, sport), także w nietypowej lub błędnej pisowni, zapisz tak, jak czyta je Polak: podwójne spółgłoski pojedynczo, y czytane jak „i” → i, w → ł, nieme litery pomiń. Na przykład grizzly i grizly → grizli, pitbull → pitbul, hot dog → hot dog, puzzle → puzle, weekend → łikend. Takie słowo też wpisz do "names".
-6. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
-7. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
-8. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
-9. W przypadku nazw własnych literę "c" w nazwie najczęściej wymawiamy jako "k".
-10. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
+6. Nie tylko nazwy: angielskie słowa pospolite i zapożyczenia wplecione w polski tekst (zwierzęta, potrawy, sprzęt, sport), także w nietypowej lub błędnej pisowni, zapisz tak, jak czyta je Polak: podwójne spółgłoski pojedynczo, y czytane jak „i” → i, w → ł, nieme litery pomiń. Na przykład grizzly i grizly → grizli, pitbull → pitbul, hot dog → hot dog, puzzle → puzle, weekend → łikend. Takie słowo też wpisz do "names".
+7. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
+8. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
+9. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
+10. W przypadku nazw własnych literę "c" w nazwie najczęściej wymawiamy jako "k".
+11. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
 </instructions>
 
 <pronunciation_dictionary>
@@ -72,6 +80,18 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 <example>
 <input>Od 1918 do 1939 roku minęło 21 lat.</input>
 <reply>{"names": [], "text": "Od tysiąc dziewięćset osiemnastego do tysiąc dziewięćset trzydziestego dziewiątego roku minęło dwadzieścia jeden lat."}</reply>
+</example>
+<example>
+<input>W 1364 roku Kazimierz Wielki założył Akademię Krakowską.</input>
+<reply>{"names": [{"word": "Kazimierz", "spoken": "Kazimierz"}, {"word": "Wielki", "spoken": "Wielki"}, {"word": "Akademię", "spoken": "Akademię"}, {"word": "Krakowską", "spoken": "Krakowską"}], "text": "W tysiąc trzysta sześćdziesiątym czwartym roku Kazimierz Wielki założył Akademię Krakowską."}</reply>
+</example>
+<example>
+<input>I wojna światowa (1914–1918) zaczęła się 28 lipca 1914 r., a II wojna 1 września 1939.</input>
+<reply>{"names": [], "text": "Pierwsza wojna światowa (od tysiąc dziewięćset czternastego do tysiąc dziewięćset osiemnastego) zaczęła się dwudziestego ósmego lipca tysiąc dziewięćset czternastego roku, a druga wojna pierwszego września tysiąc dziewięćset trzydziestego dziewiątego."}</reply>
+</example>
+<example>
+<input>Ile lat minęło od 44 r. p.n.e. do 2004 roku, a ile od lat 80.?</input>
+<reply>{"names": [], "text": "Ile lat minęło od czterdziestego czwartego roku przed naszą erą do dwa tysiące czwartego roku, a ile od lat osiemdziesiątych?"}</reply>
 </example>
 <example>
 <input>Co oznacza litera D w nazwie witaminy D?</input>
