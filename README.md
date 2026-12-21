@@ -139,6 +139,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
+| `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.

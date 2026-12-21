@@ -113,14 +113,19 @@ impl Jwt {
     }
 }
 
+/// The attributes of the token cookie; `secure` (COOKIE_SECURE) keeps the browser from sending it over plain HTTP.
+fn cookie_attributes(secure: bool) -> &'static str {
+    if secure { "HttpOnly; SameSite=Strict; Path=/; Secure" } else { "HttpOnly; SameSite=Strict; Path=/" }
+}
+
 /// `Set-Cookie` value that stores `token` for the token's lifetime.
-fn session_cookie(token: &str) -> String {
-    format!("{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={TOKEN_LIFETIME_SECS}")
+fn session_cookie(token: &str, secure: bool) -> String {
+    format!("{COOKIE_NAME}={token}; {}; Max-Age={TOKEN_LIFETIME_SECS}", cookie_attributes(secure))
 }
 
 /// `Set-Cookie` value that makes the browser drop the token.
-fn cleared_cookie() -> String {
-    format!("{COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0")
+fn cleared_cookie(secure: bool) -> String {
+    format!("{COOKIE_NAME}=; {}; Max-Age=0", cookie_attributes(secure))
 }
 
 /// The non-empty value of the cookie `name` from the request's `Cookie` header(s).
@@ -236,12 +241,17 @@ struct Profile {
 }
 
 /// Status, the cookie for `user_id` and `{name}`.
-fn logged_in(status: StatusCode, jwt: &Jwt, user_id: i64, name: String) -> Result<impl IntoResponse, StatusCode> {
-    let token = jwt.issue(user_id).map_err(|e| {
+fn logged_in(
+    status: StatusCode,
+    state: &AppState,
+    user_id: i64,
+    name: String,
+) -> Result<impl IntoResponse, StatusCode> {
+    let token = state.jwt.issue(user_id).map_err(|e| {
         eprintln!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok((status, [(header::SET_COOKIE, session_cookie(&token))], Json(NameResponse { name })))
+    Ok((status, [(header::SET_COOKIE, session_cookie(&token, state.cookie_secure))], Json(NameResponse { name })))
 }
 
 /// A format check only (is it shaped like an address?), not a test that the mailbox exists:
@@ -266,9 +276,9 @@ fn valid_name(name: &str) -> bool {
 
 /// `201 {name}` with the login cookie for a new account, or 409 `{"error": "email_taken" | "name_taken"}`
 /// when another account has the e-mail or the name.
-fn created_user(created: Result<i64, NewUserError>, jwt: &Jwt, name: String) -> Response {
+fn created_user(created: Result<i64, NewUserError>, state: &AppState, name: String) -> Response {
     match created {
-        Ok(id) => match logged_in(StatusCode::CREATED, jwt, id, name) {
+        Ok(id) => match logged_in(StatusCode::CREATED, state, id, name) {
             Ok(response) => response.into_response(),
             Err(status) => status.into_response(),
         },
@@ -289,7 +299,7 @@ async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration
         eprintln!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state.jwt, name))
+    Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state, name))
 }
 
 /// The user to log in if the password matches, and the hash to check it against. An unknown e-mail checks the
@@ -307,13 +317,13 @@ async fn login(State(state): State<Arc<AppState>>, Json(c): Json<Credentials>) -
     let (user, hash) = login_target(user);
     let password_ok = blocking(move || verify_password(&c.password, &hash)).await?;
     match user {
-        Some((id, name)) if password_ok => logged_in(StatusCode::OK, &state.jwt, id, name),
+        Some((id, name)) if password_ok => logged_in(StatusCode::OK, &state, id, name),
         _ => Err(StatusCode::UNAUTHORIZED),
     }
 }
 
-async fn logout() -> impl IntoResponse {
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie())])
+async fn logout(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie(state.cookie_secure))])
 }
 
 /// The user's name; 401 if the token names a user that no longer exists.
@@ -380,7 +390,7 @@ async fn delete_account(
     if !deleted {
         return Err(StatusCode::BAD_REQUEST);
     }
-    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie())]))
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie(state.cookie_secure))]))
 }
 
 async fn profile(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Profile>, StatusCode> {
@@ -518,7 +528,19 @@ mod tests {
 
     #[test]
     fn cookies_are_http_only_strict_and_expire_with_the_token() {
-        assert_eq!(session_cookie("t.o.k"), "mnemozyne_token=t.o.k; HttpOnly; SameSite=Strict; Path=/; Max-Age=7200");
-        assert_eq!(cleared_cookie(), "mnemozyne_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+        assert_eq!(
+            session_cookie("t.o.k", false),
+            "mnemozyne_token=t.o.k; HttpOnly; SameSite=Strict; Path=/; Max-Age=7200"
+        );
+        assert_eq!(cleared_cookie(false), "mnemozyne_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+    }
+
+    #[test]
+    fn secure_cookies_are_never_sent_over_plain_http() {
+        assert_eq!(
+            session_cookie("t.o.k", true),
+            "mnemozyne_token=t.o.k; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=7200"
+        );
+        assert_eq!(cleared_cookie(true), "mnemozyne_token=; HttpOnly; SameSite=Strict; Path=/; Secure; Max-Age=0");
     }
 }

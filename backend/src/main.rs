@@ -109,6 +109,8 @@ struct AppState {
     piper_voice: String,
     transcriber: Transcriber,
     jwt: auth::Jwt,
+    /// Mark the login cookie `Secure` (COOKIE_SECURE).
+    cookie_secure: bool,
     /// Set once the LLM answered the warm-up question (`warm_up_llm`).
     llm_ready: AtomicBool,
 }
@@ -213,6 +215,7 @@ async fn main() -> anyhow::Result<()> {
         piper_voice: config.piper_voice,
         transcriber,
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
+        cookie_secure: config.cookie_secure,
         llm_ready: AtomicBool::new(false),
     });
 
