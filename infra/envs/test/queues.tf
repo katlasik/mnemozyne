@@ -13,11 +13,13 @@ locals {
   long_poll    = 20
   # Attempts before a job goes to the dead-letter queue
   job_attempts = 3
+  # Failed jobs are kept a week for a look
+  dlq_retention = 7 * 24 * 3600
 }
 
 resource "aws_sqs_queue" "jobs_dlq" {
   name                      = "${local.prefix}-jobs-dlq"
-  message_retention_seconds = 7 * 24 * 3600
+  message_retention_seconds = local.dlq_retention
   max_message_size          = local.job_max_size
   sqs_managed_sse_enabled   = true
 }
