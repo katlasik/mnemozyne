@@ -10,7 +10,7 @@ variable "vpc_name" {
 }
 
 variable "basic_auth" {
-  description = "Put the Caddy password sidecar in front of the app (ADR 0019); needs /mnemozyne/<name>/basic-auth-hash in SSM"
+  description = "Put the Caddy password sidecar in front of the app (ADR 0019); needs /mnemozyne/<name>/basic-auth-password in SSM"
   type        = bool
 }
 

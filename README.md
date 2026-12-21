@@ -278,20 +278,20 @@ only when production launches; previews use their own password under `/mnemozyne
 workflows fail when one is missing, so no test or preview ever runs without the password check.
 
 Run [`scripts/set-basic-auth.sh`](scripts/set-basic-auth.sh) once per environment, in CloudShell or with an admin
-profile (the `terraform-plan` role can't read these, by design). It needs `htpasswd` (`apache2-utils` or `httpd-tools`):
+profile (the `terraform-plan` role can't read these, by design). It needs only the AWS CLI and `openssl`:
 
 ```sh
 ./mnemozyne/scripts/set-basic-auth.sh test
 ./mnemozyne/scripts/set-basic-auth.sh preview
 ```
 
-It generates a random password, stores it and its bcrypt hash (for Caddy) as `basic-auth-password` and
-`basic-auth-hash`, and prints the password once so you can share it with testers. It skips an environment that
-already has one; add `--rotate` to replace it.
+It generates a random password, stores it as `basic-auth-password` and prints it once so you can share it with
+testers. It skips an environment that already has one; add `--rotate` to replace it. A new password takes effect
+on the next deploy.
 
-The test and preview app tasks run the [`caddy/`](caddy/) sidecar, which gets `basic-auth-hash` as `BASIC_AUTH_HASH`,
-asks for user `mnemozyne` and that password, and proxies to the app on `localhost:3000`. It refuses to start without
-the hash.
+The test and preview app tasks run the [`caddy/`](caddy/) sidecar, which gets `basic-auth-password` as
+`BASIC_AUTH_PASSWORD`, hashes it with `caddy hash-password` when it starts (ADR 0025), asks for user `mnemozyne` and
+that password, and proxies to the app on `localhost:3000`. It refuses to start without the password.
 
 The server's own settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS
 today: the judge is a local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task

@@ -126,7 +126,7 @@ locals {
         image            = local.image["caddy"]
         essential        = true
         portMappings     = [{ containerPort = local.caddy_port, protocol = "tcp" }]
-        secrets          = [{ name = "BASIC_AUTH_HASH", valueFrom = "${local.ssm_prefix}/basic-auth-hash" }]
+        secrets          = [{ name = "BASIC_AUTH_PASSWORD", valueFrom = "${local.ssm_prefix}/basic-auth-password" }]
         dependsOn        = [{ containerName = "app", condition = "START" }]
         logConfiguration = local.log_options["caddy"]
       },
