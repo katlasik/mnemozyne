@@ -1,0 +1,158 @@
+// Log in with e-mail and password, or create an account (player name, e-mail, password) on the same page.
+
+import { useState, type FormEvent } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
+
+import { Header } from "../Header";
+import { HttpError, login, register, type Registration } from "./api";
+import { useSession } from "./session";
+
+/** The server's limits on registration (it answers 400 when they are broken). */
+export const MAX_NAME_CHARS = 50;
+export const MIN_PASSWORD_CHARS = 6;
+export const MAX_EMAIL_CHARS = 254;
+
+export type Mode = "login" | "register";
+
+export type ErrorKey =
+  | "login.errors.wrongCredentials"
+  | "login.errors.emailTaken"
+  | "login.errors.nameTaken"
+  | "login.errors.badEmail"
+  | "login.errors.emptyName"
+  | "login.errors.longName"
+  | "login.errors.shortPassword"
+  | "login.errors.failed";
+
+/**
+ * The server's format check of an e-mail (trimmed): at most `MAX_EMAIL_CHARS`, exactly one `@` with something
+ * on both sides, and a dot after the `@`.
+ */
+export function plausibleEmail(email: string): boolean {
+  const parts = email.split("@");
+  return (
+    [...email].length <= MAX_EMAIL_CHARS &&
+    parts.length === 2 &&
+    parts[0] !== "" &&
+    parts[1] !== "" &&
+    parts[1].includes(".")
+  );
+}
+
+/** The message for a 400 about the player name, if the name is what breaks the limits. */
+export function nameErrorKey(name: string): ErrorKey | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "login.errors.emptyName";
+  if ([...trimmed].length > MAX_NAME_CHARS) return "login.errors.longName";
+  return null;
+}
+
+/** Maps a failed login or registration to a message; for a 400 it tells which limit the input breaks. */
+export function authErrorKey(err: unknown, { email, name, password }: Registration): ErrorKey {
+  if (err instanceof HttpError) {
+    if (err.status === 401) return "login.errors.wrongCredentials";
+    if (err.status === 409) return err.code === "email_taken" ? "login.errors.emailTaken" : "login.errors.nameTaken";
+    if (err.status === 400) {
+      const nameError = nameErrorKey(name);
+      if (nameError) return nameError;
+      if (!plausibleEmail(email.trim())) return "login.errors.badEmail";
+      if ([...password].length < MIN_PASSWORD_CHARS) return "login.errors.shortPassword";
+    }
+  }
+  return "login.errors.failed";
+}
+
+const HEADINGS = {
+  login: "login.heading",
+  register: "login.registerHeading",
+} as const;
+
+const SUBMIT_LABELS = {
+  login: "account.logIn",
+  register: "login.register",
+} as const;
+
+export function LoginPage() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { setUser } = useSession();
+  const [mode, setMode] = useState<Mode>("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ErrorKey | null>(null);
+  const registering = mode === "register";
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const registration = { email, name, password };
+    setBusy(true);
+    setError(null);
+    try {
+      setUser(await (registering ? register(registration) : login({ email, password })));
+      navigate("/");
+    } catch (err) {
+      console.error(err);
+      setError(authErrorKey(err, registration));
+      setBusy(false);
+    }
+  }
+
+  function switchTo(next: Mode) {
+    setMode(next);
+    setError(null);
+  }
+
+  const switchButton = (next: Mode) => (
+    <button className="link" type="button" disabled={busy} onClick={() => switchTo(next)} />
+  );
+
+  return (
+    <main>
+      <Header back />
+      <form className="screen login-form" onSubmit={(e) => void submit(e)}>
+        <h2>{t(HEADINGS[mode])}</h2>
+        {registering && (
+          <label>
+            {t("login.name")}
+            <input value={name} autoComplete="nickname" autoFocus onChange={(e) => setName(e.target.value)} />
+          </label>
+        )}
+        <label>
+          {t("login.email")}
+          <input
+            type="email"
+            value={email}
+            autoComplete="email"
+            autoFocus={!registering}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <label>
+          {t("login.password")}
+          <input
+            type="password"
+            value={password}
+            autoComplete={registering ? "new-password" : "current-password"}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS, min: MIN_PASSWORD_CHARS })}</p>}
+        <div className="buttons">
+          <button className="primary" type="submit" disabled={busy}>
+            {t(SUBMIT_LABELS[mode])}
+          </button>
+        </div>
+        <p className="muted switch-mode">
+          {registering ? (
+            <Trans i18nKey="login.toLogin" components={{ switch: switchButton("login") }} />
+          ) : (
+            <Trans i18nKey="login.toRegister" components={{ switch: switchButton("register") }} />
+          )}
+        </p>
+      </form>
+    </main>
+  );
+}

@@ -1,0 +1,38 @@
+<instructions>
+Jesteś redaktorem pytań polskiego teleturnieju wiedzy: prowadzący czyta pytanie na głos, a gracz odpowiada ustnie. Sprawdź pytanie i odpowiedź wzorcową:
+1. Błąd merytoryczny: czy odpowiedź jest prawdziwa i naprawdę odpowiada na pytanie?
+2. Niejednoznaczność: czy pytanie ma więcej niż jedną poprawną odpowiedź, a wzorcowa podaje tylko jedną z nich?
+3. Zbyt ogólna odpowiedź: czy odpowiedź jest za mało konkretna, żeby jednoznacznie ocenić gracza?
+4. Język: literówki, błędy ortograficzne, gramatyczne lub niezręczne sformułowania w pytaniu albo w odpowiedzi.
+Zgłaszaj tylko problemy, których jesteś pewien. Brak znaku zapytania na końcu pytania to nie problem — nigdy go nie zgłaszaj. Kwestie stylu też nie, jeśli tekst jest poprawny.
+Błąd językowy zgłoś tylko wtedy, gdy umiesz wskazać konkretne błędne słowo i jego poprawną formę. Sformułowanie poprawne, choć inne niż napisałbyś sam, to nie błąd.
+Każdy problem opisz w "problems" jednym krótkim zdaniem po polsku.
+Jeśli poprawiona odpowiedź usuwa problem, podaj ją w całości w "suggested_answer", w przeciwnym razie null. Tak samo "suggested_question" dla pytania. Poprawka zmienia jak najmniej.
+"valid" to true tylko wtedy, gdy nie ma żadnego problemu: "problems" jest wtedy pustą listą, a obie poprawki to null.
+</instructions>
+
+<json>
+Odpowiedz wyłącznie obiektem JSON z polami "problems", "suggested_answer", "suggested_question" i "valid":
+{"problems": [], "suggested_answer": null, "suggested_question": null, "valid": true}
+</json>
+
+<examples>
+<example>
+<question>Jakie miasto jest stolicą Australi?</question>
+<answer>Sydney</answer>
+<reply>{"problems": ["Literówka: „Australi” zamiast „Australii”.", "Błąd merytoryczny: stolicą Australii jest Canberra, nie Sydney."], "suggested_answer": "Canberra", "suggested_question": "Jakie miasto jest stolicą Australii?", "valid": false}</reply>
+</example>
+<example>
+<question>Jak nazywa się rzeka w Polsce?</question>
+<answer>Wisła</answer>
+<reply>{"problems": ["Pytanie ma wiele poprawnych odpowiedzi: w Polsce jest wiele rzek."], "suggested_answer": null, "suggested_question": "Jak nazywa się najdłuższa rzeka w Polsce?", "valid": false}</reply>
+</example>
+<example>
+<question>Kto napisał „Pana Tadeusza”?</question>
+<answer>Adam Mickiewicz</answer>
+<reply>{"problems": [], "suggested_answer": null, "suggested_question": null, "valid": true}</reply>
+</example>
+</examples>
+
+<question>{question}</question>
+<answer>{answer}</answer>

@@ -1,14 +1,19 @@
 mod admin;
+mod auth;
 mod config;
 mod db;
+mod stats;
 mod stt;
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use anyhow::{bail, Context};
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
     response::IntoResponse,
     routing::{any, get, post},
@@ -23,16 +28,29 @@ use tower_http::{
 use config::{Config, Llm};
 use stt::Transcriber;
 
-const ROUND_SIZE: usize = 40;
+/// Questions in a round when /api/questions is not given a count.
+const ROUND_SIZE: i64 = 40;
+/// Most questions /api/questions hands out at once.
+const MAX_ROUND_SIZE: i64 = 100;
 /// Longest recording accepted by /api/answer, in seconds.
 const MAX_AUDIO_SECS: usize = 15;
 /// Longest text accepted by /api/tts, in characters.
 const MAX_TTS_CHARS: usize = 1000;
+/// Longest note accepted by /api/reports, in characters (the frontend's MAX_REPORT_NOTE_CHARS).
+const MAX_REPORT_NOTE_CHARS: usize = 1000;
+/// Longest transcript or explanation accepted by /api/reports, in characters. Both come from the server, so this
+/// only stops forged requests.
+const MAX_REPORT_TEXT_CHARS: usize = 2000;
+/// Body limit of /api/reports. The recording travels as a JSON array of floats, up to ~25 bytes per sample, so
+/// MAX_AUDIO_SECS of it needs more than axum's default 2 MB.
+const MAX_REPORT_BYTES: usize = 8 * 1024 * 1024;
 /// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
 const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How often the LLM warm-up is retried while the LLM does not answer.
+const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
 /// Slots such as `{question}` are filled by `fill_prompt`.
 const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
@@ -65,7 +83,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 /// Serves the built single-page app. Unknown paths get index.html so client-side routes such as
-/// /admin work on reload. Vite puts a content hash in asset file names, so a rebuilt frontend is
+/// /questions work on reload. Vite puts a content hash in asset file names, so a rebuilt frontend is
 /// picked up on the next page load without restarting the server.
 fn frontend(dir: &str) -> SetResponseHeader<ServeDir<ServeFile>, header::HeaderValue> {
     let index = std::path::Path::new(dir).join("index.html");
@@ -90,8 +108,11 @@ struct AppState {
     piper_url: String,
     piper_voice: String,
     transcriber: Transcriber,
-    /// Where /api/reports saves the reports (INBOX_DIR).
-    inbox_dir: std::path::PathBuf,
+    jwt: auth::Jwt,
+    /// Mark the login cookie `Secure` (COOKIE_SECURE).
+    cookie_secure: bool,
+    /// Set once the LLM answered the warm-up question (`warm_up_llm`).
+    llm_ready: AtomicBool,
 }
 
 #[derive(Deserialize)]
@@ -121,7 +142,7 @@ struct JudgeResponse {
     explanation: Option<String>,
 }
 
-/// Dev tool: the player flags their last answer as mishandled and says what went wrong.
+/// The player flags their last answer as mishandled and says what went wrong.
 #[derive(Deserialize)]
 struct ReportRequest {
     question_id: String,
@@ -134,6 +155,22 @@ struct ReportRequest {
     /// The recording as sent to /api/answer: mono f32 at 16 kHz. Empty when there is none.
     #[serde(default)]
     audio: Vec<f32>,
+}
+
+/// Query string of /api/questions.
+#[derive(Deserialize)]
+struct RoundQuery {
+    /// 1 to MAX_ROUND_SIZE; ROUND_SIZE when absent.
+    count: Option<i64>,
+    /// Comma-separated; a question matches if it has any of them. All questions when absent or empty.
+    tags: Option<String>,
+}
+
+/// Query string of /api/answer.
+#[derive(Deserialize)]
+struct AnswerQuery {
+    /// The logged-in player's game to save the answer to.
+    game: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -177,29 +214,29 @@ async fn main() -> anyhow::Result<()> {
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
         transcriber,
-        inbox_dir: config.inbox_dir.into(),
+        jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
+        cookie_secure: config.cookie_secure,
+        llm_ready: AtomicBool::new(false),
     });
 
     let app = Router::new()
         .route("/api/questions", get(questions_handler))
+        .route("/api/tags", get(tags_handler))
+        .route("/api/status", get(status_handler))
         .route("/api/judge", post(judge_handler))
         .route("/api/answer/:id", post(answer_handler))
         .route("/api/tts", post(tts_handler))
-        .route("/api/reports", post(report_handler))
+        .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
         .merge(admin::router())
+        .merge(auth::router())
+        .merge(stats::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
         .fallback_service(frontend(&config.static_dir))
         .with_state(state.clone());
 
-    // load the judge model into memory now rather than on the first answer
-    let warm = state.clone();
-    tokio::spawn(async move {
-        let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
-        if let Err(e) = ask_judge(&warm, &probe, "cztery").await {
-            eprintln!("LLM warm-up failed: {e:#}");
-        }
-    });
+    // load the judge model into memory now rather than on the first answer; games start once it is in
+    tokio::spawn(warm_up_llm(state.clone()));
 
     println!(
         "Mnemozyne: {} questions in the database, whisper {whisper_model}, judge model {} — open http://{addr}",
@@ -272,11 +309,59 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
 
 async fn questions_handler(
     State(state): State<Arc<AppState>>,
+    Query(query): Query<RoundQuery>,
 ) -> Result<Json<Vec<PublicQuestion>>, StatusCode> {
-    Ok(Json(db::random_round(&state.db, ROUND_SIZE as i64).await.map_err(internal_error)?))
+    let count = query.count.unwrap_or(ROUND_SIZE);
+    if !(1..=MAX_ROUND_SIZE).contains(&count) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let tags = tag_list(query.tags.as_deref().unwrap_or_default());
+    Ok(Json(db::random_round(&state.db, count, &tags).await.map_err(internal_error)?))
 }
 
-/// 404 when the question is gone (e.g. deleted in the admin panel mid-round).
+/// The tags of a `tags=a,b` query parameter, trimmed; empty items are skipped.
+fn tag_list(raw: &str) -> Vec<String> {
+    raw.split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()
+}
+
+async fn tags_handler(State(state): State<Arc<AppState>>) -> Result<Json<Vec<db::TagCount>>, StatusCode> {
+    Ok(Json(db::tags(&state.db).await.map_err(internal_error)?))
+}
+
+/// Which services a game needs are up; the start screen waits for all of them. Whisper and the database need no
+/// entry: they are ready before the server takes requests.
+#[derive(Debug, PartialEq, Serialize)]
+struct ServiceStatus {
+    /// The LLM answered the warm-up question, so its model is loaded.
+    llm: bool,
+    /// Piper answers.
+    speech: bool,
+}
+
+async fn status_handler(State(state): State<Arc<AppState>>) -> Json<ServiceStatus> {
+    let llm = state.llm_ready.load(Ordering::Relaxed);
+    Json(ServiceStatus { llm, speech: reachable(&state.piper_url).await })
+}
+
+/// Asks the judge a warm-up question until the LLM answers (loading its model on the way), then marks it ready.
+/// Only the first failure is logged, so a stopped Ollama does not flood the log.
+async fn warm_up_llm(state: Arc<AppState>) {
+    let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
+    for attempt in 1.. {
+        match ask_judge(&state, &probe, "cztery").await {
+            Ok(_) => {
+                state.llm_ready.store(true, Ordering::Relaxed);
+                println!("LLM ready (model {})", state.llm.model());
+                return;
+            }
+            Err(e) if attempt == 1 => eprintln!("LLM not ready, retrying every {LLM_RETRY:?}: {e:#}"),
+            Err(_) => {}
+        }
+        tokio::time::sleep(LLM_RETRY).await;
+    }
+}
+
+/// 404 when the question is gone (e.g. deleted on the questions page mid-round).
 async fn find_question(state: &AppState, id: &str) -> Result<Question, StatusCode> {
     db::get_question(&state.db, id).await.map_err(internal_error)?.ok_or(StatusCode::NOT_FOUND)
 }
@@ -341,10 +426,13 @@ async fn judge_handler(
     Ok(Json(judge(&state, &q, &req.answer).await?))
 }
 
-/// Spoken answer: body is mono f32 little-endian PCM at 16 kHz.
+/// Spoken answer: body is mono f32 little-endian PCM at 16 kHz. With `?game=<id>` and a logged-in
+/// player, the judged answer is also saved to that game when it is theirs and unfinished.
 async fn answer_handler(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
+    Query(query): Query<AnswerQuery>,
+    user: Option<auth::AuthUser>,
     body: Bytes,
 ) -> Result<Json<AnswerResponse>, StatusCode> {
     let q = find_question(&state, &id).await?;
@@ -373,60 +461,53 @@ async fn answer_handler(
         transcript,
         q.answer
     );
+    if let (Some(auth::AuthUser(user_id)), Some(game_id)) = (user, query.game) {
+        // the player still gets the verdict when saving fails
+        match db::save_answer(&state.db, user_id, game_id, &q, &transcript, verdict.correct).await {
+            Ok(true) => {}
+            Ok(false) => eprintln!("answer not saved: game {game_id} is not user {user_id}'s or is finished"),
+            Err(e) => eprintln!("cannot save answer to game {game_id}: {e}"),
+        }
+    }
     Ok(Json(AnswerResponse { transcript, verdict }))
 }
 
-/// Dev tool: saves a report about the last answer to the inbox as `<time>-<question id>.json`, with the
-/// recording next to it as `.wav`. The question and reference answer come from the database.
+/// Saves a logged-in player's report about their last answer to the database, with the recording as a WAV file.
+/// The question and its expected answer come from the database, not from the request.
 async fn report_handler(
     State(state): State<Arc<AppState>>,
+    auth::AuthUser(user_id): auth::AuthUser,
     Json(req): Json<ReportRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE {
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
-    }
+    check_report(&req)?;
     let q = find_question(&state, &req.question_id).await?;
-    let now = chrono::Local::now();
-    let stem = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), q.id);
-    let report = report_json(&q, &req, &stem, &now.to_rfc3339());
-    let dir = state.inbox_dir.clone();
-    tokio::task::spawn_blocking(move || save_report(&dir, &stem, &report, &req.audio))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|e| {
-            eprintln!("cannot save report: {e:#}");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let report = db::NewReport {
+        question: &q,
+        user_id,
+        transcript: req.transcript.as_deref(),
+        correct: req.correct,
+        explanation: req.explanation.as_deref(),
+        note: req.note.trim(),
+        audio: (!req.audio.is_empty()).then(|| stt::wav_f32(&req.audio)),
+    };
+    let id = db::save_report(&state.db, report).await.map_err(internal_error)?;
+    println!("report {id} saved about question {} by user {user_id}", q.id);
     Ok(StatusCode::CREATED)
 }
 
-fn report_json(q: &Question, req: &ReportRequest, stem: &str, created_at: &str) -> serde_json::Value {
-    let has_audio = !req.audio.is_empty();
-    serde_json::json!({
-        "created_at": created_at,
-        "question_id": q.id,
-        "question": q.question,
-        "expected": q.answer,
-        "transcript": req.transcript,
-        "correct": req.correct,
-        "explanation": req.explanation,
-        "note": req.note.trim(),
-        "audio": has_audio.then(|| format!("{stem}.wav")),
-        "audio_secs": has_audio.then(|| req.audio.len() as f32 / stt::SAMPLE_RATE as f32),
-        "audio_rms": has_audio.then(|| stt::rms(&req.audio)),
-    })
-}
-
-fn save_report(dir: &std::path::Path, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    if !audio.is_empty() {
-        let wav = dir.join(format!("{stem}.wav"));
-        std::fs::write(&wav, stt::wav_f32(audio)).with_context(|| format!("cannot write {}", wav.display()))?;
+/// 400 for a blank note, 413 when a text or the recording is longer than its limit.
+fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
+    if req.note.trim().is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
     }
-    let json = dir.join(format!("{stem}.json"));
-    std::fs::write(&json, serde_json::to_string_pretty(report)? + "\n")
-        .with_context(|| format!("cannot write {}", json.display()))?;
-    println!("report saved: {}", json.display());
+    let too_long = |text: Option<&str>, max: usize| text.is_some_and(|t| t.chars().count() > max);
+    if too_long(Some(&req.note), MAX_REPORT_NOTE_CHARS)
+        || too_long(req.transcript.as_deref(), MAX_REPORT_TEXT_CHARS)
+        || too_long(req.explanation.as_deref(), MAX_REPORT_TEXT_CHARS)
+        || req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE
+    {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
     Ok(())
 }
 
@@ -498,7 +579,25 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), string_schema("text")).await?.text)
+    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), speakable_schema()).await?.text)
+}
+
+/// The rewritten text, preceded by every proper name with its spoken spelling. Listing the names first makes
+/// the model respell each one; asked for the text alone it left most foreign names as written. Only `text`
+/// is read.
+fn speakable_schema() -> serde_json::Value {
+    let name = serde_json::json!({
+        "type": "object",
+        "properties": { "word": { "type": "string" }, "spoken": { "type": "string" } },
+        "required": ["word", "spoken"],
+        "additionalProperties": false
+    });
+    serde_json::json!({
+        "type": "object",
+        "properties": { "names": { "type": "array", "items": name }, "text": { "type": "string" } },
+        "required": ["names", "text"],
+        "additionalProperties": false
+    })
 }
 
 /// One sentence stating the correct answer. The reference answer is authoritative: the model must not
@@ -512,8 +611,8 @@ fn judge_prompt(q: &Question, answer: &str) -> String {
     fill_prompt(JUDGE_PROMPT, &[("question", &q.question), ("answer", &q.answer), ("player_answer", answer)])
 }
 
-/// Rewrites text into the words a speech synthesizer should say (Roman numerals as words). Only for
-/// speech: what is shown on screen keeps the original text.
+/// Rewrites text into the words a speech synthesizer should say (numbers as words, foreign names in Polish
+/// spelling). Only for speech: what is shown on screen keeps the original text.
 fn speakable_prompt(text: &str) -> String {
     fill_prompt(SPEAKABLE_PROMPT, &[("text", text)])
 }
@@ -603,12 +702,60 @@ async fn post_json(
 mod tests {
     use super::*;
 
+    fn report(note: &str) -> ReportRequest {
+        ReportRequest {
+            question_id: "a1".into(),
+            transcript: Some("dzień dobry".into()),
+            correct: Some(false),
+            explanation: None,
+            note: note.into(),
+            audio: vec![0.0; stt::SAMPLE_RATE],
+        }
+    }
+
+    #[test]
+    fn a_report_is_accepted_up_to_its_limits() {
+        assert_eq!(check_report(&report("powiedziałem żeromski")), Ok(()));
+        let mut longest = report(&"ż".repeat(MAX_REPORT_NOTE_CHARS));
+        longest.transcript = Some("a".repeat(MAX_REPORT_TEXT_CHARS));
+        longest.explanation = Some("a".repeat(MAX_REPORT_TEXT_CHARS));
+        longest.audio = vec![0.0; MAX_AUDIO_SECS * stt::SAMPLE_RATE];
+        assert_eq!(check_report(&longest), Ok(()));
+    }
+
+    #[test]
+    fn a_report_with_a_blank_note_is_a_bad_request() {
+        assert_eq!(check_report(&report("")), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(check_report(&report(" \n ")), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[test]
+    fn a_report_over_any_limit_is_too_large() {
+        assert_eq!(check_report(&report(&"a".repeat(MAX_REPORT_NOTE_CHARS + 1))), Err(StatusCode::PAYLOAD_TOO_LARGE));
+        let mut r = report("x");
+        r.transcript = Some("a".repeat(MAX_REPORT_TEXT_CHARS + 1));
+        assert_eq!(check_report(&r), Err(StatusCode::PAYLOAD_TOO_LARGE));
+        let mut r = report("x");
+        r.explanation = Some("a".repeat(MAX_REPORT_TEXT_CHARS + 1));
+        assert_eq!(check_report(&r), Err(StatusCode::PAYLOAD_TOO_LARGE));
+        let mut r = report("x");
+        r.audio = vec![0.0; MAX_AUDIO_SECS * stt::SAMPLE_RATE + 1];
+        assert_eq!(check_report(&r), Err(StatusCode::PAYLOAD_TOO_LARGE));
+    }
+
     fn tour_de_ski() -> Question {
         Question {
             id: String::new(),
             question: "Tour de Ski to turniej w której dyscyplinie?".into(),
             answer: "w biegach narciarskich".into(),
         }
+    }
+
+    #[test]
+    fn tag_list_splits_on_commas_trims_and_skips_empty_items() {
+        assert_eq!(tag_list(" sport , historia,,  ,Polska "), vec!["sport", "historia", "Polska"]);
+        assert!(tag_list("").is_empty());
+        assert!(tag_list(" , ").is_empty());
     }
 
     #[test]
@@ -630,41 +777,6 @@ mod tests {
                 assert!(!p.contains(slot), "{slot} left in: {p}");
             }
         }
-    }
-
-    #[test]
-    fn report_json_takes_question_from_the_database_and_names_the_wav() {
-        let req = ReportRequest {
-            question_id: "ignored".into(),
-            transcript: Some("dzień dobry".into()),
-            correct: Some(false),
-            explanation: None,
-            note: "  powiedziałem żeromski \n".into(),
-            audio: vec![0.5; stt::SAMPLE_RATE],
-        };
-        let r = report_json(&tour_de_ski(), &req, "20261214-170000-abc", "2026-12-14T17:00:00+01:00");
-        assert_eq!(r["question"], "Tour de Ski to turniej w której dyscyplinie?");
-        assert_eq!(r["expected"], "w biegach narciarskich");
-        assert_eq!(r["transcript"], "dzień dobry");
-        assert_eq!(r["correct"], false);
-        assert_eq!(r["note"], "powiedziałem żeromski");
-        assert_eq!(r["audio"], "20261214-170000-abc.wav");
-        assert_eq!(r["audio_secs"], 1.0);
-    }
-
-    #[test]
-    fn report_json_without_audio_has_no_wav() {
-        let req = ReportRequest {
-            question_id: String::new(),
-            transcript: None,
-            correct: None,
-            explanation: None,
-            note: "serwer nie odpowiedział".into(),
-            audio: Vec::new(),
-        };
-        let r = report_json(&tour_de_ski(), &req, "stem", "now");
-        assert!(r["audio"].is_null());
-        assert!(r["correct"].is_null());
     }
 
     #[test]
@@ -691,6 +803,15 @@ mod tests {
     }
 
     #[test]
+    fn speakable_schema_asks_for_the_names_before_the_text() {
+        let schema = speakable_schema();
+        assert_eq!(schema["required"], serde_json::json!(["names", "text"]));
+        // the model writes fields in the order the schema lists them
+        let keys: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["names", "text"]);
+    }
+
+    #[test]
     fn url_port_reads_the_port_and_rejects_urls_without_one() {
         assert_eq!(url_port("http://127.0.0.1:5006"), Some("5006"));
         assert_eq!(url_port("http://127.0.0.1:5006/"), Some("5006"));
@@ -711,6 +832,10 @@ mod tests {
         assert_eq!(GRADES.map(grade), [Grade::Correct, Grade::TooGeneral, Grade::Wrong]);
         let fact: Sentence = serde_json::from_str(r#"{"sentence": "Stolicą Australii jest Canberra."}"#).unwrap();
         assert_eq!(fact.sentence, "Stolicą Australii jest Canberra.");
+        let speech: Speakable =
+            serde_json::from_str(r#"{"names": [{"word": "Canberra", "spoken": "Kanberra"}], "text": "To Kanberra."}"#)
+                .unwrap();
+        assert_eq!(speech.text, "To Kanberra.");
     }
 
     #[tokio::test]
@@ -731,9 +856,9 @@ mod tests {
         };
         assert_eq!(get("/api/questions").await.unwrap().status(), StatusCode::OK);
         assert_eq!(get("/api/nope").await.unwrap().status(), StatusCode::NOT_FOUND);
-        let admin = get("/admin").await.unwrap();
-        assert_eq!(admin.status(), StatusCode::OK);
-        assert_eq!(admin.headers()[header::CACHE_CONTROL], "no-cache");
+        let page = get("/questions").await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(page.headers()[header::CACHE_CONTROL], "no-cache");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

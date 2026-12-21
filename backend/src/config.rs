@@ -70,12 +70,14 @@ struct RawConfig {
     piper_python: Option<String>,
     #[env("HOME")]
     home: Option<String>,
-    #[env("INBOX_DIR")]
-    #[default("inbox")]
-    inbox_dir: String,
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
+    #[env("JWT_SECRET")]
+    jwt_secret: Option<Secret<String>>,
+    #[env("COOKIE_SECURE")]
+    #[default(false)]
+    cookie_secure: bool,
 }
 
 #[derive(Debug)]
@@ -89,8 +91,11 @@ pub struct Config {
     pub piper_voice: String,
     /// Empty = never start Piper.
     pub piper_python: String,
-    pub inbox_dir: String,
     pub static_dir: String,
+    /// Signs login tokens; `None` = a random secret, so every login ends when the server restarts.
+    pub jwt_secret: Option<Secret<String>>,
+    /// Mark the login cookie `Secure`, so it is only sent over HTTPS. Off by default for local http development.
+    pub cookie_secure: bool,
 }
 
 /// An empty variable counts as unset.
@@ -134,8 +139,9 @@ impl Config {
             piper_url: raw.piper_url,
             piper_voice: raw.piper_voice,
             piper_python,
-            inbox_dir: raw.inbox_dir,
             static_dir: raw.static_dir,
+            jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
+            cookie_secure: raw.cookie_secure,
         })
     }
 }
@@ -151,6 +157,7 @@ mod tests {
         let c = Config::load().unwrap();
         assert_eq!(c.whisper_beam, 5);
         assert_eq!(c.bind, "127.0.0.1:3000");
+        assert!(!c.cookie_secure);
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
         assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
     }
@@ -200,9 +207,27 @@ mod tests {
     }
 
     #[test]
-    #[env_vars(DATABASE_URL = "postgres://u:secret@db/m", LLM_API_URL = "u", LLM_API_KEY = "topsecret", LLM_API_MODEL = "m")]
+    #[env_vars(JWT_SECRET = "")]
+    fn empty_jwt_secret_is_unset() {
+        assert!(Config::load().unwrap().jwt_secret.is_none());
+    }
+
+    #[test]
+    #[env_vars(COOKIE_SECURE = "true")]
+    fn cookie_secure_can_be_turned_on() {
+        assert!(Config::load().unwrap().cookie_secure);
+    }
+
+    #[test]
+    #[env_vars(
+        DATABASE_URL = "postgres://u:hidden1@db/m",
+        LLM_API_URL = "u",
+        LLM_API_KEY = "hidden2",
+        LLM_API_MODEL = "m",
+        JWT_SECRET = "hidden3"
+    )]
     fn secrets_stay_out_of_debug_output() {
         let shown = format!("{:?}", Config::load().unwrap());
-        assert!(!shown.contains("secret"), "{shown}");
+        assert!(!shown.contains("hidden"), "{shown}");
     }
 }

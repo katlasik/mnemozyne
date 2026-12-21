@@ -1,22 +1,42 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
+import { useSession } from "../account/session";
 import { Header } from "../Header";
-import { DevBar } from "./DevBar";
-import { ANSWER_MS, Game, ROUND_SIZE, type GameState, type GameView } from "./engine";
+import { CustomGame } from "./CustomGame";
+import { GameBar } from "./GameBar";
+import { AnswerReview, ProgressDots } from "./ProgressDots";
+import { useWaiting } from "./readiness";
+import { RulesPopup } from "./RulesPopup";
+import { ANSWER_MS, Game, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
+
+/** The query parameter that shows the debug tools (`/?debug`). */
+const DEBUG_PARAM = "debug";
 
 export function GamePage() {
   const { t } = useTranslation();
-  const levelRef = useRef<HTMLSpanElement>(null);
+  const navigate = useNavigate();
   const timerRef = useRef<HTMLDivElement>(null);
-  const [game] = useState(() => new Game(domView(levelRef, timerRef)));
+  const [game] = useState(() => new Game(domView(timerRef)));
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const { user } = useSession();
+  const loggedIn = !!user;
+  const [customOpen, setCustomOpen] = useState(false);
+  const [params] = useSearchParams();
+  /** The debug tools under the game, shown only with `?debug` in the address. */
+  const debugTools = params.has(DEBUG_PARAM);
 
   useEffect(() => () => game.stop(), [game]);
 
   useEffect(() => {
     if (!state.playing) return;
     const onKey = (e: KeyboardEvent) => {
+      if (game.getSnapshot().rules) {
+        e.preventDefault(); // any key closes the rules; it must not also click the focused button
+        game.dismissRules();
+        return;
+      }
       if (e.code !== "Space") return;
       if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return; // typing
       e.preventDefault(); // don't scroll or re-click a focused button
@@ -27,6 +47,10 @@ export function GamePage() {
   }, [game, state.playing]);
 
   const showScore = state.screen !== "start";
+  const waiting = useWaiting();
+  const cannotStart = state.starting || state.error === "unsupported" || waiting?.length !== 0;
+  const seconds = t("game.seconds", { count: ANSWER_MS / 1000 });
+  const reviewed = state.reviewing === null ? undefined : state.answers[state.reviewing];
 
   return (
     <main>
@@ -47,30 +71,49 @@ export function GamePage() {
       </Header>
 
       {state.screen === "start" && (
-        <section className="screen">
+        <section className="screen start">
+          {user && <h2 className="greeting">{t("game.greeting", { name: user.name })}</h2>}
           <p className="lead">
-            <Trans
-              i18nKey="game.intro"
-              values={{
-                questions: t("game.questionCount", { count: ROUND_SIZE }),
-                seconds: t("game.seconds", { count: ANSWER_MS / 1000 }),
-              }}
-              components={{ strong: <strong /> }}
-            />
+            <Trans i18nKey="game.intro" values={{ seconds }} components={{ strong: <strong /> }} />
           </p>
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
-          <button
-            className="primary"
-            disabled={state.starting || state.error === "unsupported"}
-            onClick={() => void game.start()}
-          >
-            {t("game.start")}
-          </button>
+          {waiting?.map((service) => (
+            <p key={service} className="muted">
+              {t(`game.waiting.${service}`)}
+            </p>
+          ))}
+          {!customOpen && (
+            <div className="plates">
+              {QUICK_GAME_SIZES.map((count, i) => (
+                <button
+                  key={count}
+                  className={`plate ${i === 0 ? "primary" : "secondary"}`}
+                  disabled={cannotStart}
+                  onClick={() => void game.start(loggedIn, { count, tags: [] })}
+                >
+                  <Trans i18nKey="game.quickGame" count={count} components={{ num: <b />, noun: <span /> }} />
+                </button>
+              ))}
+              <button className="secondary wide" disabled={cannotStart} onClick={() => setCustomOpen(true)}>
+                {t("game.customGame")}
+              </button>
+              <button className="secondary wide" onClick={() => navigate("/questions")}>
+                {t("game.questions")}
+              </button>
+            </div>
+          )}
+          {customOpen && (
+            <CustomGame
+              disabled={cannotStart}
+              onPlay={(settings) => void game.start(loggedIn, settings)}
+              onCancel={() => setCustomOpen(false)}
+            />
+          )}
         </section>
       )}
 
       {state.screen === "game" && (
-        <section className={`screen game${state.paused && !state.debug ? " hidden-while-paused" : ""}`}>
+        <section className="screen game">
           <div className="game-top">
             <div className="progress">
               {t("game.progress", { current: state.index + 1, total: state.questions.length })}
@@ -79,25 +122,49 @@ export function GamePage() {
               {state.paused ? t("game.resume") : t("game.pause")}
             </button>
           </div>
-          <h2 className="question-text">{state.questions[state.index]?.question}</h2>
-          <div className="timer">
-            <div ref={timerRef} className="timer-bar" />
-          </div>
-          <div className="status-row">
-            <span ref={levelRef} className={`level${state.listening ? " on" : ""}`} />
-            <span className="status">{state.status && t(`game.status.${state.status}`)}</span>
-          </div>
-          {state.debug && (
-            <div className="transcript">
-              {state.transcript !== undefined && (state.transcript || t("game.nothingHeard"))}
-            </div>
+          <ProgressDots
+            total={state.questions.length}
+            answers={state.answers}
+            current={state.index}
+            reviewing={state.reviewing}
+            onReview={(i) => game.review(i)}
+          />
+          {reviewed && state.reviewing !== null && (
+            <AnswerReview
+              index={state.reviewing}
+              answer={reviewed}
+              onReread={() => void game.rereadReview()}
+              onResume={() => game.closeReview()}
+            />
           )}
-          <VerdictLine verdict={state.verdict} />
+          {/* kept mounted during a review: the timer bar is driven through its ref */}
+          <div hidden={!!reviewed}>
+            <h2 className="question-text">{state.questions[state.index]?.question}</h2>
+            <div className="timer">
+              <div ref={timerRef} className="timer-bar" />
+            </div>
+            <div className="status-row">
+              <span className="status">{state.status && t(`game.status.${state.status}`)}</span>
+            </div>
+            {state.debug && (
+              <div className="transcript">
+                {state.transcript !== undefined && (state.transcript || t("game.nothingHeard"))}
+              </div>
+            )}
+            <VerdictLine verdict={state.verdict} />
+          </div>
         </section>
+      )}
+      {state.rules && (
+        <RulesPopup
+          questions={state.questions.length}
+          saved={state.rules.saved}
+          onClose={() => game.dismissRules()}
+        />
       )}
 
       {state.screen === "end" && (
-        <section className="screen">
+        <section className="screen end">
           <h2 className="final-score">{t("game.finalScore", { score: state.score, total: state.questions.length })}</h2>
           {state.wrong.length > 0 && (
             <div>
@@ -116,13 +183,28 @@ export function GamePage() {
             </div>
           )}
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
-          <button className="primary" disabled={state.starting} onClick={() => void game.playAgain()}>
-            {t("game.playAgain")}
-          </button>
+          <div className="game-modes">
+            <button className="primary" disabled={state.starting} onClick={() => void game.playAgain(loggedIn)}>
+              {t("game.playAgain")}
+            </button>
+            <button
+              className="secondary"
+              disabled={state.starting}
+              onClick={() => {
+                setCustomOpen(false);
+                game.backToStart();
+              }}
+            >
+              {t("game.newGame")}
+            </button>
+          </div>
         </section>
       )}
 
-      {import.meta.env.DEV && <DevBar game={game} state={state} />}
+      {/* only logged-in players can report, and before a game there is no answer to report */}
+      {(debugTools || (loggedIn && state.screen !== "start")) && (
+        <GameBar game={game} state={state} debugTools={debugTools} canReport={loggedIn} />
+      )}
     </main>
   );
 }
@@ -142,15 +224,10 @@ function VerdictLine({ verdict }: { verdict: GameState["verdict"] }) {
   }
 }
 
-/** Drives the mic level dot and the timer bar directly on the DOM (they change every frame). */
-function domView(
-  levelRef: React.RefObject<HTMLSpanElement | null>,
-  timerRef: React.RefObject<HTMLDivElement | null>,
-): GameView {
+/** Drives the timer bar directly on the DOM (it changes every frame). The mic level is not shown. */
+function domView(timerRef: React.RefObject<HTMLDivElement | null>): GameView {
   return {
-    level(level) {
-      if (levelRef.current) levelRef.current.style.transform = `scale(${1 + Math.min(level * 12, 1.5)})`;
-    },
+    level() {},
     timerStart(ms) {
       const bar = timerRef.current;
       if (!bar) return;

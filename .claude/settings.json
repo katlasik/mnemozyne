@@ -25,17 +25,6 @@
           }
         ]
       }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/inbox.sh",
-            "timeout": 10,
-            "type": "command"
-          }
-        ]
-      }
     ]
   },
   "permissions": {
@@ -48,7 +37,9 @@
       "Bash(docker compose ps *)",
       "Bash(npm test)",
       "Bash(npm run typecheck)"
-    ]
+    ],
+    "additionalDirectories": ["~/.cargo/registry/src"],
+    "deny": ["Edit(~/.cargo/**)", "Write(~/.cargo/**)"]
   },
   "attribution": {
     "commit": "",

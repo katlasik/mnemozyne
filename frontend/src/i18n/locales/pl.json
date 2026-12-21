@@ -1,5 +1,66 @@
 {
+  "header": {
+    "backToGame": "← Wróć do gry"
+  },
+  "stats": {
+    "title": "Statystyki",
+    "heading": "Statystyki",
+    "link": "Statystyki",
+    "loadError": "Nie udało się wczytać statystyk.",
+    "empty": "Zagraj kilka gier, żeby zobaczyć statystyki.",
+    "counts": "{{correct}} / {{answered}}",
+    "summary": {
+      "heading": "Podsumowanie",
+      "games": "Gry",
+      "gamesDetail": "ukończone: {{finished}}, przerwane: {{interrupted}}",
+      "answers": "Odpowiedzi",
+      "answersDetail": "poprawne: {{correct}}",
+      "correct": "Poprawne",
+      "average": "Średni wynik",
+      "averageDetail": "na ukończoną grę",
+      "best": "Najlepsza gra",
+      "none": "–"
+    },
+    "recent": {
+      "heading": "Wyniki w ostatnich grach",
+      "caption": "Procent poprawnych odpowiedzi, od najstarszej do najnowszej gry.",
+      "bar": "{{date}}: {{percent}} ({{correct}} / {{answered}})",
+      "date": "Gra",
+      "result": "Wynik"
+    },
+    "tags": {
+      "heading": "Kategorie",
+      "best": "Najlepiej idzie",
+      "worst": "Najsłabiej idzie",
+      "untagged": "bez kategorii",
+      "threshold": "Kategoria trafia do rankingu po {{min}} odpowiedziach.",
+      "all": "Wszystkie kategorie",
+      "tag": "Kategoria",
+      "answered": "Odpowiedzi",
+      "correct": "Poprawne",
+      "percent": "% poprawnych"
+    },
+    "hard": {
+      "heading": "Trudne pytania",
+      "note": "Pytania z co najmniej {{min}} błędnymi odpowiedziami.",
+      "empty": "Brak — żadne pytanie nie ma jeszcze tylu błędnych odpowiedzi.",
+      "wrong": "Źle: {{wrong}} z {{answered}}",
+      "lastHeard": "Ostatnio usłyszano: {{answer}}"
+    },
+    "mastered": {
+      "heading": "Opanowane pytania",
+      "note": "Zawsze dobrze, co najmniej {{min}} razy.",
+      "empty": "Brak — jeszcze żadne pytanie nie spełnia tego warunku.",
+      "times": "dobrze: {{answered}} z {{answered}}"
+    }
+  },
   "game": {
+    "title": "Teleturniej",
+    "greeting": "Ile pytań, {{name}}?",
+    "quickGame_one": "<num>{{count}}</num> <noun>pytanie</noun>",
+    "quickGame_few": "<num>{{count}}</num> <noun>pytania</noun>",
+    "quickGame_many": "<num>{{count}}</num> <noun>pytań</noun>",
+    "quickGame_other": "<num>{{count}}</num> <noun>pytania</noun>",
     "questionCount_one": "{{count}} pytanie",
     "questionCount_few": "{{count}} pytania",
     "questionCount_many": "{{count}} pytań",
@@ -8,8 +69,23 @@
     "seconds_few": "{{count}} sekundy",
     "seconds_many": "{{count}} sekund",
     "seconds_other": "{{count}} sekundy",
-    "intro": "{{questions}}. Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
-    "start": "Zaczynamy",
+    "intro": "Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
+    "customGame": "Własna gra",
+    "waiting": {
+      "server": "Serwer nie odpowiada — czekam…",
+      "llm": "Ładuję model językowy…",
+      "speech": "Czekam na syntezator mowy…"
+    },
+    "questions": "Pytania",
+    "custom": {
+      "count": "Liczba pytań",
+      "tags": "Tagi",
+      "tagCount": "({{questions}})",
+      "available": "dostępne: {{available}}",
+      "availableAtMost": "dostępne: najwyżej {{available}}",
+      "play": "Graj",
+      "cancel": "Anuluj"
+    },
     "pause": "Pauza",
     "resume": "Wznów",
     "pauseShortcut": "Spacja",
@@ -31,42 +107,152 @@
     "noAnswer": "(brak)",
     "correctAnswer": "Poprawna: {{answer}}",
     "playAgain": "Zagraj jeszcze raz",
+    "newGame": "Nowa gra",
     "volume": "Głośność lektora",
+    "rules": {
+      "title": "Zasady",
+      "answerTime": "Na odpowiedź masz {{seconds}} s",
+      "speakAfterQuestion": "Odpowiadaj na głos po przeczytaniu pytania",
+      "saved": "Wynik zapisze się w Twoim profilu",
+      "notSaved": "Gra bez logowania nie jest zapisywana",
+      "start": "Zaczynamy"
+    },
+    "dots": {
+      "label": "Postęp gry",
+      "good": "Pytanie {{number}}: dobrze",
+      "bad": "Pytanie {{number}}: źle",
+      "unjudged": "Pytanie {{number}}: nie oceniono",
+      "current": "Pytanie {{number}}: bieżące",
+      "upcoming": "Pytanie {{number}}: jeszcze nie zadane"
+    },
+    "review": {
+      "heading": "Pytanie {{number}}",
+      "good": "✓ Dobrze",
+      "bad": "✗ Źle",
+      "unjudged": "Nie udało się ocenić odpowiedzi.",
+      "heard": "Usłyszano: {{answer}}",
+      "reread": "Przeczytaj ponownie",
+      "resume": "Wznów grę"
+    },
     "errors": {
       "microphone": "Potrzebny jest dostęp do mikrofonu.",
       "unsupported": "Ta przeglądarka nie obsługuje mowy lub nagrywania. Użyj Chrome, Edge lub Safari.",
-      "loadQuestions": "Nie udało się pobrać pytań."
+      "loadQuestions": "Nie udało się pobrać pytań.",
+      "loadTags": "Nie udało się pobrać tagów."
+    }
+  },
+  "theme": {
+    "toLight": "Włącz jasny motyw",
+    "toDark": "Włącz ciemny motyw"
+  },
+  "account": {
+    "logIn": "Zaloguj",
+    "logOut": "Wyloguj"
+  },
+  "login": {
+    "title": "Logowanie",
+    "heading": "Logowanie",
+    "registerHeading": "Rejestracja",
+    "email": "E-mail",
+    "name": "Nazwa gracza",
+    "password": "Hasło",
+    "register": "Załóż konto",
+    "toRegister": "Nie masz konta? <switch>Załóż konto</switch>",
+    "toLogin": "Masz już konto? <switch>Zaloguj się</switch>",
+    "pickNameNote": "Tę nazwę zobaczą inni gracze.",
+    "save": "Zapisz",
+    "errors": {
+      "wrongCredentials": "Zły e-mail lub hasło.",
+      "emailTaken": "Ten e-mail jest już zajęty.",
+      "nameTaken": "Ta nazwa gracza jest już zajęta.",
+      "badEmail": "Podaj poprawny adres e-mail.",
+      "emptyName": "Podaj nazwę gracza.",
+      "longName": "Nazwa gracza może mieć najwyżej {{max}} znaków.",
+      "shortPassword": "Hasło musi mieć co najmniej {{min}} znaków.",
+      "failed": "Nie udało się połączyć z serwerem."
+    }
+  },
+  "profile": {
+    "title": "Profil",
+    "gameCount_one": "{{count}} gra",
+    "gameCount_few": "{{count}} gry",
+    "gameCount_many": "{{count}} gier",
+    "gameCount_other": "{{count}} gry",
+    "summary": "{{games}}, średni wynik: {{average}}",
+    "unfinished": "przerwana",
+    "heard": "Usłyszano: {{answer}}",
+    "loadError": "Nie udało się wczytać profilu.",
+    "gameLoadError": "Nie udało się wczytać gry.",
+    "settings": {
+      "heading": "Ustawienia konta",
+      "change": "Zmień",
+      "cancel": "Anuluj",
+      "loadError": "Nie udało się wczytać ustawień konta.",
+      "password": {
+        "change": "Zmień hasło",
+        "current": "Obecne hasło",
+        "new": "Nowe hasło",
+        "saved": "Hasło zapisane.",
+        "wrong": "Złe obecne hasło."
+      },
+      "delete": {
+        "heading": "Usuń konto",
+        "button": "Usuń konto",
+        "warning": "Konto zniknie razem ze wszystkimi grami. Tego nie da się cofnąć.",
+        "confirm": "Wpisz nazwę gracza „{{name}}”, aby potwierdzić",
+        "mismatch": "Nazwa gracza się nie zgadza."
+      }
     }
   },
   "dev": {
     "debugOn": "Debug: włączony",
     "debugOff": "Debug: wyłączony",
     "playRecording": "▶ Odtwórz nagranie",
-    "recordingInfo": "Ostatnie nagranie: {{seconds}} s, RMS {{rms}}",
-    "report": "Coś poszło nie tak",
-    "reportAbout": "Zgłoszenie do pytania: {{question}}",
+    "recordingInfo": "Ostatnie nagranie: {{seconds}} s, RMS {{rms}}"
+  },
+  "report": {
+    "open": "Coś poszło nie tak",
+    "about": "Zgłoszenie do pytania: {{question}}",
     "notePlaceholder": "Co poszło nie tak?",
     "send": "Wyślij",
     "cancel": "Anuluj",
-    "reportStatus": {
+    "status": {
       "sending": "Wysyłam zgłoszenie…",
-      "sent": "Zgłoszenie zapisane w inbox/",
-      "failed": "Nie udało się zapisać zgłoszenia."
+      "sent": "Zgłoszenie wysłane",
+      "failed": "Nie udało się wysłać zgłoszenia."
     }
   },
-  "admin": {
-    "title": "pytania",
+  "questions": {
+    "title": "Pytania",
     "total_one": "{{count}} pytanie",
     "total_few": "{{count}} pytania",
     "total_many": "{{count}} pytań",
     "total_other": "{{count}} pytania",
     "search": "Szukaj…",
-    "allSources": "Źródło: wszystkie",
+    "allTags": "Tag: wszystkie",
     "add": "+ Dodaj",
+    "export": "Eksportuj",
+    "import": {
+      "button": "Importuj",
+      "working": "Importuję…",
+      "done": "Import zakończony: dodane {{added}}, zaktualizowane {{updated}}, pominięte (pytanie już istnieje) {{skipped}}.",
+      "refused": "Plik ma błędne wiersze ({{total}}) — nic nie zaimportowano. Popraw je i spróbuj ponownie:",
+      "failed": "Nie udało się zaimportować ({{message}}).",
+      "close": "Zamknij",
+      "lineErrors": {
+        "json": "Wiersz {{line}}: to nie jest poprawny JSON z polami question i answer.",
+        "question": "Wiersz {{line}}: puste pytanie.",
+        "answer": "Wiersz {{line}}: pusta odpowiedź.",
+        "tags": "Wiersz {{line}}: zły tag (pusty, dłuższy niż 40 znaków albo z przecinkiem).",
+        "id": "Wiersz {{line}}: puste id.",
+        "other": "Wiersz {{line}}: błędny."
+      }
+    },
+    "tagsLink": "Tagi",
     "columns": {
-      "source": "Źródło",
       "question": "Pytanie",
-      "answer": "Odpowiedź"
+      "answer": "Odpowiedź",
+      "tags": "Tagi"
     },
     "empty": "Brak pytań.",
     "loadError": "Nie udało się wczytać pytań ({{message}}).",
@@ -78,9 +264,10 @@
     "previousPage": "Poprzednia strona",
     "nextPage": "Następna strona",
     "form": {
-      "source": "Źródło",
       "question": "Pytanie",
       "answer": "Odpowiedź",
+      "tags": "Tagi",
+      "removeTag": "Usuń tag {{tag}}",
       "save": "Zapisz",
       "cancel": "Anuluj"
     },
@@ -88,8 +275,87 @@
       "duplicate": "Takie pytanie już istnieje.",
       "emptyQuestion": "Pytanie nie może być puste.",
       "emptyAnswer": "Odpowiedź nie może być pusta.",
+      "invalidTag": "Tag może mieć najwyżej {{max}} znaków i nie może zawierać przecinka.",
       "notFound": "To pytanie zostało już usunięte.",
       "saveFailed": "Nie udało się zapisać ({{message}})."
+    },
+    "ai": {
+      "autotag": "Otaguj (AI)",
+      "check": "Sprawdź (AI)",
+      "rephrase": "Przeformułuj (AI)",
+      "working": "Pytam AI…",
+      "unavailable": "AI nie odpowiada — czy Ollama działa?",
+      "failed": "Nie udało się zapytać AI.",
+      "suggestedTags": "Propozycje tagów:",
+      "noTags": "AI nie ma nowych propozycji tagów.",
+      "newTag": "nowy",
+      "acceptTag": "Dodaj tag {{tag}}",
+      "rejectTag": "Odrzuć tag {{tag}}",
+      "checkOk": "Bez uwag — pytanie i odpowiedź wyglądają dobrze.",
+      "suggested": {
+        "question": "Pytanie:",
+        "answer": "Odpowiedź:"
+      },
+      "apply": "Zastosuj",
+      "use": "Użyj",
+      "close": "Zamknij"
+    }
+  },
+  "tags": {
+    "title": "Tagi",
+    "total_one": "{{count}} tag",
+    "total_few": "{{count}} tagi",
+    "total_many": "{{count}} tagów",
+    "total_other": "{{count}} tagu",
+    "backToQuestions": "← Pytania",
+    "columns": {
+      "name": "Tag",
+      "description": "Opis",
+      "count": "Pytania"
+    },
+    "form": {
+      "name": "Nazwa tagu",
+      "description": "Krótki opis (opcjonalny)"
+    },
+    "descriptionHint": "Opis podpowiada AI, które pytania należą do tagu.",
+    "add": "+ Dodaj tag",
+    "edit": "Edytuj",
+    "delete": "Usuń",
+    "save": "Zapisz",
+    "cancel": "Anuluj",
+    "empty": "Nie ma jeszcze żadnych tagów.",
+    "loadError": "Nie udało się wczytać tagów ({{message}}).",
+    "renameNote_one": "Nowa nazwa zmieni się w {{count}} pytaniu.",
+    "renameNote_few": "Nowa nazwa zmieni się we wszystkich {{count}} pytaniach.",
+    "renameNote_many": "Nowa nazwa zmieni się we wszystkich {{count}} pytaniach.",
+    "renameNote_other": "Nowa nazwa zmieni się we wszystkich {{count}} pytaniach.",
+    "confirmDelete_one": "Usunąć tag „{{name}}”? Straci go {{count}} pytanie.",
+    "confirmDelete_few": "Usunąć tag „{{name}}”? Stracą go {{count}} pytania.",
+    "confirmDelete_many": "Usunąć tag „{{name}}”? Straci go {{count}} pytań.",
+    "confirmDelete_other": "Usunąć tag „{{name}}”? Straci go {{count}} pytania.",
+    "errors": {
+      "duplicate": "Taki tag już istnieje.",
+      "invalidName": "Nazwa tagu nie może być pusta, może mieć najwyżej {{max}} znaków i nie może zawierać przecinka.",
+      "longDescription": "Opis jest za długi.",
+      "notFound": "Ten tag został już usunięty.",
+      "failed": "Nie udało się ({{message}})."
+    },
+    "job": {
+      "heading": "Otaguj nieotagowane pytania",
+      "note": "AI przejrzy po kolei wszystkie pytania bez tagów i nada im pasujące tagi z listy powyżej (nowych tagów nie tworzy). Jedno pytanie zajmuje około półtorej sekundy, więc całość może potrwać kilka godzin. Zadanie działa na serwerze: możesz zamknąć tę stronę, ale restart serwera je przerywa.",
+      "start": "Otaguj nieotagowane (AI)",
+      "stop": "Zatrzymaj",
+      "needsTags": "Najpierw dodaj tagi.",
+      "progress": "{{done}} / {{total}} pytań, otagowano: {{tagged}}, błędy: {{failed}}.",
+      "error": "Nie udało się — może zadanie już działa?",
+      "state": {
+        "idle": "",
+        "running": "W toku:",
+        "stopping": "Zatrzymuję po bieżącym pytaniu:",
+        "stopped": "Zatrzymano:",
+        "finished": "Gotowe:",
+        "failed": "Przerwano, bo AI nie odpowiada:"
+      }
     }
   }
 }

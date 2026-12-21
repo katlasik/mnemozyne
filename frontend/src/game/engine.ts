@@ -6,12 +6,28 @@
 // an answer is being judged lets the verdict through and stops before the next question.
 
 import { speechT } from "../i18n";
-import { fetchQuestions, sendReport, submitAnswer, type PublicQuestion } from "./api";
+import {
+  createGame,
+  fetchQuestions,
+  finishGame,
+  sendReport,
+  submitAnswer,
+  type AnswerResult,
+  type GameSettings,
+  type PublicQuestion,
+} from "./api";
 import { Mic, WHISPER_RATE } from "./mic";
 import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
 
-export const ROUND_SIZE = 40;
+/** The quick games offered on the start screen; they use all questions. */
+export const QUICK_GAME_SIZES = [10, 20, 30] as const;
+/** The settings before the first game: the smallest quick game, all questions. */
+const DEFAULT_SETTINGS: GameSettings = { count: QUICK_GAME_SIZES[0], tags: [] };
 export const ANSWER_MS = 3000;
+/** How long the rules are shown before the first question (unless closed earlier). */
+export const RULES_MS = 5000;
+/** How many questions are synthesized while the rules are shown; each takes the server a second or two. */
+export const PREFETCH_AT_START = 2;
 const RECORD_TAIL_MS = 400;
 const AFTER_VERDICT_MS = 600;
 
@@ -31,10 +47,14 @@ export interface WrongAnswer {
   explanation?: string;
 }
 
-/** The most recent answer, kept for the dev tools (play it back, report it). */
+/**
+ * The current question and, once recorded, the answer to it, kept to report it (and, in debug mode, to play it
+ * back). It switches to the next question as soon as that one starts, so a report is about what is on screen.
+ */
 export interface LastAnswer {
   questionId: string;
   question: string;
+  /** Empty until the answer has been recorded. */
   audio: Float32Array<ArrayBuffer>;
   /** undefined: the answer has not been (or could not be) judged. */
   transcript?: string;
@@ -43,7 +63,27 @@ export interface LastAnswer {
   explanation?: string;
 }
 
+/** A question that is being read out or waits for its answer: nothing recorded or judged yet. */
+export const unansweredQuestion = (q: PublicQuestion): LastAnswer => ({
+  questionId: q.id,
+  question: q.question,
+  audio: new Float32Array(0),
+  correct: null,
+});
+
 export type ReportStatus = "sending" | "sent" | "failed" | null;
+
+/**
+ * The report state when question `q` starts being read out: reports are about it from now on. A new
+ * question starts with no report status; a question replayed after a pause keeps it (e.g. "sent").
+ */
+export function questionStarted(
+  q: PublicQuestion,
+  current: { lastAnswer: LastAnswer | null; reportStatus: ReportStatus },
+): { lastAnswer: LastAnswer; reportStatus: ReportStatus } {
+  const sameQuestion = current.lastAnswer?.questionId === q.id;
+  return { lastAnswer: unansweredQuestion(q), reportStatus: sameQuestion ? current.reportStatus : null };
+}
 
 const DEBUG_KEY = "mnemozyne.debug";
 
@@ -73,6 +113,8 @@ export function saveDebug(
 
 export interface GameState {
   screen: Screen;
+  /** Of the game being played (or last played); "play again" repeats them. */
+  settings: GameSettings;
   questions: PublicQuestion[];
   index: number;
   score: number;
@@ -94,6 +136,58 @@ export interface GameState {
   lastAnswer: LastAnswer | null;
   /** Of the report about `lastAnswer`. */
   reportStatus: ReportStatus;
+  /** The rules popup shown before the first question; null: not shown. */
+  rules: { saved: boolean } | null;
+  /** The answered questions of this game, in question order. */
+  answers: AnswerRecord[];
+  /** Index in `answers` of the past question shown instead of the current one (the game is paused). */
+  reviewing: number | null;
+}
+
+/** One answered question. */
+export interface AnswerRecord {
+  question: string;
+  /** null: the server could not judge the answer. */
+  result: AnswerResult | null;
+}
+
+export type DotState = "good" | "bad" | "unjudged" | "current" | "upcoming";
+
+/** How the progress dot of question `i` looks; an answered question wins over the current one. */
+export function dotState(i: number, answers: readonly AnswerRecord[], current: number): DotState {
+  const answer = answers[i];
+  if (answer) return answer.result === null ? "unjudged" : answer.result.correct ? "good" : "bad";
+  return i === current ? "current" : "upcoming";
+}
+
+/** What "read again" says in a review: the question, then the expected answer if the answer was judged. */
+export function rereadLines({ question, result }: AnswerRecord): string[] {
+  return result ? [question, result.expected] : [question];
+}
+
+/** The texts to synthesize before the game starts: the first questions, in the order they are read. */
+export function firstLines(questions: readonly PublicQuestion[]): string[] {
+  return questions.slice(0, PREFETCH_AT_START).map((q) => q.question);
+}
+
+export interface RuleItem {
+  key:
+    | "game.questionCount"
+    | "game.rules.answerTime"
+    | "game.rules.speakAfterQuestion"
+    | "game.rules.saved"
+    | "game.rules.notSaved";
+  values: Record<string, number>;
+}
+
+/** The bullet points of the rules popup for a game of `questions` questions. */
+export function rulesItems(questions: number, saved: boolean): RuleItem[] {
+  return [
+    { key: "game.questionCount", values: { count: questions } },
+    { key: "game.rules.answerTime", values: { seconds: ANSWER_MS / 1000 } },
+    { key: "game.rules.speakAfterQuestion", values: {} },
+    { key: saved ? "game.rules.saved" : "game.rules.notSaved", values: {} },
+  ];
 }
 
 export interface GameView {
@@ -125,11 +219,18 @@ export class Game {
   private onAbort: () => void = () => {};
   private abortSignal = this.newAbortSignal();
   private onResume: (() => void) | null = null;
+  /** Closes the rules popup and lets the first question start; null when the popup is not shown. */
+  private closeRules: (() => void) | null = null;
+  /** Counts "read again" clicks, so that a newer one cuts an older one short. */
+  private rereads = 0;
+  /** The saved game the answers go to; null: the player is logged out or saving failed. */
+  private gameId: number | null = null;
 
   constructor(private readonly view: GameView) {
     const supported = browserSupported();
     this.state = {
       screen: "start",
+      settings: DEFAULT_SETTINGS,
       questions: [],
       index: 0,
       score: 0,
@@ -146,6 +247,9 @@ export class Game {
       debug: loadDebug(),
       lastAnswer: null,
       reportStatus: null,
+      rules: null,
+      answers: [],
+      reviewing: null,
     };
     this.speech = supported ? new Speech(() => this.state.paused || this.stopped, this.state.volume) : null;
     this.mic = new Mic((level) => this.view.level(level));
@@ -194,7 +298,7 @@ export class Game {
     this.setPaused(true);
   }
 
-  // --- dev tools ---
+  // --- debug tools and reports ---
 
   setDebug(debug: boolean) {
     saveDebug(debug);
@@ -206,7 +310,7 @@ export class Game {
     if (last) void this.speech?.playRecording(last.audio, WHISPER_RATE);
   }
 
-  /** Sends `note` about the last answer, with its recording, to the server's inbox. */
+  /** Sends `note` about the last answer, with its recording, to the server. */
   async report(note: string) {
     const last = this.state.lastAnswer;
     if (!last || this.state.reportStatus === "sending") return;
@@ -220,24 +324,69 @@ export class Game {
         note,
         audio: Array.from(last.audio),
       });
-      // the next answer may have replaced lastAnswer meanwhile; its status starts fresh
-      if (this.state.lastAnswer === last) this.set({ reportStatus: "sent" });
+      // the next question may have replaced lastAnswer meanwhile; its status starts fresh
+      if (this.state.lastAnswer?.questionId === last.questionId) this.set({ reportStatus: "sent" });
     } catch (e) {
       console.error(e);
-      if (this.state.lastAnswer === last) this.set({ reportStatus: "failed" });
+      if (this.state.lastAnswer?.questionId === last.questionId) this.set({ reportStatus: "failed" });
     }
   }
 
   private setPaused(paused: boolean) {
     if (!this.state.playing || this.state.paused === paused) return;
     if (paused) {
+      this.dismissRules(); // the game then waits for resume, not for the popup's timer
       this.set({ paused, status: "paused" });
       this.speech?.stop();
       this.onAbort();
     } else {
       this.abortSignal = this.newAbortSignal();
-      this.set({ paused, status: null });
+      this.speech?.stop(); // a review being read out
+      this.set({ paused, status: null, reviewing: null });
       this.onResume?.();
+    }
+  }
+
+  /** Closes the rules popup early; the first question follows (after a resume, if paused). */
+  dismissRules() {
+    this.closeRules?.();
+  }
+
+  private showRules(saved: boolean) {
+    this.set({ rules: { saved } });
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(() => this.dismissRules(), RULES_MS);
+      this.closeRules = () => {
+        clearTimeout(timer);
+        this.closeRules = null;
+        this.set({ rules: null });
+        resolve();
+      };
+    });
+  }
+
+  /** Pauses the game and shows answered question `i` in place of the current one. It can't be answered again. */
+  review(i: number) {
+    if (!this.state.playing || i < 0 || i >= this.state.answers.length) return;
+    this.setPaused(true);
+    this.set({ reviewing: i });
+  }
+
+  /** Closes the review and resumes the game. */
+  closeReview() {
+    this.setPaused(false);
+  }
+
+  /** Reads the reviewed question and its expected answer aloud, although the game is paused. */
+  async rereadReview() {
+    const i = this.state.reviewing;
+    const answer = i === null ? undefined : this.state.answers[i];
+    if (!answer || !this.speech) return;
+    const run = ++this.rereads;
+    const cancelled = () => run !== this.rereads || this.state.reviewing !== i || this.stopped;
+    for (const line of rereadLines(answer)) {
+      await this.speech.speakOnRequest(line, cancelled);
+      if (cancelled()) return;
     }
   }
 
@@ -249,23 +398,29 @@ export class Game {
   stop() {
     if (this.state.playing) {
       this.stopped = true;
+      this.dismissRules(); // no timer left to start the game later
       this.onAbort();
       this.onResume?.();
     }
     this.speech?.stop();
+    this.speech?.cancelFetches();
     this.mic.close();
   }
 
   // --- game ---
 
-  /** Must be called directly from the click handler (unlocks audio playback). */
-  async start() {
+  /**
+   * Must be called directly from the click handler (unlocks audio playback). When `loggedIn`, the game
+   * and its answers are saved; if that fails, it is played unsaved. With fewer questions available than
+   * `settings.count`, it plays all of them.
+   */
+  async start(loggedIn: boolean, settings: GameSettings) {
     if (!this.speech || this.state.starting || this.state.playing) return;
     const speech = this.speech;
     speech.unlock();
     this.stopped = false;
     this.abortSignal = this.newAbortSignal(); // a previous stop() resolved the old one
-    this.set({ starting: true, error: null });
+    this.set({ starting: true, error: null, settings });
 
     try {
       await this.mic.open();
@@ -277,11 +432,23 @@ export class Game {
 
     let questions: PublicQuestion[];
     try {
-      questions = await fetchQuestions();
+      questions = await fetchQuestions(settings);
+      if (questions.length === 0) throw new Error("no questions match the settings");
     } catch (e) {
       console.error(e);
       this.set({ starting: false, error: "loadQuestions" });
       return;
+    }
+    // the first questions are synthesized while the game is created and the rules are shown
+    speech.prefetch(...firstLines(questions));
+
+    this.gameId = null;
+    if (loggedIn) {
+      try {
+        this.gameId = await createGame();
+      } catch (e) {
+        console.error(e); // play it unsaved
+      }
     }
 
     this.set({
@@ -290,10 +457,13 @@ export class Game {
       index: 0,
       score: 0,
       wrong: [],
+      answers: [],
+      reviewing: null,
       playing: true,
       paused: false,
       starting: false,
     });
+    await this.showRules(this.gameId !== null);
 
     while (this.state.index < questions.length) {
       await this.waitIfPaused();
@@ -312,6 +482,7 @@ export class Game {
     }
     this.setPaused(false); // a pause during the last verdict shouldn't silence the results
     this.set({ playing: false, screen: "end" });
+    if (this.gameId !== null) finishGame(this.gameId).catch(console.error); // a stopped game stays unfinished
     void speech.speak(speechT("gameOver", { score: this.state.score, total: questions.length }));
   }
 
@@ -320,7 +491,8 @@ export class Game {
     this.set({ transcript: undefined, verdict: null, status: this.state.paused ? "paused" : null });
     this.view.timerReset();
 
-    speech.prefetch(next?.question);
+    this.set(questionStarted(q, this.state));
+    speech.prefetch(q.question, next?.question); // reuses what is already fetched; the next one waits for this one
     await speech.speak(q.question);
     this.checkInterrupted();
 
@@ -335,14 +507,18 @@ export class Game {
     }
     this.checkInterrupted(); // recording cut short — drop it
 
-    const last: LastAnswer = { questionId: q.id, question: q.question, audio, correct: null };
-    this.set({ status: "checking", lastAnswer: last, reportStatus: null });
+    const last: LastAnswer = { ...unansweredQuestion(q), audio };
+    this.set({ status: "checking", lastAnswer: last });
     let result;
     try {
-      result = await submitAnswer(q.id, audio);
+      result = await submitAnswer(q.id, audio, this.gameId);
     } catch (e) {
       console.error(e);
-      this.set({ status: this.state.paused ? "paused" : null, verdict: { kind: "error" } });
+      this.set({
+        status: this.state.paused ? "paused" : null,
+        verdict: { kind: "error" },
+        answers: [...this.state.answers, { question: q.question, result: null }],
+      });
       await speech.speak(speechT("judgeFailed"));
       await sleep(AFTER_VERDICT_MS);
       return;
@@ -351,6 +527,7 @@ export class Game {
       status: this.state.paused ? "paused" : null,
       transcript: result.transcript,
       lastAnswer: { ...last, transcript: result.transcript, correct: result.correct, explanation: result.explanation },
+      answers: [...this.state.answers, { question: q.question, result }],
     });
 
     if (result.correct) {
@@ -372,8 +549,15 @@ export class Game {
     await sleep(AFTER_VERDICT_MS);
   }
 
-  playAgain() {
+  /** Returns to the start screen, where another game can be chosen. */
+  backToStart() {
+    if (this.state.playing || this.state.starting) return;
+    this.set({ screen: "start", error: null });
+  }
+
+  /** Plays a new game with the same settings. */
+  playAgain(loggedIn: boolean) {
     this.set({ screen: "start" });
-    return this.start();
+    return this.start(loggedIn, this.state.settings);
   }
 }

@@ -37,6 +37,8 @@ export function saveVolume(v: number, storage: Pick<Storage, "setItem"> | undefi
 
 export class Speech {
   private readonly cache = new Map<string, Promise<Blob | null>>();
+  /** Aborts every synthesis request in flight; replaced by `cancelFetches()`. */
+  private fetches = new AbortController();
   /** Source node while Piper audio is playing. */
   private currentAudio: AudioBufferSourceNode | null = null;
   /**
@@ -70,43 +72,71 @@ export class Speech {
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
   }
 
+  /** The speech for `text`; a request already made for it (e.g. by `prefetch`) is reused, not repeated. */
   fetch(text: string): Promise<Blob | null> {
-    let p = this.cache.get(text);
-    if (!p) {
-      p = fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+    const cached = this.cache.get(text);
+    if (cached) return cached;
+    const { signal } = this.fetches;
+    const p: Promise<Blob | null> = fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`tts ${res.status}`);
+        return res.blob();
       })
-        .then((res) => {
-          if (!res.ok) throw new Error(`tts ${res.status}`);
-          return res.blob();
-        })
-        .catch((e) => {
-          console.error("Piper unavailable, line not spoken", e);
-          this.cache.delete(text);
-          return null;
-        });
-      this.cache.set(text, p);
-    }
+      .catch((e) => {
+        if (!signal.aborted) console.error("Piper unavailable, line not spoken", e);
+        if (this.cache.get(text) === p) this.cache.delete(text);
+        return null;
+      });
+    this.cache.set(text, p);
     return p;
   }
 
-  /** Starts synthesizing in the background so the next question plays without a gap. */
-  prefetch(text: string | undefined) {
-    if (text) void this.fetch(text);
+  /**
+   * Starts synthesizing in the background, one text after another (the server rewrites each with the LLM,
+   * so the first one, needed first, gets it to itself), so the lines play without a gap.
+   */
+  prefetch(...texts: (string | undefined)[]) {
+    const { signal } = this.fetches;
+    void texts.reduce<Promise<unknown>>(
+      (previous, text) => previous.then(() => (text && !signal.aborted ? this.fetch(text) : undefined)),
+      Promise.resolve(),
+    );
+  }
+
+  /** Drops all synthesized and pending speech (the game ended); nothing fetched so far is played. */
+  cancelFetches() {
+    this.fetches.abort();
+    this.fetches = new AbortController();
+    this.cache.clear();
   }
 
   stop() {
     this.currentAudio?.stop(); // fires onended, which resolves speak()
   }
 
-  async speak(text: string): Promise<void> {
+  speak(text: string): Promise<void> {
+    return this.say(text, this.silenced);
+  }
+
+  /**
+   * Speaks a line the player asked for, also while the game is paused (re-reading a past question).
+   * `cancelled()` true means: don't start it any more.
+   */
+  speakOnRequest(text: string, cancelled: () => boolean): Promise<void> {
+    return this.say(text, cancelled);
+  }
+
+  private async say(text: string, silenced: () => boolean): Promise<void> {
+    if (silenced()) return; // a silenced line doesn't cut off one asked for while paused
     this.stop();
-    if (this.silenced()) return;
     const wav = await this.fetch(text);
     this.cache.delete(text); // each text is spoken once; keep the cache small
-    if (this.silenced() || !wav || !this.ctx) return;
+    if (silenced() || !wav || !this.ctx) return;
     try {
       await this.playBuffer(await this.ctx.decodeAudioData(await wav.arrayBuffer()));
     } catch (e) {

@@ -11,21 +11,60 @@ export interface AnswerResult {
   explanation?: string;
 }
 
-export async function fetchQuestions(): Promise<PublicQuestion[]> {
-  const res = await fetch("/api/questions");
+/** What a game plays: how many questions, from which tags (none: all questions). */
+export interface GameSettings {
+  count: number;
+  tags: string[];
+}
+
+export function questionsUrl({ count, tags }: GameSettings): string {
+  const params = new URLSearchParams({ count: String(count) });
+  if (tags.length > 0) params.set("tags", tags.join(","));
+  return `/api/questions?${params}`;
+}
+
+export async function fetchQuestions(settings: GameSettings): Promise<PublicQuestion[]> {
+  const res = await fetch(questionsUrl(settings));
   if (!res.ok) throw new Error(`questions failed: ${res.status}`);
   return res.json();
 }
 
-/** Dev tool: "something went wrong" with an answer; the server saves it to its inbox folder. */
+/** A tag in use, with how many questions carry it. */
+export interface TagCount {
+  tag: string;
+  count: number;
+}
+
+/** Tags in use, sorted by tag. */
+export async function fetchTags(signal?: AbortSignal): Promise<TagCount[]> {
+  const res = await fetch("/api/tags", { signal });
+  if (!res.ok) throw new Error(`tags failed: ${res.status}`);
+  return res.json();
+}
+
+/** Which services a game needs are up (`GET /api/status`). */
+export interface ServiceStatus {
+  /** The language model is loaded (it judges the answers and prepares the text for speech). */
+  llm: boolean;
+  /** The speech synthesizer answers. */
+  speech: boolean;
+}
+
+export async function fetchStatus(signal?: AbortSignal): Promise<ServiceStatus> {
+  const res = await fetch("/api/status", { signal });
+  if (!res.ok) throw new Error(`status failed: ${res.status}`);
+  return res.json();
+}
+
+/** "Something went wrong" with an answer; the server saves it to its database. */
 export interface AnswerReport {
   question_id: string;
   transcript?: string;
-  /** null: judging failed. */
+  /** null: not judged yet, or judging failed. */
   correct: boolean | null;
   explanation?: string;
   note: string;
-  /** The recording as sent to /api/answer: mono f32 PCM at 16 kHz. */
+  /** The recording as sent to /api/answer: mono f32 PCM at 16 kHz; empty when not answered yet. */
   audio: number[];
 }
 
@@ -38,9 +77,32 @@ export async function sendReport(report: AnswerReport): Promise<void> {
   if (!res.ok) throw new Error(`report failed: ${res.status}`);
 }
 
-/** `audio`: mono f32 PCM at 16 kHz. */
-export async function submitAnswer(id: string, audio: Float32Array<ArrayBuffer>): Promise<AnswerResult> {
-  const res = await fetch(`/api/answer/${encodeURIComponent(id)}`, {
+/** Starts a saved game for the logged-in player; returns its id. */
+export async function createGame(): Promise<number> {
+  const res = await fetch("/api/games", { method: "POST" });
+  if (!res.ok) throw new Error(`create game failed: ${res.status}`);
+  const { id } = await res.json();
+  return id;
+}
+
+export async function finishGame(gameId: number): Promise<void> {
+  const res = await fetch(`/api/games/${encodeURIComponent(gameId)}/finish`, { method: "POST" });
+  if (!res.ok) throw new Error(`finish game failed: ${res.status}`);
+}
+
+/** With a game id the server also saves the answer in that game. */
+export function answerUrl(questionId: string, gameId: number | null): string {
+  const path = `/api/answer/${encodeURIComponent(questionId)}`;
+  return gameId === null ? path : `${path}?${new URLSearchParams({ game: String(gameId) })}`;
+}
+
+/** `audio`: mono f32 PCM at 16 kHz. `gameId`: the saved game this answer belongs to, if any. */
+export async function submitAnswer(
+  id: string,
+  audio: Float32Array<ArrayBuffer>,
+  gameId: number | null,
+): Promise<AnswerResult> {
+  const res = await fetch(answerUrl(id, gameId), {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
     body: audio,

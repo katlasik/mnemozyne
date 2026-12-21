@@ -9,7 +9,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": "http://127.0.0.1:3000" },
+    // keep the browser's Host header (the string shorthand would rewrite it): the server builds the Google
+    // sign-in callback URL from it, so Google sends the player back to :5173
+    proxy: { "/api": { target: "http://127.0.0.1:3000", changeOrigin: false } },
   },
   test: {
     environment: "jsdom",

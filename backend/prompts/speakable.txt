@@ -1,44 +1,109 @@
 <instructions>
-Przepisz tekst, zapisując liczby rzymskie polskimi słowami. Jezeli tekst zawiera nazwy wlasne w innym jezyku to przepisz je fonetycznie na polski. Skróty czytane litera po literze (np. GDDKiA, PKP, USA) przepisz fonetycznie tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN) zostaw bez zmian. Liczb zapisanych cyframi (np. 1572, 3, 40%) nie zamieniaj na słowa — przepisz je dokładnie tak, jak są. Wszystko inne przepisz bez zmian, litera po literze: nie zmieniaj żadnych innych słów ani ich końcówek.
+Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę według polskich zasad wymowy, przeczytał go poprawnie.
+1. Liczby rzymskie zapisz polskimi słowami.
+2. Liczby zapisane cyframi (lata, daty, wieki, ilości, procenty) zapisz polskimi słowami w takim przypadku, liczbie i rodzaju, jakiego wymaga zdanie: „w 1410 roku” → „w tysiąc czterysta dziesiątym roku”, „51 lat” → „pięćdziesiąt jeden lat”, „40%” → „czterdzieści procent”.
+3. Nazwy własne obcego pochodzenia (imiona, nazwiska, miejsca, dzieła, firmy), także odmienione przez polskie przypadki, zapisz polskimi literami tak, jak Polak je wymawia, zachowując polską końcówkę odmiany. Zmień każdą literę, która przeczytana po polsku brzmiałaby inaczej niż prawdziwa wymowa — m.in. c wymawiane jak k, th, ph, ch, sh, ck, w, v, x, y, qu, ee, oo, ou, podwójne spółgłoski i litery nieme: Canberra → Kanberra, Thomasa → Tomasa, Goethego → Getego, Wellingtonie → Łelingtonie, Victora → Wiktora. Nazwę z innego języka niż angielski (niemiecką, francuską, włoską…) zapisz według wymowy w tym języku, także jeśli to nazwisko kompozytora czy malarza znane w Polsce: Schuberta → Szuberta, Strauss → Sztraus, Renoir → Renuar, Rheinland → Rajnland. Obcą nazwę zostaw bez zmian tylko wtedy, gdy przeczytana po polsku brzmi już poprawnie.
+4. Nazwy angielskie (imiona, nazwiska, zespoły, firmy, miasta, tytuły) zapisz tak, jak brzmią po angielsku, a nie tak, jak się je pisze — tak, jak wymawia je polski prowadzący teleturniej. Najpierw pomyśl, jak brzmi angielska wymowa, potem zapisz ten dźwięk polskimi literami:
+   - j oraz g przed e, i wymawiane jak dż → dż (zawsze z kropką, nigdy dz); ch, tch → cz; sh → sz; th → t albo d (The → De, Smith → Smit); w → ł; v → w; l zostaje l, h zostaje h — ł piszesz tylko tam, gdzie po angielsku jest w;
+   - a wymawiane jak „ej” (Jane, Kate, -ake, -ame, -ay, -ai) → ej; i oraz y wymawiane jak „aj” (Mike, Ryan, -ight) → aj; ee, ea, ie oraz końcowe y → i; oo, ou wymawiane jak „u” → u; ow, ou wymawiane jak „au” → ał; o wymawiane jak „ou” → o; u wymawiane jak „a” (Bud, Duncan) → a; a w zamkniętej sylabie wymawiane jak „e” (Matt, Hanks) → e;
+   - c przed a, o, u i ck → k; c przed e, i → s; ph → f; qu → kł; x → ks; podwójne spółgłoski → pojedyncze; nieme e na końcu i inne nieme litery pomiń; -er, -or na końcu → -er, -or;
+   - zachowaj każdą sylabę wymawianą po angielsku — nie skracaj nazwy i nie łącz jej członów; samogłoskę nieakcentowaną, którą Anglik ledwie wymawia, zapisz jako e (Kevin → Kewin, Owen → Ołen);
+   - angielskich imion nie tłumacz na polskie odpowiedniki: Paul → Pol (nie Paweł), Peter → Piter (nie Piotr), John → Dżon (nie Jan), Joseph → Dżozef (nie Józef), Charles → Czarls (nie Karol), Henry → Henri (nie Henryk) — w każdym przypadku, także w mianowniku;
+   - polską końcówkę odmiany dopisz do zapisu wymowy, a apostrof przed końcówką usuń.
+   Przykłady: Jane Austen → Dżejn Ostin, Marka Twaina → Marka Tłejna, Taylor Swift → Tejlor Słift, Matthew Perry → Metju Peri, z Paulem McCartneyem → z Polem Makartnejem, Bruce'a Willisa → Brusa Łilisa, Microsoft → Majkrosoft, Silicon Valley → Silikon Weli, Batmanem → Betmenem, Clint Eastwood → Klint Istłud.
+   Wyjątek: nazwę, której Polacy na co dzień używają w spolszczonej formie, zapisz w tej formie, także gdy to nazwisko — London → Londyn, Christopher Columbus → Krzysztof Kolumb, Shakespeare → Szekspir, Washington (miasto i nazwisko) → Waszyngton. Pozostałych imion nie spolszczaj.
+5. Nie tylko nazwy: angielskie słowa pospolite i zapożyczenia wplecione w polski tekst (zwierzęta, potrawy, sprzęt, sport), także w nietypowej lub błędnej pisowni, zapisz tak, jak czyta je Polak: podwójne spółgłoski pojedynczo, y czytane jak „i” → i, w → ł, nieme litery pomiń. Na przykład grizzly i grizly → grizli, pitbull → pitbul, hot dog → hot dog, puzzle → puzle, weekend → łikend. Takie słowo też wpisz do "names".
+6. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
+7. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
+8. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
+9. W przypadku nazw własnych literę "c" w nazwie najczęściej wymawiamy jako "k".
+10. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
 </instructions>
 
+<pronunciation_dictionary>
+    <entry>
+        <word>popcorn</word>
+        <pronunciation>popkorn</pronunciation>
+    </entry>
+    <entry>
+        <word>The Beatles</word>
+        <pronunciation>de biitls</pronunciation>
+    </entry>
+    <entry>
+        <word>Montmartre</word>
+        <pronunciation>monmatr</pronunciation>
+    </entry>
+    <entry>
+        <word>carmen</word>
+        <pronunciation>karmen</pronunciation>
+    </entry>
+    <entry>
+        <word>Marshall</word>
+        <pronunciation>Marszal</pronunciation>
+    </entry>
+    <entry>
+        <word>Marshalla</word>
+        <pronunciation>Marszala</pronunciation>
+    </entry>
+    <entry>
+        <word>Dracula</word>
+        <pronunciation>Drakula</pronunciation>
+    </entry>
+    <entry>
+        <word>Rosemary</word>
+        <pronunciation>Rozmary</pronunciation>
+    </entry>
+</pronunciation_dictionary>
+
 <json>
-    <description>Odpowiedz wyłącznie obiektem JSON z jednym polem "text", którego wartość to przepisany tekst:</description>
-    <format>{"text": "Co wydarzyło się w dwudziestym wieku?"}</format>
+    <description>Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian). Potem "text": cały przepisany tekst, w którym nazwy mają zapis z "spoken":</description>
+    <format>{"names": [{"word": "Australii", "spoken": "Australii"}, {"word": "Canberra", "spoken": "Kanberra"}], "text": "Stolica Australii to Kanberra?"}</format>
 </json>
 
 <examples>
 <example>
 <input>Co wydarzyło się w XX wieku?</input>
-<reply>{"text": "Co wydarzyło się w dwudziestym wieku?"}</reply>
-</example>
-<example>
-<input>Kim był Jan III Sobieski?</input>
-<reply>{"text": "Kim był Jan trzeci Sobieski?"}</reply>
-</example>
-<example>
-<input>Kiedy zmarł Zygmunt II August?</input>
-<reply>{"text": "Kiedy zmarł Zygmunt drugi August?"}</reply>
+<reply>{"names": [], "text": "Co wydarzyło się w dwudziestym wieku?"}</reply>
 </example>
 <example>
 <input>Zygmunt II August zmarł w 1572 roku, mając 51 lat.</input>
-<reply>{"text": "Zygmunt drugi August zmarł w 1572 roku, mając 51 lat."}</reply>
+<reply>{"names": [{"word": "Zygmunt", "spoken": "Zygmunt"}, {"word": "August", "spoken": "August"}], "text": "Zygmunt drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
+</example>
+<example>
+<input>Od 1918 do 1939 roku minęło 21 lat.</input>
+<reply>{"names": [], "text": "Od tysiąc dziewięćset osiemnastego do tysiąc dziewięćset trzydziestego dziewiątego roku minęło dwadzieścia jeden lat."}</reply>
 </example>
 <example>
 <input>Co oznacza litera D w nazwie witaminy D?</input>
-<reply>{"text": "Co oznacza litera D w nazwie witaminy D?"}</reply>
+<reply>{"names": [], "text": "Co oznacza litera D w nazwie witaminy D?"}</reply>
 </example>
 <example>
-<input>Stolica Australii to Canberra?</input>
-<reply>{"text": "Stolica Australii to Kanberra?"}</reply>
+<input>Kto napisał muzykę do filmów Charliego Chaplina oprócz niego samego?</input>
+<reply>{"names": [{"word": "Charliego", "spoken": "Czarliego"}, {"word": "Chaplina", "spoken": "Czaplina"}], "text": "Kto napisał muzykę do filmów Czarliego Czaplina oprócz niego samego?"}</reply>
 </example>
 <example>
-<input>Czym zarządza GDDKiA?</input>
-<reply>{"text": "Czym zarządza gie-de-de-ka-i-a?"}</reply>
+<input>Czy Kate Winslet i James Cameron pracowali kiedyś z Tomem Hanksem przy filmie Wall-E?</input>
+<reply>{"names": [{"word": "Kate", "spoken": "Kejt"}, {"word": "Winslet", "spoken": "Łinslet"}, {"word": "James", "spoken": "Dżejms"}, {"word": "Cameron", "spoken": "Kameron"}, {"word": "Tomem", "spoken": "Tomem"}, {"word": "Hanksem", "spoken": "Henksem"}, {"word": "Wall-E", "spoken": "Łol-i"}], "text": "Czy Kejt Łinslet i Dżejms Kameron pracowali kiedyś z Tomem Henksem przy filmie Łol-i?"}</reply>
+</example>
+<example>
+<input>Obrazy Picassa wiszą obok portretu Adama Mickiewicza, a w tle grają symfonie Haydna.</input>
+<reply>{"names": [{"word": "Picassa", "spoken": "Pikassa"}, {"word": "Adama", "spoken": "Adama"}, {"word": "Mickiewicza", "spoken": "Mickiewicza"}, {"word": "Haydna", "spoken": "Hajdna"}], "text": "Obrazy Pikassa wiszą obok portretu Adama Mickiewicza, a w tle grają symfonie Hajdna."}</reply>
+</example>
+<example>
+<input>Utwory Mozarta i Shakespeare'a znamy wszyscy.</input>
+<reply>{"names": [{"word": "Mozarta", "spoken": "Mocarta"}, {"word": "Shakespeare'a", "spoken": "Szekspira"}], "text": "Utwory Mocarta i Szekspira znamy wszyscy."}</reply>
+</example>
+<example>
+<input>Turyści odwiedzają Montmartre, a malarze mieszkali na Montmartrze i szli z Montmartre'u do kina na popcorn.</input>
+<reply>{"names": [{"word": "Montmartre", "spoken": "monmatr"}, {"word": "Montmartrze", "spoken": "monmatrze"}, {"word": "Montmartre'u", "spoken": "monmatru"}, {"word": "popcorn", "spoken": "popkorn"}], "text": "Turyści odwiedzają monmatr, a malarze mieszkali na monmatrze i szli z monmatru do kina na popkorn."}</reply>
 </example>
 <example>
 <input>Kiedy powstało PKP, a kiedy NATO?</input>
-<reply>{"text": "Kiedy powstało pe-ka-pe, a kiedy NATO?"}</reply>
+<reply>{"names": [{"word": "PKP", "spoken": "pe-ka-pe"}, {"word": "NATO", "spoken": "NATO"}], "text": "Kiedy powstało pe-ka-pe, a kiedy NATO?"}</reply>
+</example>
+<example>
+<input>Czym zarządza GDDKiA?</input>
+<reply>{"names": [{"word": "GDDKiA", "spoken": "gie-de-de-ka-i-a"}], "text": "Czym zarządza gie-de-de-ka-i-a?"}</reply>
 </example>
 </examples>
 

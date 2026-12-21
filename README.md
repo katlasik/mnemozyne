@@ -91,23 +91,22 @@ hot-reloads on every edit and forwards `/api` to the Rust server on :3000:
 cd frontend && npm run dev
 ```
 
-The dev server also shows a dev bar under the game:
+Under the game, every player has a **Coś poszło nie tak** ("something went wrong") button. It pauses the game
+and takes a note about the last answer. The server saves the note with the question, the transcript, the verdict
+and the recording in the `question_reports` table (`POST /api/reports`,
+[ADR 0016](docs/adr/0016-question-reports-in-postgres.md)).
 
-- **Debug** shows what Whisper heard, the length and level of the last recording, and a button to play it
-  back. It also stops the pause from blurring the question.
-- **Something went wrong** pauses the game and takes a note about the last answer. The server saves the note
-  with the question, the transcript, the verdict and the recording to `inbox/<time>-<question id>.json` + `.wav`
-  (`POST /api/reports`). A Claude Code hook (`.claude/hooks/inbox.sh`) shows open reports to Claude with
-  every prompt. Handled ones are moved to `inbox/done/`.
+With `?debug` in the address (`http://localhost:5173/?debug`) the same bar also has **Debug**, which shows what
+Whisper heard, the length and level of the last recording, and a button to play it back.
 
 ## Frontend
 
-`frontend/` is a React + TypeScript app built with Vite, with react-router (`/` game, `/admin`
-question editor) and i18next for translations.
+`frontend/` is a React + TypeScript app built with Vite, with react-router (`/` game, `/questions`
+questions page) and i18next for translations. Open `/?debug` for the debug tools under the game.
 
 - `src/game/engine.ts`: the game loop (pause/resume, recording, judging), independent of React
 - `src/game/speech.ts`, `src/game/mic.ts`: Piper/browser speech and microphone capture
-- `src/admin/`: the question editor
+- `src/questions/`: the questions page and its tag screen (editing needs a login)
 - `src/i18n/`: i18next setup and locales
 
 `npm test` runs the unit tests (Vitest) and `npm run typecheck` runs the type checker.
@@ -137,9 +136,10 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `PIPER_URL`      | `http://127.0.0.1:5005`                  |
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper); `$HOME` is only used for this default |
-| `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
+| `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
+| `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
@@ -292,17 +292,35 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 
 ## Questions
 
-The app starts with no questions: add them in the question editor at `/admin`, locally and on AWS
-([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Each question has a text, a reference answer and an optional
-source. Its id is a 64-bit FNV-1a hash of the text (hex), set when the question is added and kept when the text is
-edited later. Each game picks up to 40 at random.
+The app starts with no questions: log in and add them on the questions page at `/questions`, locally and on AWS
+([ADR 0010](docs/adr/0010-test-database-on-rds.md)). A migration creates the account `admin@mnemozyne.local`
+(player name `admin`) for that; ask the maintainer for its password. Each question has a text, a reference answer
+and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
+hash of the text (hex), set when the question is added and kept when the text is edited later. Each game picks up
+to 40 at random (or the requested number, optionally only from some tags).
 The `answer` is the reference answer given to the judge — players may phrase it differently.
 
 ## API
 
-- `GET /api/questions` — shuffled round (without answers)
+- `GET /api/questions?count=N&tags=a,b` — shuffled round (without answers); `count` 1–100, default 40
+  (out of range → `400`); with `tags`, only questions carrying any of them
+- `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
+- `GET /api/status` — `{ "llm", "speech" }`: whether the LLM has loaded its model (it answered the warm-up
+  question, retried every 5 s) and whether Piper answers. The start screen keeps the game buttons disabled until
+  both are true
+- `/api/admin/questions` — question list (`?q=&tag=&page=&per_page=`), create, update, delete;
+  a question carries `tags: string[]` (sorted), which create and update replace (`400` on an invalid tag).
+  Every change and the LLM tools under `/api/admin/` need a login (`401` otherwise); reading does not
+- `GET /api/admin/questions/export` — every question matching the list's filters (`?q=&tag=`), in its
+  order, as a `questions.jsonl` download that loads back with the same ids
+- `POST /api/admin/questions/import` — body: a `questions.jsonl` file, one `{ "id"?, "question", "answer", "tags"? }`
+  per line (other fields are ignored). A line with the id of an existing question overwrites it, a line whose text
+  another question already has is skipped, any other line adds a question; returns `{ "added", "updated",
+  "skipped" }`. If any line is bad, nothing is imported: `400` with `bad_lines` and the first 20 `lines`
+  (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
-  dev-bar report to the inbox
+  logged-in player's report about their last answer to the database (`401` without a login, `400` for a blank note,
+  `413` for a note over 1000 characters, a transcript or explanation over 2000, or a recording over 15 seconds)
