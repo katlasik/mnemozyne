@@ -1,6 +1,6 @@
 # 0013. Judge with qwen4, kept in S3 instead of the image
 
-- Status: Accepted
+- Status: Superseded by [0017](0017-judge-model-bielik-in-the-image.md)
 - Date: 2026-12-21
 - Discussion: https://github.com/katlasik/mnemozyne/issues/35
 - Amends: [0007](0007-judge-with-local-model.md), [0009](0009-test-environment.md)
