@@ -1,24 +1,35 @@
-# 0004. Send Whisper and judge requests over SQS
+# 0004. Send Whisper and judge requests over SQS, with the audio inline
 
 - Status: Accepted
-- Date: 2026-12-19
+- Date: 2026-12-19, compressed 2026-12-21
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
 ## Context
 
-With Whisper and the judge as separate services that scale to zero ([0003](0003-ecs-fargate-scale-to-zero.md)), something has to start them. ECS autoscaling cannot start the first task on CPU or traffic metrics, because at zero tasks there is nothing to measure. Having the app call the ECS API to wake and stop services means wake/sleep code, idle timers, races and ECS permissions in the app.
+Whisper and the judge run as services that scale to zero ([0003](0003-ecs-fargate-in-eu-north-1.md)), so something
+has to start them. ECS autoscaling can't start the first task on CPU or traffic metrics, because at zero tasks there
+is nothing to measure. Having the app call the ECS API to start and stop services would mean wake-up code, idle
+timers, races and ECS permissions in the app.
+
+A transcription job needs the recorded answer: at most 15 s of 16 kHz mono audio. SQS messages can be up to 1 MiB.
 
 ## Decision
 
-We will send each transcription and judging request as a job on an SQS queue (`whisper-jobs`, `judge-jobs`); workers reply on a `replies` queue with the same job id.
-
-- Workers scale on queue length: jobs waiting → 0 → N tasks; no jobs sent for 15 min → 0. AWS alarms do this, not app code.
-- When a game opens, the app sends a warm-up job so the cold start overlaps the loading screen.
-- Long polling (20 s waits) everywhere; visibility timeout sized to the slowest job; dead-letter queue after 3 tries; a timeout in the app with a clear message.
-- The Whisper worker is a second binary in the Rust workspace reusing `stt.rs`; the judge worker is the same binary in judge mode next to Ollama.
+- The app sends each transcription and judging request as a job on an SQS queue (`whisper-jobs`, `judge-jobs`).
+  Workers answer on a `replies` queue with the same job id.
+- **Scaling** is done by CloudWatch alarms, not by the app: jobs waiting in a queue add tasks (0 → N); no job sent
+  for 15 minutes takes the service back to 0.
+- When a game opens, the app sends a **warm-up job**, so a cold worker starts while the player reads the first
+  question.
+- Long polling (20 s waits) everywhere; the visibility timeout is longer than the slowest job; a job that fails 3
+  times goes to a dead-letter queue; the app gives up after a timeout and tells the player.
+- **Audio travels inline** in the job, as 16-bit PCM in base64: at most about 640 KB for 15 s, within the SQS limit.
 
 ## Consequences
 
-- No wake-up code or ECS permissions in the app; jobs wait safely while a task starts; one rule covers 0→1 and 1→N.
-- ~0.1 s queue overhead per answer (est.), small next to seconds of CPU inference.
-- New code: workers, matching replies to requests, timeouts. Kept behind traits ([0006](0006-external-services-behind-traits.md)).
+- No wake-up code or ECS permissions in the app; jobs wait safely in the queue while a task starts.
+- About 0.1 s of queue overhead per answer (est.), small next to seconds of inference on a CPU.
+- No S3 bucket for audio. Recordings longer than about 20 s would not fit; they would need the audio in S3 and only
+  its key in the job, in a new ADR.
+- The app runs **one task**: every app task reads the same `replies` queue and removes what it reads, also replies
+  meant for another task. Running more app tasks needs a reply queue per task first.

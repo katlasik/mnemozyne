@@ -48,9 +48,10 @@ Never add attribution to commits, PRs, issues or comments: no "Generated with Cl
 
 ## Architecture decision records
 
-Decisions live in `docs/adr/` (index in `docs/adr/README.md`, template in `docs/adr/template.md`). When a
-decision is made in an issue, update its ADR to Accepted (or add a new one) and its row in the index. Never
-rewrite an Accepted ADR: supersede it with a new one. Follow the Accepted ADRs when implementing.
+Decisions live in `docs/adr/` (index in `docs/adr/README.md`, template in `docs/adr/template.md`); the system as a
+whole is described in `docs/architecture.md`. When a decision is made in an issue, update its ADR to Accepted (or
+add a new one), its row in the index and `docs/architecture.md`. Never rewrite an Accepted ADR: supersede it with a
+new one. Follow the Accepted ADRs when implementing.
 
 ## Hooks
 

@@ -1,6 +1,6 @@
 name: Terraform
 
-# Plan on pull requests that touch infra/, apply on main (ADR 0016, 0020). Skipped until the repository variables exist.
+# Plan on pull requests that touch infra/, apply on main (ADR 0012). Skipped until the repository variables exist.
 on:
   pull_request:
     paths: ['infra/**', '.github/workflows/terraform.yml']
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        root: [shared, envs/test, envs/prod]
+        root: [shared, envs/test]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
