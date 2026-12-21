@@ -66,10 +66,6 @@
     "questionCount_few": "{{count}} pytania",
     "questionCount_many": "{{count}} pytań",
     "questionCount_other": "{{count}} pytania",
-    "seconds_one": "{{count}} sekundę",
-    "seconds_few": "{{count}} sekundy",
-    "seconds_many": "{{count}} sekund",
-    "seconds_other": "{{count}} sekundy",
     "intro": "Wybierz na ile pytań chcesz odpowiedzieć:",
     "customGame": "Inna",
     "waiting": {

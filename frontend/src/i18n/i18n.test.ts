@@ -22,7 +22,6 @@ describe("locales", () => {
     expect(i18n.t("questions.total", { count: 22 })).toBe("22 pytania");
     expect(i18n.t("questions.total", { count: 40 })).toBe("40 pytań");
     expect(i18n.t("game.quickGame", { count: 30 })).toBe("<num>30</num> <noun>pytań</noun>");
-    expect(i18n.t("game.seconds", { count: 3 })).toBe("3 sekundy");
     expect(i18n.t("profile.gameCount", { count: 1 })).toBe("1 gra");
     expect(i18n.t("profile.gameCount", { count: 3 })).toBe("3 gry");
     expect(i18n.t("profile.gameCount", { count: 5 })).toBe("5 gier");
