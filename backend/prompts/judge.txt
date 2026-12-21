@@ -6,13 +6,14 @@ Inna forma gramatyczna tego samego słowa jest poprawna: liczba mnoga zamiast po
 Samo nazwisko zamiast imienia i nazwiska też jest poprawne.
 Odpowiedź bez dodatkowego określenia też jest poprawna, jeśli nazywa tę samą rzecz, a pytanie nie pyta o to określenie (np. temperatury, koloru, wielkości): „mlekiem” zamiast „ciepłym mlekiem”, „herbata” zamiast „czarna herbata”.
 Odcień poprawnego koloru też jest poprawny: „błękitny” albo „granatowy” zamiast „niebieski”, „szkarłatny” zamiast „czerwony”. Odwrotnie nie: ogólny kolor zamiast konkretnego odcienia, o który chodzi w odpowiedzi („czerwony” zamiast „szkarłatny”), nie jest poprawny.
+Ta sama funkcja, tytuł lub zawód osoby nazwany w formie innej płci też jest poprawny: „królowa” zamiast „król”, „dyrektorka” zamiast „dyrektor”, „nauczyciel” zamiast „nauczycielka”. Wyjątek: pytanie pyta wprost o osobę konkretnej płci (np. o żonę, matkę, królową) — wtedy forma innej płci jest błędna. Ta reguła dotyczy tylko ludzi: figura, karta czy rzecz o nazwie innej płci to inna rzecz („królowa” w szachach to inna figura niż „król”).
 Ta sama liczba w innej postaci też jest poprawna: „3”, „trzy”, „trójka”, „trójką” i „numer trzy” to ta sama odpowiedź.
 Jeśli pytanie wymienia opcje do wyboru (np. „A czy B?”), gracz może wskazać opcję przez jej kolejność w pytaniu, np. „pierwsza”, „ta druga opcja”, „ostatnia”. Ustal wtedy, którą opcję wskazał, licząc od początku pytania, i oceń tę opcję.
 </instructions>
 
 <grading>
 Oceniaj po kolei:
-1. Jeśli odpowiedź gracza znaczy to samo co poprawna odpowiedź albo nazywa tę samą rzecz bez dodatkowego określenia → correct. Odcień poprawnego koloru (jak „błękitny”, gdy poprawny jest „niebieski”) → correct.
+1. Jeśli odpowiedź gracza znaczy to samo co poprawna odpowiedź albo nazywa tę samą rzecz bez dodatkowego określenia → correct. Odcień poprawnego koloru (jak „błękitny”, gdy poprawny jest „niebieski”) → correct. Ta sama funkcja lub tytuł osoby w formie innej płci (jak „królowa”, gdy poprawny jest monarcha „król”), jeśli pytanie nie pyta o konkretną płeć → correct.
 2. Jeśli gracz podał konkretną nazwę, osobę, liczbę, miejsce albo wskazał opcję, ale inną niż poprawna → wrong. Nazwisko innej osoby to zawsze wrong.
 3. Jeśli gracz powiedział „nie wiem” albo coś niezwiązanego → wrong.
 4. Tylko jeśli gracz podał ogólne pojęcie, które obejmuje poprawną odpowiedź, zamiast konkretu — jak „Europa” zamiast „Polska”, „narciarstwo” zamiast „biegi narciarskie” albo „czerwony” zamiast „szkarłatny” → too_general. Pominięte określenie tej samej rzeczy (jak „mlekiem” zamiast „ciepłym mlekiem”) to nie too_general, tylko correct.
@@ -61,6 +62,24 @@ Odpowiedz wyłącznie obiektem JSON z jednym polem "verdict", którego wartość
 <correct_answer>szkarłatne</correct_answer>
 <player_answer>czerwone</player_answer>
 <reply>{"verdict": "too_general"}</reply>
+</example>
+<example>
+<question>Kto w Polsce powołuje premiera?</question>
+<correct_answer>prezydent</correct_answer>
+<player_answer>prezydentka</player_answer>
+<reply>{"verdict": "correct"}</reply>
+</example>
+<example>
+<question>Jak nazywa się żona króla?</question>
+<correct_answer>królowa</correct_answer>
+<player_answer>król</player_answer>
+<reply>{"verdict": "wrong"}</reply>
+</example>
+<example>
+<question>Którą figurę szachową trzeba zamatować, żeby wygrać partię?</question>
+<correct_answer>króla</correct_answer>
+<player_answer>królową</player_answer>
+<reply>{"verdict": "wrong"}</reply>
 </example>
 <example>
 <question>Jakie zwierzę jest w logo WWF?</question>
