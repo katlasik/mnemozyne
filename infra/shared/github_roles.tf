@@ -6,6 +6,7 @@ locals {
   # Start of the OIDC token's sub claim: GitHub's immutable subject (owner and repository ids after the names), the
   # same value as SUB_PREFIX in scripts/bootstrap-aws.sh
   github_sub_prefix = "repo:katlasik@20473972/mnemozyne@1497636811"
+  github_oidc_host  = "token.actions.githubusercontent.com"
   account_id        = data.aws_caller_identity.current.account_id
   region            = data.aws_region.current.region
   # Prefix of the test environment's names (infra/envs/test): its ECS cluster, services and roles
@@ -17,7 +18,7 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 data "aws_iam_openid_connect_provider" "github" {
-  url = "https://token.actions.githubusercontent.com"
+  url = "https://${local.github_oidc_host}"
 }
 
 data "aws_iam_policy_document" "github_main" {
@@ -31,13 +32,13 @@ data "aws_iam_policy_document" "github_main" {
 
     condition {
       test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:aud"
+      variable = "${local.github_oidc_host}:aud"
       values   = ["sts.amazonaws.com"]
     }
 
     condition {
       test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:sub"
+      variable = "${local.github_oidc_host}:sub"
       values   = ["${local.github_sub_prefix}:ref:refs/heads/main"]
     }
   }
