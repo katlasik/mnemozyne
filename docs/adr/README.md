@@ -14,7 +14,7 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0008](0008-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted |
 | [0009](0009-prepared-spoken-text.md) | Prepare spoken text and explanations in advance | Rejected |
 | [0010](0010-production-database.md) | Production database | Accepted |
-| [0011](0011-https-entry-point.md) | HTTPS entry point | Accepted (amended by 0019) |
+| [0011](0011-https-entry-point.md) | HTTPS entry point | Accepted (amended by 0019, 0026) |
 | [0012](0012-whisper-model-and-size.md) | Whisper model and worker size | Accepted |
 | [0013](0013-environments-and-timers.md) | Environments: production, on-demand test, PR previews | Accepted (amended by 0023, 0024) |
 | [0014](0014-production-releases.md) | Production releases | Superseded by 0018 |
@@ -28,4 +28,5 @@ Numbered records of how Mnemozyne is built and why ([0001](0001-record-architect
 | [0022](0022-release-tags-created-by-admins-only.md) | Release tags are created by admins only | Accepted |
 | [0023](0023-test-runs-all-the-time.md) | Test runs all the time; every merge deploys it | Accepted |
 | [0024](0024-every-environment-has-its-own-resources.md) | Every environment has its own resources; each preview is an environment | Accepted |
-| [0025](0025-caddy-hashes-the-password-at-start.md) | Caddy hashes the environment password when it starts | Accepted |
+| [0025](0025-test-and-previews-are-public.md) | Test and previews are public, without a password | Accepted |
+| [0026](0026-frontend-through-cloudfront.md) | Serve the frontend through CloudFront in test and production | Accepted |
