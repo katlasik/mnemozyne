@@ -1,6 +1,6 @@
 # 0004. Send Whisper and judge requests over SQS, with the audio inline
 
-- Status: Accepted
+- Status: Accepted; the shared `replies` queue replaced by a reply queue per app task in [0013](0013-reply-queue-per-app-task.md)
 - Date: 2026-12-19, compressed 2026-12-21
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 
