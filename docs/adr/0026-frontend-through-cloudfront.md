@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-12-21
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
-- Amends: [0011](0011-https-entry-point.md) (API Gateway as the entry point)
+- Amends: [0011](0011-https-entry-point.md) (API Gateway as the entry point),
+  [0018](0018-releases-by-anyone-with-write-access.md) (steps of the release workflow)
 
 ## Context
 
@@ -22,9 +23,15 @@ and its certificate later, and the app left to serve only the API.
   - `/api/*`: the environment's API Gateway, with caching off and the request passed through as it is.
 - The browser sees one origin, so there is no CORS. The AWS-provided `*.cloudfront.net` URL is used until a custom
   domain is chosen.
-- **Deploy**: the workflow that deploys an environment builds the frontend, uploads the hashed assets first and
-  `index.html` last, and invalidates `/index.html`. Old assets stay for a while (bucket lifecycle rule), so open tabs
-  keep working.
+- **Deploy**: the frontend is built once per commit, next to the images, and kept as a build artifact. Whatever
+  deploys an environment uploads that commit's build to the environment's bucket, the hashed assets first and
+  `index.html` last, and invalidates `/index.html`. Old assets stay for a while (bucket lifecycle rule), so open
+  tabs keep working.
+  - **Test**: on every merge to `main`, after the images ([0023](0023-test-runs-all-the-time.md)).
+  - **Production**: the release workflow (`v*` tag) uploads the tagged commit's frontend after the services are
+    deployed and before the smoke check: RDS snapshot → `terraform apply` for `envs/prod` → deploy services →
+    upload frontend and invalidate → smoke check. The release role may write only to the production bucket and
+    invalidate only the production distribution.
 - **Previews** have no CDN: the app keeps serving the frontend through API Gateway, as it must for self-hosted and
   desktop builds anyway ([0006](0006-external-services-behind-traits.md)).
 

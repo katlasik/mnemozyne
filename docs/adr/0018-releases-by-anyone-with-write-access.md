@@ -1,6 +1,6 @@
 # 0018. Releases by anyone with write access; CODEOWNERS review for risky paths
 
-- Status: Accepted
+- Status: Accepted; who can push release tags amended by [0022](0022-release-tags-created-by-admins-only.md); release steps amended by [0026](0026-frontend-through-cloudfront.md)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1 (decision 8)
 - Supersedes: [0014](0014-production-releases.md); amends [0016](0016-infrastructure-changes-through-github-actions.md) (when `envs/prod` is applied)

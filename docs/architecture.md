@@ -164,8 +164,9 @@ tagged with the commit sha (`pr-<n>-<sha>` for previews). Tags are immutable.
 | `judge` | `Dockerfile`, target `judge` | Ollama + judge worker, model baked in (built once `JUDGE_MODEL` is set) |
 | `piper` | [`piper/`](../piper/Dockerfile) | Sidecar in the app task |
 
-The frontend is also built on its own for test and production: the deploy uploads it to the environment's S3 bucket,
-`index.html` last, and invalidates `/index.html` in CloudFront.
+The frontend is also built on its own, once per commit, for test and production. The merge to `main` uploads it to
+test's S3 bucket and the release workflow to production's, `index.html` last, and each invalidates `/index.html` in
+its CloudFront distribution ([0026](adr/0026-frontend-through-cloudfront.md)).
 
 ### Network
 
@@ -199,15 +200,15 @@ The `terraform-plan` and `terraform-apply` roles, the OIDC provider and the stat
 flowchart LR
   PR["Pull request"] -- "/preview comment" --> PV["Preview<br/>pr-N-sha, 30 min"]
   PR -- merge --> M["main"]
-  M -- "build + deploy" --> T["Test<br/>always on"]
-  M -- "v* tag (admins)" --> PROD["Production"]
+  M -- "build images + frontend,<br/>deploy, upload frontend" --> T["Test<br/>always on"]
+  M -- "v* tag (admins):<br/>deploy, upload frontend" --> PROD["Production"]
 ```
 
 | Environment | Started by | Runs | Data |
 |---|---|---|---|
 | **Preview** | `/preview` comment on a PR, from someone with write access | Public. An environment of its own (`pr-<n>`) in the shared preview VPC, with `pr-<n>-<sha>` images, the app on Fargate Spot and serving the frontend, no CloudFront; removed 30 min after ready or when the PR closes ([0013](adr/0013-environments-and-timers.md), [0024](adr/0024-every-environment-has-its-own-resources.md)) | Throwaway |
 | **Test** | Every merge to `main` that builds images | Public. App at 1 task all the time; workers scale to 0; frontend on CloudFront ([0023](adr/0023-test-runs-all-the-time.md), [0025](adr/0025-test-and-previews-are-public.md)) | Throwaway, reset on each deploy |
-| **Production** | A `v*` tag, which only admins can create ([0022](adr/0022-release-tags-created-by-admins-only.md)) | RDS snapshot → `terraform apply` for `envs/prod` → deploy → smoke check | RDS |
+| **Production** | A `v*` tag, which only admins can create ([0022](adr/0022-release-tags-created-by-admins-only.md)) | RDS snapshot → `terraform apply` for `envs/prod` → deploy services → upload frontend to S3 and invalidate CloudFront → smoke check ([0018](adr/0018-releases-by-anyone-with-write-access.md), [0026](adr/0026-frontend-through-cloudfront.md)) | RDS |
 
 GitHub signs in to AWS with a role per job: `terraform-plan` on pull requests, `terraform-apply` on `main` and in
 the `production` environment, `github-build` to push images and `github-test` to deploy test. Each trusts only runs
