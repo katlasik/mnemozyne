@@ -1,7 +1,7 @@
 //! The `JobQueue` on AWS: SQS, with credentials and region from the environment (the ECS task role).
 
 use anyhow::Context;
-use aws_sdk_sqs::Client;
+use aws_sdk_sqs::{operation::delete_queue::DeleteQueueError, types::QueueAttributeName, Client};
 
 use crate::services::{BoxFuture, JobQueue, Received};
 
@@ -9,6 +9,8 @@ use crate::services::{BoxFuture, JobQueue, Received};
 const WAIT_SECS: i32 = 20;
 /// The most SQS hands out per receive.
 const MAX_MESSAGES: usize = 10;
+/// A reply nobody took within this time is of no use: its request has long timed out (ADR 0004).
+const REPLY_RETENTION_SECS: &str = "300";
 
 pub struct Sqs(Client);
 
@@ -50,6 +52,33 @@ impl JobQueue for Sqs {
         Box::pin(async move {
             self.0.delete_message().queue_url(queue).receipt_handle(receipt).send().await.context("SQS delete failed")?;
             Ok(())
+        })
+    }
+
+    fn create_reply_queue<'a>(&'a self, name: &'a str, env: &'a str) -> BoxFuture<'a, anyhow::Result<String>> {
+        Box::pin(async move {
+            let out = self
+                .0
+                .create_queue()
+                .queue_name(name)
+                .attributes(QueueAttributeName::MessageRetentionPeriod, REPLY_RETENTION_SECS)
+                .attributes(QueueAttributeName::ReceiveMessageWaitTimeSeconds, WAIT_SECS.to_string())
+                .attributes(QueueAttributeName::SqsManagedSseEnabled, "true")
+                .tags("Environment", env)
+                .send()
+                .await
+                .with_context(|| format!("cannot create the reply queue {name}"))?;
+            out.queue_url.context("SQS returned no URL for the new queue")
+        })
+    }
+
+    fn delete_queue<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async move {
+            match self.0.delete_queue().queue_url(queue).send().await {
+                Ok(_) => Ok(()),
+                Err(e) if matches!(e.as_service_error(), Some(DeleteQueueError::QueueDoesNotExist(_))) => Ok(()),
+                Err(e) => Err(e).with_context(|| format!("cannot delete the queue {queue}")),
+            }
         })
     }
 }

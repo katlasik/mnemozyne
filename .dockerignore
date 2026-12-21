@@ -1,6 +1,6 @@
 target/
 **/node_modules/
-frontend/dist/
+frontend/
 models/
 pytania/
 infra/

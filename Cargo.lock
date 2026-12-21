@@ -177,6 +177,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-dynamodb"
+version = "1.144.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0950056dd569d86d085766afc4c592b6e807a3af89c67c7aba439030aeee986e"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "aws-sdk-sqs"
 version = "1.126.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1852,6 +1877,7 @@ dependencies = [
  "anyhow",
  "argon2",
  "aws-config",
+ "aws-sdk-dynamodb",
  "aws-sdk-sqs",
  "axum",
  "base64 0.22.1",

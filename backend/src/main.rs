@@ -1,7 +1,10 @@
 mod admin;
 mod auth;
+mod cache;
 mod config;
 mod db;
+#[cfg(feature = "aws")]
+mod dynamo;
 mod jobs;
 mod llm;
 mod services;
@@ -10,9 +13,12 @@ mod sqs;
 mod stats;
 mod stt;
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
 };
 
 use anyhow::Context;
@@ -31,11 +37,14 @@ use tower_http::{
 };
 
 use config::{Config, Mode};
-use jobs::{Dispatcher, QueuedJudge, QueuedStt, Worker};
+use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
-use services::{Judge, SpeechToText};
+use services::{Judge, SpeechToText, TextCache};
 use stt::{Transcriber, Whisper};
 
+/// ECS kills a task 30 s after asking it to stop; requests still running after this are given up, which leaves time
+/// to delete the reply queue.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
 /// Questions in a round when /api/questions is not given a count.
 const ROUND_SIZE: i64 = 40;
 /// Most questions /api/questions hands out at once.
@@ -78,16 +87,7 @@ struct Question {
 /// Stable id for a question: 64-bit FNV-1a of the trimmed text, as hex.
 /// (std's DefaultHasher is not guaranteed stable across Rust versions.)
 fn question_id(text: &str) -> String {
-    format!("{:016x}", fnv1a(text.trim().as_bytes()))
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
+    format!("{:016x}", cache::fnv1a(cache::FNV_OFFSET, text.trim().as_bytes()))
 }
 
 /// Serves the built single-page app. Unknown paths get index.html so client-side routes such as
@@ -113,6 +113,8 @@ struct AppState {
     db: sqlx::PgPool,
     http: reqwest::Client,
     judge: Box<dyn Judge>,
+    /// Spoken forms and explanations already generated (ADR 0008).
+    text_cache: Box<dyn TextCache>,
     piper_url: String,
     piper_voice: String,
     stt: Box<dyn SpeechToText>,
@@ -121,6 +123,8 @@ struct AppState {
     cookie_secure: bool,
     /// Set once the LLM answered the warm-up question (`warm_up_judge`), or at once when judging is queued.
     llm_ready: AtomicBool,
+    /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
+    warm_up: Option<Arc<WarmUp>>,
 }
 
 #[derive(Deserialize)]
@@ -210,10 +214,23 @@ async fn main() -> anyhow::Result<()> {
     let http = http_client()?;
     // with a job queue set, Whisper or the judge run in workers (ADR 0004) and this process only sends them jobs
     let queues = config.queues;
-    let dispatcher = match &queues.replies {
-        Some(replies) => Some(Dispatcher::start(jobs::connect().await?, replies.clone(), jobs::JOB_TIMEOUT)),
-        None => None,
+    let dispatcher = match (&queues.env, queues.reply_prefix()) {
+        (Some(env), Some(prefix)) if queues.whisper_jobs.is_some() || queues.judge_jobs.is_some() => {
+            let queue = jobs::connect().await?;
+            let task = match &config.task_metadata_url {
+                Some(url) => jobs::task_id(&http, url).await.context("cannot find this ECS task's id")?,
+                None => format!("{:016x}", rand::random::<u64>()),
+            };
+            let replies = queue.create_reply_queue(&format!("{prefix}{task}"), env).await?;
+            println!("replies come back on {replies}");
+            Some(Dispatcher::start(queue, replies, jobs::JOB_TIMEOUT))
+        }
+        _ => None,
     };
+    let warm_up = dispatcher.as_ref().map(|dispatcher| {
+        let jobs = [&queues.whisper_jobs, &queues.judge_jobs].into_iter().flatten().cloned().collect();
+        WarmUp::new(dispatcher.clone(), jobs)
+    });
     let (stt, whisper): (Box<dyn SpeechToText>, _) = match (queues.whisper_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
             (Box::new(QueuedStt { dispatcher: dispatcher.clone(), jobs }), "in the workers".into())
@@ -221,12 +238,16 @@ async fn main() -> anyhow::Result<()> {
         _ => (Box::new(local_whisper(&config.whisper_model, config.whisper_beam)?), config.whisper_model),
     };
     let (judge, queued_judge): (Box<dyn Judge>, _) = match (queues.judge_jobs, &dispatcher) {
-        (Some(jobs), Some(dispatcher)) => (Box::new(QueuedJudge { dispatcher: dispatcher.clone(), jobs }), true),
+        (Some(jobs), Some(dispatcher)) => {
+            let model = config.llm.model().to_string();
+            (Box::new(QueuedJudge { dispatcher: dispatcher.clone(), jobs, model }), true)
+        }
         _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), false),
     };
     let state = Arc::new(AppState {
         db,
         judge,
+        text_cache: cache::connect(config.text_cache_table).await,
         http,
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
@@ -235,6 +256,7 @@ async fn main() -> anyhow::Result<()> {
         cookie_secure: config.cookie_secure,
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
+        warm_up,
     });
 
     let app = Router::new()
@@ -249,9 +271,13 @@ async fn main() -> anyhow::Result<()> {
         .merge(auth::router())
         .merge(stats::router())
         // an unknown API path is a 404, not the app's index.html
-        .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))
-        .fallback_service(frontend(&config.static_dir))
-        .with_state(state.clone());
+        .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }));
+    // on AWS CloudFront serves the frontend and every other path is a 404 (ADR 0011)
+    let app = match &config.static_dir {
+        Some(dir) => app.fallback_service(frontend(dir)),
+        None => app,
+    }
+    .with_state(state.clone());
 
     // load the judge model into memory now rather than on the first answer; games start once it is in
     if !queued_judge {
@@ -267,28 +293,82 @@ async fn main() -> anyhow::Result<()> {
         db::count(&state.db).await.unwrap_or(-1),
         state.judge.model()
     );
-    axum::serve(listener, app).await.context("server failed")
+    let served = serve_until_stopped(listener, app).await;
+    if let Some(dispatcher) = dispatcher {
+        dispatcher.close().await;
+    }
+    served
+}
+
+/// Serves until SIGTERM (ECS stopping the task on a deploy or scale-in) or Ctrl-C, then stops taking requests and
+/// lets the ones in flight finish, for at most `DRAIN_TIMEOUT`.
+async fn serve_until_stopped(listener: tokio::net::TcpListener, app: Router) -> anyhow::Result<()> {
+    let (stopping, stopped) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        stop_requested().await;
+        let _ = stopping.send(());
+    });
+    let server = std::future::IntoFuture::into_future(server);
+    tokio::pin!(server);
+    tokio::select! {
+        served = &mut server => return served.context("server failed"),
+        _ = stopped => println!("stopping: finishing the requests in flight"),
+    }
+    match tokio::time::timeout(DRAIN_TIMEOUT, server).await {
+        Ok(served) => served.context("server failed"),
+        Err(_) => {
+            eprintln!("requests still running after {DRAIN_TIMEOUT:?}, stopping anyway");
+            Ok(())
+        }
+    }
+}
+
+/// Resolves on SIGTERM or Ctrl-C.
+async fn stop_requested() {
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+            }
+            Err(e) => {
+                eprintln!("cannot listen for SIGTERM: {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate => {}
+    }
 }
 
 /// Worker mode (ADR 0005): answers the jobs on one queue with the services the server uses on one machine. The judge
 /// worker takes jobs only once its model is loaded, so a job's visibility timeout never covers the model loading.
 async fn work(config: Config) -> anyhow::Result<()> {
     let queues = config.queues;
+    let reply_prefix = queues.reply_prefix().context("the environment (DEPLOY_ENV) is not set")?;
     let (worker, jobs) = match config.mode {
         Mode::WhisperWorker => {
             let stt = local_whisper(&config.whisper_model, config.whisper_beam)?;
-            (Worker { stt: Some(Box::new(stt)), judge: None }, queues.whisper_jobs)
+            (Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix }, queues.whisper_jobs)
         }
         _ => {
             let judge = HttpLlm::new(http_client()?, config.llm);
             warm_up_judge(&judge).await;
-            (Worker { stt: None, judge: Some(Box::new(judge)) }, queues.judge_jobs)
+            (Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix }, queues.judge_jobs)
         }
     };
     let jobs = jobs.context("the worker's job queue is not set")?;
     let queue = jobs::connect().await?;
     println!("Mnemozyne worker: taking jobs from {jobs}");
-    worker.serve(queue.as_ref(), &jobs).await;
+    let stopping = Arc::new(AtomicBool::new(false));
+    let flag = stopping.clone();
+    tokio::spawn(async move {
+        stop_requested().await;
+        println!("stopping: finishing the job in hand");
+        flag.store(true, Ordering::Relaxed);
+    });
+    worker.serve(queue.as_ref(), &jobs, &stopping).await;
     Ok(())
 }
 
@@ -372,6 +452,7 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
+/// A new round's questions; the start of a game, so queued workers are woken up here.
 async fn questions_handler(
     State(state): State<Arc<AppState>>,
     Query(query): Query<RoundQuery>,
@@ -379,6 +460,9 @@ async fn questions_handler(
     let count = query.count.unwrap_or(ROUND_SIZE);
     if !(1..=MAX_ROUND_SIZE).contains(&count) {
         return Err(StatusCode::BAD_REQUEST);
+    }
+    if let Some(warm_up) = &state.warm_up {
+        warm_up.send();
     }
     let tags = tag_list(query.tags.as_deref().unwrap_or_default());
     Ok(Json(db::random_round(&state.db, count, &tags).await.map_err(internal_error)?))
@@ -629,7 +713,8 @@ async fn ask_judge(judge: &dyn Judge, q: &Question, answer: &str) -> anyhow::Res
 
 /// One sentence stating the correct answer.
 async fn explain_mistake(state: &AppState, q: &Question) -> anyhow::Result<String> {
-    Ok(llm_json::<Sentence>(state.judge.as_ref(), &fact_prompt(q), string_schema("sentence")).await?.sentence)
+    let (judge, cache) = (state.judge.as_ref(), state.text_cache.as_ref());
+    Ok(cached_llm_json::<Sentence>(judge, cache, &fact_prompt(q), string_schema("sentence")).await?.sentence)
 }
 
 fn explanation(fact: &str, grade: Grade) -> String {
@@ -638,7 +723,8 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    Ok(llm_json::<Speakable>(state.judge.as_ref(), &speakable_prompt(text), speakable_schema()).await?.text)
+    let (judge, cache) = (state.judge.as_ref(), state.text_cache.as_ref());
+    Ok(cached_llm_json::<Speakable>(judge, cache, &speakable_prompt(text), speakable_schema()).await?.text)
 }
 
 /// The rewritten text, preceded by every proper name with its spoken spelling. Listing the names first makes
@@ -704,6 +790,31 @@ async fn llm_json<T: serde::de::DeserializeOwned>(
 ) -> anyhow::Result<T> {
     let content = judge.complete(prompt.to_string(), schema).await?;
     serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))
+}
+
+/// `llm_json` for replies that don't depend on the player: the first reply that matches the schema is kept in the
+/// text cache and reused (ADR 0008). A cache that fails only costs a model call.
+async fn cached_llm_json<T: serde::de::DeserializeOwned>(
+    judge: &dyn Judge,
+    cache: &dyn TextCache,
+    prompt: &str,
+    schema: serde_json::Value,
+) -> anyhow::Result<T> {
+    let key = cache::key(judge.model(), prompt, &schema);
+    match cache.get(&key).await {
+        Ok(Some(content)) => match serde_json::from_str(&content) {
+            Ok(value) => return Ok(value),
+            Err(e) => eprintln!("cached text {key} does not match the schema, asking the LLM again: {e}"),
+        },
+        Ok(None) => {}
+        Err(e) => eprintln!("text cache unavailable: {e:#}"),
+    }
+    let content = judge.complete(prompt.to_string(), schema).await?;
+    let value = serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))?;
+    if let Err(e) = cache.put(&key, content).await {
+        eprintln!("cannot cache text: {e:#}");
+    }
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -865,6 +976,66 @@ mod tests {
         let reply = llm_json::<Sentence>(&CannedJudge(r#"{"sentence": "To Canberra."}"#), "", schema.clone()).await;
         assert_eq!(reply.unwrap().sentence, "To Canberra.");
         assert!(llm_json::<Sentence>(&CannedJudge(r#"{"text": "To Canberra."}"#), "", schema).await.is_err());
+    }
+
+    /// Answers with a fixed reply and counts the calls.
+    struct CountingJudge(&'static str, std::sync::atomic::AtomicUsize);
+
+    impl Judge for CountingJudge {
+        fn complete(&self, _: String, _: serde_json::Value) -> services::BoxFuture<'_, anyhow::Result<String>> {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async move { Ok(self.0.to_string()) })
+        }
+
+        fn model(&self) -> &str {
+            "counting"
+        }
+    }
+
+    #[tokio::test]
+    async fn cached_llm_json_asks_the_llm_once_per_prompt() {
+        let judge = CountingJudge(r#"{"sentence": "To Canberra."}"#, Default::default());
+        let cache = cache::MemoryCache::default();
+        for _ in 0..2 {
+            let reply = cached_llm_json::<Sentence>(&judge, &cache, "p", string_schema("sentence")).await.unwrap();
+            assert_eq!(reply.sentence, "To Canberra.");
+        }
+        assert_eq!(judge.1.load(Ordering::Relaxed), 1);
+        cached_llm_json::<Sentence>(&judge, &cache, "other", string_schema("sentence")).await.unwrap();
+        assert_eq!(judge.1.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test]
+    async fn cached_llm_json_keeps_no_reply_that_misses_the_schema() {
+        let judge = CountingJudge(r#"{"text": "To Canberra."}"#, Default::default());
+        let cache = cache::MemoryCache::default();
+        assert!(cached_llm_json::<Sentence>(&judge, &cache, "p", string_schema("sentence")).await.is_err());
+        let key = cache::key("counting", "p", &string_schema("sentence"));
+        assert_eq!(cache.get(&key).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn cached_llm_json_asks_again_when_the_cached_text_misses_the_schema() {
+        let judge = CountingJudge(r#"{"sentence": "To Canberra."}"#, Default::default());
+        let cache = cache::MemoryCache::default();
+        let key = cache::key("counting", "p", &string_schema("sentence"));
+        cache.put(&key, "{}".into()).await.unwrap();
+        let reply = cached_llm_json::<Sentence>(&judge, &cache, "p", string_schema("sentence")).await.unwrap();
+        assert_eq!(reply.sentence, "To Canberra.");
+        assert_eq!(cache.get(&key).await.unwrap().as_deref(), Some(r#"{"sentence": "To Canberra."}"#));
+    }
+
+    #[tokio::test]
+    async fn without_a_frontend_every_other_path_is_a_404() {
+        use tower::ServiceExt;
+        let app: Router = Router::new().route("/api/questions", get(|| async { "q" }));
+        let status = |uri: &'static str| {
+            let app = app.clone();
+            async move { app.oneshot(axum::http::Request::get(uri).body(axum::body::Body::empty()).unwrap()).await }
+        };
+        assert_eq!(status("/api/questions").await.unwrap().status(), StatusCode::OK);
+        assert_eq!(status("/").await.unwrap().status(), StatusCode::NOT_FOUND);
+        assert_eq!(status("/questions").await.unwrap().status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

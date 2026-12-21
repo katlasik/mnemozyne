@@ -49,13 +49,19 @@ pub struct Queues {
     pub whisper_jobs: Option<String>,
     /// Set on the server: judge through judge workers instead of calling the LLM. Read by the judge worker.
     pub judge_jobs: Option<String>,
-    /// Where the workers send this server's replies; required with either job queue on the server.
-    pub replies: Option<String>,
+    /// The environment (`test`), which names the reply queues: each server creates its own, and workers reply only
+    /// to queues with the environment's prefix. Required with either job queue on the server, and on the workers.
+    pub env: Option<String>,
 }
 
 impl Queues {
     fn any(&self) -> bool {
-        self.whisper_jobs.is_some() || self.judge_jobs.is_some() || self.replies.is_some()
+        self.whisper_jobs.is_some() || self.judge_jobs.is_some() || self.env.is_some()
+    }
+
+    /// The start of every reply queue name in the environment (ADR 0004).
+    pub fn reply_prefix(&self) -> Option<String> {
+        self.env.as_ref().map(|env| format!("mnemozyne-{env}-replies-"))
     }
 }
 
@@ -102,6 +108,8 @@ struct RawConfig {
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
+    #[env("TEXT_CACHE_TABLE")]
+    text_cache_table: Option<String>,
     #[env("JWT_SECRET")]
     jwt_secret: Option<Secret<String>>,
     #[env("COOKIE_SECURE")]
@@ -113,8 +121,11 @@ struct RawConfig {
     whisper_jobs_url: Option<String>,
     #[env("JUDGE_JOBS_URL")]
     judge_jobs_url: Option<String>,
-    #[env("REPLY_QUEUE_URL")]
-    reply_queue_url: Option<String>,
+    #[env("DEPLOY_ENV")]
+    deploy_env: Option<String>,
+    /// Set by ECS in every container; the task id names the server's reply queue.
+    #[env("ECS_CONTAINER_METADATA_URI_V4")]
+    task_metadata_url: Option<String>,
 }
 
 #[derive(Debug)]
@@ -128,13 +139,19 @@ pub struct Config {
     pub piper_voice: String,
     /// Empty = never start Piper.
     pub piper_python: String,
-    pub static_dir: String,
+    /// The built frontend; `None` (STATIC_DIR empty) = serve only the API, as on AWS where CloudFront serves the
+    /// frontend (ADR 0011).
+    pub static_dir: Option<String>,
+    /// The DynamoDB table that caches LLM text (ADR 0008); `None` = a cache in memory.
+    pub text_cache_table: Option<String>,
     /// Signs login tokens; `None` = a random secret, so every login ends when the server restarts.
     pub jwt_secret: Option<Secret<String>>,
     /// Mark the login cookie `Secure`, so it is only sent over HTTPS. Off by default for local http development.
     pub cookie_secure: bool,
     pub mode: Mode,
     pub queues: Queues,
+    /// ECS's task metadata endpoint; `None` outside ECS.
+    pub task_metadata_url: Option<String>,
 }
 
 /// An empty variable counts as unset.
@@ -161,16 +178,19 @@ impl Config {
         let queues = Queues {
             whisper_jobs: non_empty(raw.whisper_jobs_url),
             judge_jobs: non_empty(raw.judge_jobs_url),
-            replies: non_empty(raw.reply_queue_url),
+            env: non_empty(raw.deploy_env),
         };
         if queues.any() && !aws {
-            bail!("WHISPER_JOBS_URL, JUDGE_JOBS_URL and REPLY_QUEUE_URL need a build with the aws feature");
+            bail!("WHISPER_JOBS_URL, JUDGE_JOBS_URL and DEPLOY_ENV need a build with the aws feature");
+        }
+        let text_cache_table = non_empty(raw.text_cache_table);
+        if text_cache_table.is_some() && !aws {
+            bail!("TEXT_CACHE_TABLE needs a build with the aws feature");
         }
         let job_queue = queues.whisper_jobs.is_some() || queues.judge_jobs.is_some();
         match mode {
-            Mode::Server if job_queue && queues.replies.is_none() => {
-                bail!("a job queue is set, so REPLY_QUEUE_URL must be too")
-            }
+            Mode::Server if job_queue && queues.env.is_none() => bail!("a job queue is set, so DEPLOY_ENV must be too"),
+            Mode::WhisperWorker | Mode::JudgeWorker if queues.env.is_none() => bail!("a worker needs DEPLOY_ENV"),
             Mode::WhisperWorker if queues.whisper_jobs.is_none() => bail!("WORKER=whisper needs WHISPER_JOBS_URL"),
             Mode::JudgeWorker if queues.judge_jobs.is_none() => bail!("WORKER=judge needs JUDGE_JOBS_URL"),
             _ => {}
@@ -202,11 +222,13 @@ impl Config {
             piper_url: raw.piper_url,
             piper_voice: raw.piper_voice,
             piper_python,
-            static_dir: raw.static_dir,
+            static_dir: non_empty(Some(raw.static_dir)),
+            text_cache_table,
             jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
             cookie_secure: raw.cookie_secure,
             mode,
             queues,
+            task_metadata_url: non_empty(raw.task_metadata_url),
         })
     }
 }
@@ -302,30 +324,52 @@ mod tests {
     }
 
     #[test]
-    #[env_vars(WHISPER_JOBS_URL = "https://sqs/w", REPLY_QUEUE_URL = "https://sqs/r")]
+    #[env_vars(WHISPER_JOBS_URL = "https://sqs/w", DEPLOY_ENV = "test")]
     fn queues_are_refused_without_the_aws_feature() {
         assert!(load_built(false).unwrap_err().to_string().contains("aws feature"));
         let c = load_built(true).unwrap();
         assert_eq!(c.queues.whisper_jobs.as_deref(), Some("https://sqs/w"));
         assert_eq!(c.queues.judge_jobs, None);
+        assert_eq!(c.queues.reply_prefix().as_deref(), Some("mnemozyne-test-replies-"));
     }
 
     #[test]
-    #[env_vars(JUDGE_JOBS_URL = "https://sqs/j", REPLY_QUEUE_URL = "")]
-    fn server_with_a_job_queue_needs_a_reply_queue() {
-        assert!(load_built(true).unwrap_err().to_string().contains("REPLY_QUEUE_URL"));
+    #[env_vars(TEXT_CACHE_TABLE = "mnemozyne-test-text")]
+    fn text_cache_table_is_refused_without_the_aws_feature() {
+        assert!(load_built(false).unwrap_err().to_string().contains("TEXT_CACHE_TABLE"));
+        assert_eq!(load_built(true).unwrap().text_cache_table.as_deref(), Some("mnemozyne-test-text"));
     }
 
     #[test]
-    #[env_vars(WORKER = "judge", WHISPER_JOBS_URL = "https://sqs/w")]
+    #[env_vars(TEXT_CACHE_TABLE = "")]
+    fn defaults_serve_the_frontend_and_cache_in_memory() {
+        let c = load_built(false).unwrap();
+        assert_eq!(c.static_dir.as_deref(), Some(DEFAULT_STATIC_DIR));
+        assert_eq!(c.text_cache_table, None);
+    }
+
+    #[test]
+    #[env_vars(STATIC_DIR = "")]
+    fn empty_static_dir_serves_only_the_api() {
+        assert_eq!(Config::load().unwrap().static_dir, None);
+    }
+
+    #[test]
+    #[env_vars(JUDGE_JOBS_URL = "https://sqs/j", DEPLOY_ENV = "")]
+    fn server_with_a_job_queue_needs_the_environment() {
+        assert!(load_built(true).unwrap_err().to_string().contains("DEPLOY_ENV"));
+    }
+
+    #[test]
+    #[env_vars(WORKER = "judge", WHISPER_JOBS_URL = "https://sqs/w", DEPLOY_ENV = "test")]
     fn worker_needs_its_job_queue() {
         assert!(load_built(true).unwrap_err().to_string().contains("JUDGE_JOBS_URL"));
     }
 
     #[test]
-    #[env_vars(WORKER = "whisper", WHISPER_JOBS_URL = "https://sqs/w")]
-    fn worker_needs_no_reply_queue() {
-        assert_eq!(load_built(true).unwrap().mode, Mode::WhisperWorker);
+    #[env_vars(WORKER = "whisper", WHISPER_JOBS_URL = "https://sqs/w", DEPLOY_ENV = "")]
+    fn worker_needs_the_environment_to_check_where_it_replies() {
+        assert!(load_built(true).unwrap_err().to_string().contains("DEPLOY_ENV"));
     }
 
     #[test]

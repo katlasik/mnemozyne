@@ -13,7 +13,8 @@ Everything runs on your machine — no audio or text leaves it.
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
 - `frontend/`: the React app
 - `models/`, `docker-compose.yml`: shared runtime files at the root
-- `Dockerfile`, `piper/Dockerfile`: container images for the server and for Piper
+- `Dockerfile`, `piper/Dockerfile`: the `linux/arm64` images for AWS: the `app`, `whisper` and `judge` targets, and Piper
+  (`docker build --platform linux/arm64 --target judge .`)
 - `docs/architecture.md`: how the app is put together and how it runs on AWS
 - `docs/adr/`: architecture decision records
 
@@ -64,7 +65,7 @@ ollama serve                 # if not already running
 cargo run --release
 ```
 
-The server serves the built frontend from `frontend/dist` (override with `STATIC_DIR`).
+The server serves the built frontend from `frontend/dist` (override with `STATIC_DIR`; empty = only the API, as on AWS).
 
 On startup the server uses the Piper at `PIPER_URL` (the compose service). If none answers there, it tries
 to launch one from a local `uv tool install --python 3.12 "piper-tts[http]"` (log in `piper.log`, voice
@@ -138,15 +139,18 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper); `$HOME` is only used for this default |
 | `BIND`           | `127.0.0.1:3000`                         |
-| `STATIC_DIR`     | `frontend/dist` (built frontend)         |
+| `STATIC_DIR`     | `frontend/dist` (built frontend); empty = serve only the API, every other path is a 404 (AWS, where CloudFront serves the frontend) |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
 | `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
-| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004) |
+| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004). On SIGTERM a worker finishes the job in hand and takes no more |
 | `WHISPER_JOBS_URL` | unset; on the server, the SQS queue that sends transcriptions to Whisper workers instead of running Whisper in the process |
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
-| `REPLY_QUEUE_URL` | unset (required on the server with either job queue); the SQS queue the workers reply to |
+| `DEPLOY_ENV`     | unset (required on the server with either job queue, and on workers); the environment, e.g. `test`. The server creates its own reply queue `mnemozyne-<env>-replies-<task id>` and deletes it on stop; workers reply only to queues with that prefix |
+| `TEXT_CACHE_TABLE` | unset = LLM text (spoken forms, explanations) is cached in memory until the server stops; on AWS, the DynamoDB table that keeps it (string partition key `key`, ADR 0008) |
+| `ECS_CONTAINER_METADATA_URI_V4` | set by ECS; the server reads its task id there to name its reply queue (a random id outside ECS) |
 
-The queue settings need a backend built with `--features aws`; other builds refuse them at startup.
+The queue settings and `TEXT_CACHE_TABLE` need a backend built with `--features aws`; other builds refuse them at
+startup. On the server, `OLLAMA_MODEL` names the judge workers' model too: it is part of the cache key.
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
@@ -240,14 +244,6 @@ gh variable set AWS_ACCOUNT_ID            --body "$AWS_ACCOUNT_ID"
 gh variable set TF_STATE_BUCKET           --body mnemozyne-tfstate
 gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-plan"
 gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-apply"
-```
-
-The first apply of `infra/shared` creates the roles the build and deploy workflows use (`github-build` pushes the
-images to ECR, `github-test` deploys test). Once it has run on `main`, add them too:
-
-```sh
-gh variable set AWS_ROLE_GITHUB_BUILD     --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
-gh variable set AWS_ROLE_GITHUB_TEST      --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
 ```
 
 Then, in the repository settings on GitHub (or with `gh api`), set up **branch protection on `main`**: require a

@@ -37,4 +37,20 @@ pub trait JobQueue: Send + Sync {
     fn receive<'a>(&'a self, queue: &'a str, max: usize) -> BoxFuture<'a, anyhow::Result<Vec<Received>>>;
 
     fn delete<'a>(&'a self, queue: &'a str, receipt: String) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    /// Creates the reply queue `name`, tagged with the environment `env`, and returns its URL. Its messages live
+    /// 5 minutes, and a receive waits up to 20 s for one (ADR 0004).
+    fn create_reply_queue<'a>(&'a self, name: &'a str, env: &'a str) -> BoxFuture<'a, anyhow::Result<String>>;
+
+    /// Deletes a queue; one that is already gone counts as deleted.
+    fn delete_queue<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
+}
+
+/// LLM text that doesn't depend on the player (spoken forms, explanations), kept so it is generated once (ADR 0008):
+/// DynamoDB on AWS, in memory elsewhere. Keys come from `cache::key`.
+pub trait TextCache: Send + Sync {
+    /// `None` when nothing is stored under `key`.
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, anyhow::Result<Option<String>>>;
+
+    fn put<'a>(&'a self, key: &'a str, text: String) -> BoxFuture<'a, anyhow::Result<()>>;
 }
