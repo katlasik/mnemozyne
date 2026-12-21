@@ -29,6 +29,6 @@ be reused. Generating them live costs about 100–200 model calls per game inste
 ## Consequences
 
 - About 40 model calls per game, and spoken text stays the same between games.
-- The cache outlives deploys, unlike the test database ([0010](0010-throwaway-test-database.md)).
+- The cache outlives deploys, like the database ([0010](0010-test-database-on-rds.md)).
 - Builds without AWS use an in-memory cache.
 - Cached text can't be reviewed in `/admin` unless a view is added later.

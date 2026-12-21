@@ -1,5 +1,5 @@
 # The Mnemozyne server image: the Rust server with Whisper on the CPU, serving the built frontend.
-# Models and questions.jsonl are not baked in: they are mounted at /app/models and /app/questions.jsonl.
+# Models are not baked in: they are mounted at /app/models.
 # Build from the repo root: docker build -t mnemozyne .
 
 FROM node:24-bookworm-slim AS frontend

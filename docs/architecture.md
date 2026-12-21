@@ -21,7 +21,7 @@ correct-answer sentence.
 | **Piper** | Text to speech, with a Polish voice |
 | **Whisper** | Speech to text for the player's answer ([0006](adr/0006-whisper-on-the-server.md)) |
 | **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
-| **Postgres** | Questions and their edits |
+| **Postgres** | The questions, added and edited in `/admin` |
 
 The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
 server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
@@ -53,8 +53,8 @@ flowchart LR
 
   subgraph app["App task · 1, always on"]
     A[app] --> P[piper]
-    A --> DB[(postgres)]
   end
+  A -- "SQL, TLS" --> DB[(RDS<br/>PostgreSQL)]
 
   A -- jobs --> QW[[whisper-jobs]]
   A -- jobs --> QJ[[judge-jobs]]
@@ -65,7 +65,6 @@ flowchart LR
   R --> A
 
   A --> T[(DynamoDB<br/>text cache)]
-  S3D[(S3<br/>seed questions)] -. on start .-> DB
 ```
 
 ### Components
@@ -75,23 +74,14 @@ flowchart LR
 | **CloudFront** | The public HTTPS entry point. Serves the frontend from S3; passes `/api/*` to API Gateway, uncached | [0011](adr/0011-entry-point-and-frontend.md) |
 | **S3 frontend bucket** | The built frontend; private, read only by CloudFront | [0011](adr/0011-entry-point-and-frontend.md) |
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
-| **App task** | One Fargate task, always on, with four containers sharing `localhost` (below) | [0009](adr/0009-test-environment.md) |
+| **App task** | One Fargate task, always on: the `app` container (the API, reached by Cloud Map) and `piper` (text to speech), sharing `localhost` | [0009](adr/0009-test-environment.md) |
+| **RDS PostgreSQL** | The questions; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager; 7 days of backups | [0010](adr/0010-test-database-on-rds.md) |
 | **SQS queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; `replies` carries results back; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 0..N tasks of 4 vCPU / 8 GB, model in the image | [0006](adr/0006-whisper-on-the-server.md) |
 | **Judge worker** | ECS service, 0..N tasks: Ollama and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md) |
 | **CloudWatch alarms** | Scale each worker from 0 when jobs wait, back to 0 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
-| **S3 data bucket** | `seed/questions.jsonl`, uploaded by hand | [0010](adr/0010-throwaway-test-database.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
-
-The app task's containers:
-
-| Container | Job |
-|---|---|
-| `seed` | Copies `questions.jsonl` from the data bucket, then exits; the app waits for it |
-| `db` | Postgres with no lasting storage, filled from `questions.jsonl` on start ([0010](adr/0010-throwaway-test-database.md)) |
-| `piper` | Text to speech |
-| `app` | The API; reached by Cloud Map |
 
 ### What happens in a game
 
@@ -110,13 +100,19 @@ The app task's containers:
 
 The test VPC has two public subnets (`eu-north-1a`, `eu-north-1b`). Tasks get public IPs so they reach ECR, SQS and
 the other AWS services without a NAT gateway. Security groups let in only the VPC link, on the app's port; workers
-accept no inbound traffic. S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-test-environment.md)).
+accept no inbound traffic. The database is not publicly accessible and accepts connections only from the app task.
+S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-test-environment.md)).
 
 ### Access
 
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost;
-`/admin` is open, and its edits last until the next deploy ([0011](adr/0011-entry-point-and-frontend.md)).
+`/admin` is open, so anyone can add, edit or delete questions ([0011](adr/0011-entry-point-and-frontend.md)).
+
+### Questions
+
+The app starts with no questions; they are added by hand in `/admin` and kept in RDS, so they survive deploys
+([0010](adr/0010-test-database-on-rds.md)).
 
 ## Build and deploy
 
@@ -139,8 +135,8 @@ flowchart LR
   M --> BF[build frontend] --> UF["upload to S3<br/>(index.html last),<br/>invalidate /index.html"]
 ```
 
-Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). Each deploy restarts the app task, so test's
-database starts fresh with the seed questions.
+Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). The app applies database migrations when
+it starts; the questions in RDS are kept.
 
 ## Infrastructure as code
 

@@ -44,7 +44,8 @@ public, with real accounts in the app later.
   traffic, and S3 costs cents.
 - Requests to `/api/*` must finish within 30 s and stay under 10 MB, which is why the warm-up endpoint answers
   "starting" and the browser asks again instead of waiting for a cold worker.
-- `/admin` is open to anyone; its edits last until the next deploy ([0010](0010-throwaway-test-database.md)).
+- `/admin` is open to anyone, so anyone can add, edit or delete questions; a bad change can be undone from the
+  database's backups ([0010](0010-test-database-on-rds.md)).
 - The API Gateway URL is reachable directly, bypassing CloudFront; harmless while everything is public.
 - On one machine (development, self-hosted) the server serves the built frontend itself; on AWS it serves only the
   API.

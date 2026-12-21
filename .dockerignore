@@ -3,7 +3,6 @@ target/
 frontend/dist/
 models/
 inbox/
-questions.jsonl
 pytania/
 infra/
 .git/

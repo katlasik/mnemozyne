@@ -5,7 +5,7 @@ description: Use when writing, changing, reviewing or testing Rust code in this 
 
 # Mnemozyne backend (Rust)
 
-Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/`, `questions.jsonl` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `stt.rs` (Whisper). LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
+Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `stt.rs` (Whisper). LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
 
 ## Verify a change — in this order
 
@@ -70,8 +70,8 @@ The code is hand-formatted to ~120 columns and there is no `rustfmt.toml`. `carg
 - Routing behaviour (fallbacks, catch-alls) → build a stateless stand-in `Router` and call it with `tower::ServiceExt::oneshot` (see `spa_fallback_and_api_catch_all`). No server and no ports.
 - Handlers that use `AppState` (all of `admin::router()` and the game handlers) can't be built in a test, because `AppState` holds a `Transcriber`, which loads the Whisper model. Keep those handlers to a thin call into `db::` and test the `db::` function with `#[sqlx::test]`.
 - Don't call real Ollama, Piper or Whisper in tests. Test the pure parts around them (prompt building such as `whisper_prompt`, PCM decoding, parsing).
-- Tests run with `backend/` as the working directory, not the repo root. Reach repo-root files through `CARGO_MANIFEST_DIR` (see `BUNDLED_QUESTIONS`), never a bare relative path.
-- `questions.jsonl` ids must equal `question_id(question)` (FNV-1a). The `bundled_*` tests enforce this.
+- Tests run with `backend/` as the working directory, not the repo root. Reach repo-root files through `CARGO_MANIFEST_DIR`, never a bare relative path.
+- The database starts with no questions; a `#[sqlx::test]` that needs some inserts them itself (`create`, or a direct `INSERT` when the id matters).
 
 ## Common mistakes
 

@@ -22,7 +22,7 @@ the app. A single always-on app task is simpler.
 - **Every merge to `main`** that changes the app builds the images and the frontend, deploys the services and uploads
   the frontend ([0011](0011-entry-point-and-frontend.md)).
 - Test has **its own resources**: VPC, ECS cluster, Cloud Map namespace, API, CloudFront distribution, queues, worker
-  services, DynamoDB table, buckets and roles, in the Terraform root `infra/envs/test`. Only the ECR repositories
+  services, RDS database ([0010](0010-test-database-on-rds.md)), DynamoDB table, frontend bucket and roles, in the Terraform root `infra/envs/test`. Only the ECR repositories
   and the GitHub roles live in `infra/shared`, so a later environment can reuse the images without sharing anything
   else.
 - **Network**: two public subnets in `eu-north-1a` and `eu-north-1b`; tasks get public IPs and reach AWS services
@@ -32,6 +32,7 @@ the app. A single always-on app task is simpler.
 ## Consequences
 
 - A merged change is on test within minutes, without a manual step.
-- The always-on app task costs about $30 a month on regular Fargate (about $10 on Fargate Spot), plus about $3.60 for
-  its public IPv4 address (est.). Workers cost only while they run.
+- The always-on app task costs about $17–31 a month on regular Fargate, depending on its size (about $5–9 on Fargate
+  Spot), plus about $3.60 for its public IPv4 address; the database adds about $14 (est.). Workers cost only while
+  they run.
 - Adding production or previews later means new Terraform roots next to `infra/envs/test` and new ADRs.
