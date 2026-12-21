@@ -1,7 +1,9 @@
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{anyhow, Context};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
+
+use crate::services::{BoxFuture, SpeechToText};
 
 /// Expected input: mono f32 PCM at 16 kHz, as sent by the browser.
 pub const SAMPLE_RATE: usize = 16_000;
@@ -84,6 +86,26 @@ impl Transcriber {
             .collect::<Vec<_>>()
             .join(" ");
         Ok(text.trim().to_string())
+    }
+}
+
+/// The `SpeechToText` on one machine: Whisper in the server process, off the async threads.
+pub struct Whisper(Arc<Transcriber>);
+
+impl Whisper {
+    pub fn new(transcriber: Transcriber) -> Self {
+        Self(Arc::new(transcriber))
+    }
+}
+
+impl SpeechToText for Whisper {
+    fn transcribe(&self, audio: Vec<f32>, hint: String) -> BoxFuture<'_, anyhow::Result<String>> {
+        let transcriber = self.0.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || transcriber.transcribe(&audio, &hint))
+                .await
+                .context("transcription task failed")?
+        })
     }
 }
 

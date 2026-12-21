@@ -2,6 +2,8 @@ mod admin;
 mod auth;
 mod config;
 mod db;
+mod llm;
+mod services;
 mod stats;
 mod stt;
 
@@ -10,7 +12,7 @@ use std::sync::{
     Arc,
 };
 
-use anyhow::{bail, Context};
+use anyhow::Context;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -25,8 +27,10 @@ use tower_http::{
     set_header::SetResponseHeader,
 };
 
-use config::{Config, Llm};
-use stt::Transcriber;
+use config::Config;
+use llm::HttpLlm;
+use services::{Judge, SpeechToText};
+use stt::{Transcriber, Whisper};
 
 /// Questions in a round when /api/questions is not given a count.
 const ROUND_SIZE: i64 = 40;
@@ -104,10 +108,10 @@ fn frontend(dir: &str) -> SetResponseHeader<ServeDir<ServeFile>, header::HeaderV
 struct AppState {
     db: sqlx::PgPool,
     http: reqwest::Client,
-    llm: Llm,
+    judge: Box<dyn Judge>,
     piper_url: String,
     piper_voice: String,
-    transcriber: Transcriber,
+    stt: Box<dyn SpeechToText>,
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
@@ -202,18 +206,19 @@ async fn main() -> anyhow::Result<()> {
         eprintln!("whisper warm-up failed: {e:#}");
     }
 
+    // hosted LLMs can stall; a hung request would leave the player's answer waiting forever
+    let http = reqwest::Client::builder()
+        .connect_timeout(HTTP_CONNECT_TIMEOUT)
+        .timeout(HTTP_TIMEOUT)
+        .build()
+        .context("cannot build the HTTP client")?;
     let state = Arc::new(AppState {
         db,
-        // hosted LLMs can stall; a hung request would leave the player's answer waiting forever
-        http: reqwest::Client::builder()
-            .connect_timeout(HTTP_CONNECT_TIMEOUT)
-            .timeout(HTTP_TIMEOUT)
-            .build()
-            .context("cannot build the HTTP client")?,
-        llm: config.llm,
+        judge: Box::new(HttpLlm::new(http.clone(), config.llm)),
+        http,
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
-        transcriber,
+        stt: Box::new(Whisper::new(transcriber)),
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         cookie_secure: config.cookie_secure,
         llm_ready: AtomicBool::new(false),
@@ -241,7 +246,7 @@ async fn main() -> anyhow::Result<()> {
     println!(
         "Mnemozyne: {} questions in the database, whisper {whisper_model}, judge model {} — open http://{addr}",
         db::count(&state.db).await.unwrap_or(-1),
-        state.llm.model()
+        state.judge.model()
     );
     axum::serve(listener, app).await.context("server failed")
 }
@@ -351,7 +356,7 @@ async fn warm_up_llm(state: Arc<AppState>) {
         match ask_judge(&state, &probe, "cztery").await {
             Ok(_) => {
                 state.llm_ready.store(true, Ordering::Relaxed);
-                println!("LLM ready (model {})", state.llm.model());
+                println!("LLM ready (model {})", state.judge.model());
                 return;
             }
             Err(e) if attempt == 1 => eprintln!("LLM not ready, retrying every {LLM_RETRY:?}: {e:#}"),
@@ -442,15 +447,10 @@ async fn answer_handler(
     }
 
     let (secs, rms) = (audio.len() as f32 / stt::SAMPLE_RATE as f32, stt::rms(&audio));
-    let st = state.clone();
-    let hint = whisper_prompt(&q);
-    let transcript = tokio::task::spawn_blocking(move || st.transcriber.transcribe(&audio, &hint))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|e| {
-            eprintln!("transcription failed: {e:#}");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let transcript = state.stt.transcribe(audio, whisper_prompt(&q)).await.map_err(|e| {
+        eprintln!("transcription failed: {e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     let verdict = judge(&state, &q, &transcript).await?;
     // one line per answer, to spot transcription errors
@@ -565,12 +565,12 @@ struct Speakable {
 
 async fn ask_judge(state: &AppState, q: &Question, answer: &str) -> anyhow::Result<Grade> {
     let schema = object_schema("verdict", serde_json::json!({ "type": "string", "enum": GRADES }));
-    Ok(llm_json::<Verdict>(state, &judge_prompt(q, answer), schema).await?.verdict)
+    Ok(llm_json::<Verdict>(state.judge.as_ref(), &judge_prompt(q, answer), schema).await?.verdict)
 }
 
 /// One sentence stating the correct answer.
 async fn explain_mistake(state: &AppState, q: &Question) -> anyhow::Result<String> {
-    Ok(llm_json::<Sentence>(state, &fact_prompt(q), string_schema("sentence")).await?.sentence)
+    Ok(llm_json::<Sentence>(state.judge.as_ref(), &fact_prompt(q), string_schema("sentence")).await?.sentence)
 }
 
 fn explanation(fact: &str, grade: Grade) -> String {
@@ -579,7 +579,7 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    Ok(llm_json::<Speakable>(state, &speakable_prompt(text), speakable_schema()).await?.text)
+    Ok(llm_json::<Speakable>(state.judge.as_ref(), &speakable_prompt(text), speakable_schema()).await?.text)
 }
 
 /// The rewritten text, preceded by every proper name with its spoken spelling. Listing the names first makes
@@ -639,63 +639,12 @@ fn string_schema(field: &str) -> serde_json::Value {
 /// One non-streaming chat turn whose reply the LLM constrains to `schema`, so the code reads fields
 /// and never has to pick words out of free text.
 async fn llm_json<T: serde::de::DeserializeOwned>(
-    state: &AppState,
+    judge: &dyn Judge,
     prompt: &str,
     schema: serde_json::Value,
 ) -> anyhow::Result<T> {
-    let messages = serde_json::json!([{ "role": "user", "content": prompt }]);
-    let content = match &state.llm {
-        Llm::Ollama { url, model } => {
-            let body = serde_json::json!({
-                "model": model,
-                "messages": messages,
-                "format": schema,
-                // thinking models would reason before the JSON, which only adds latency here
-                "think": false,
-                "stream": false,
-                "keep_alive": "30m",
-                "options": { "temperature": 0 }
-            });
-            let resp = post_json(state, &format!("{url}/api/chat"), None, &body).await?;
-            resp["message"]["content"].as_str().context("missing message content")?.to_string()
-        }
-        Llm::Api { url, key, model, reasoning_effort } => {
-            let mut body = serde_json::json!({
-                "model": model,
-                "messages": messages,
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": { "name": "reply", "strict": true, "schema": schema }
-                },
-                "temperature": 0
-            });
-            if let Some(effort) = reasoning_effort {
-                body["reasoning_effort"] = effort.as_str().into();
-            }
-            let resp = post_json(state, &format!("{url}/chat/completions"), Some(key.as_str()), &body).await?;
-            resp["choices"][0]["message"]["content"].as_str().context("missing message content")?.to_string()
-        }
-    };
+    let content = judge.complete(prompt.to_string(), schema).await?;
     serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))
-}
-
-/// POSTs `body` and returns the JSON reply; an error status carries the response body, which says what was wrong.
-async fn post_json(
-    state: &AppState,
-    url: &str,
-    key: Option<&str>,
-    body: &serde_json::Value,
-) -> anyhow::Result<serde_json::Value> {
-    let mut req = state.http.post(url).json(body);
-    if let Some(key) = key {
-        req = req.bearer_auth(key);
-    }
-    let resp = req.send().await.with_context(|| format!("cannot reach {url}"))?;
-    let status = resp.status();
-    if !status.is_success() {
-        bail!("{url} returned {status}: {}", resp.text().await.unwrap_or_default());
-    }
-    resp.json().await.context("invalid LLM response")
 }
 
 #[cfg(test)]
@@ -836,6 +785,27 @@ mod tests {
             serde_json::from_str(r#"{"names": [{"word": "Canberra", "spoken": "Kanberra"}], "text": "To Kanberra."}"#)
                 .unwrap();
         assert_eq!(speech.text, "To Kanberra.");
+    }
+
+    /// A `Judge` that answers every prompt with the same reply.
+    struct CannedJudge(&'static str);
+
+    impl Judge for CannedJudge {
+        fn complete(&self, _: String, _: serde_json::Value) -> services::BoxFuture<'_, anyhow::Result<String>> {
+            Box::pin(async move { Ok(self.0.to_string()) })
+        }
+
+        fn model(&self) -> &str {
+            "canned"
+        }
+    }
+
+    #[tokio::test]
+    async fn llm_json_reads_the_judges_reply_and_rejects_one_that_does_not_match() {
+        let schema = string_schema("sentence");
+        let reply = llm_json::<Sentence>(&CannedJudge(r#"{"sentence": "To Canberra."}"#), "", schema.clone()).await;
+        assert_eq!(reply.unwrap().sentence, "To Canberra.");
+        assert!(llm_json::<Sentence>(&CannedJudge(r#"{"text": "To Canberra."}"#), "", schema).await.is_err());
     }
 
     #[tokio::test]
