@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   confirmsName,
   deleteErrorKey,
-  googleNotice,
   loggedOut,
   passwordErrorKey,
-  passwordForm,
   renameErrorKey,
 } from "./AccountSettings";
 import { HttpError } from "./api";
@@ -41,13 +39,6 @@ describe("loggedOut", () => {
   });
 });
 
-describe("passwordForm", () => {
-  it("asks for the current password only when the account has one", () => {
-    expect(passwordForm({ has_password: true })).toBe("change");
-    expect(passwordForm({ has_password: false })).toBe("set");
-  });
-});
-
 describe("confirmsName", () => {
   it("accepts the player name trimmed and in any case", () => {
     expect(confirmsName("Ola", "Ola")).toBe(true);
@@ -66,20 +57,5 @@ describe("deleteErrorKey", () => {
   it("tells a name that does not match from a failure", () => {
     expect(deleteErrorKey(new HttpError(400))).toBe("profile.settings.delete.mismatch");
     expect(deleteErrorKey(new HttpError(0))).toBe("login.errors.failed");
-  });
-});
-
-describe("googleNotice", () => {
-  const notice = (query: string) => googleNotice(new URLSearchParams(query));
-
-  it("reports how linking Google ended", () => {
-    expect(notice("google=linked")).toBe("profile.settings.google.linkedNow");
-    expect(notice("error=google_taken")).toBe("profile.settings.google.taken");
-    expect(notice("error=google")).toBe("profile.settings.google.failed");
-  });
-
-  it("says nothing otherwise", () => {
-    expect(notice("")).toBeNull();
-    expect(notice("google=other&error=other")).toBeNull();
   });
 });

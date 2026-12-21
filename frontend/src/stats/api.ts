@@ -1,4 +1,4 @@
-// Client for the statistics: the player's own (`GET /api/stats`) and the public ranking (`GET /api/ranking`).
+// Client for the player's own statistics (`GET /api/stats`).
 
 import { HttpError } from "../account/api";
 
@@ -54,44 +54,6 @@ export interface PlayerStats {
   mastered_questions: PlayerQuestion[];
 }
 
-export type Period = "week" | "all";
-
-export interface RankedPlayer {
-  /** Equal results share a rank. */
-  rank: number;
-  name: string;
-  answered: number;
-  correct: number;
-  games: number;
-  /** The logged-in player's own row. */
-  me: boolean;
-}
-
-export interface GlobalQuestion {
-  question: string;
-  expected: string;
-  answered: number;
-  correct: number;
-  /** Different players who answered it. */
-  players: number;
-}
-
-export interface Ranking {
-  period: Period;
-  /** Answers in the period needed to be ranked. */
-  min_answers: number;
-  players: RankedPlayer[];
-  /** null when logged out. `missing`: answers still needed to be ranked. */
-  me: { answered: number; missing: number } | null;
-  /** Answers a question or tag needs to be listed. */
-  min_question_answers: number;
-  /** Hardest first. */
-  hardest_questions: GlobalQuestion[];
-  /** Easiest first. */
-  easiest_questions: GlobalQuestion[];
-  /** Hardest first. */
-  tags: TagStat[];
-}
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
@@ -106,5 +68,3 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const fetchStats = (signal?: AbortSignal) => getJson<PlayerStats>("/api/stats", signal);
-export const fetchRanking = (period: Period, signal?: AbortSignal) =>
-  getJson<Ranking>(`/api/ranking?period=${encodeURIComponent(period)}`, signal);

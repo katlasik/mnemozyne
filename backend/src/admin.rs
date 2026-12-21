@@ -1,4 +1,5 @@
-//! `/api/admin/*`: JSON endpoints behind the admin pages (questions, tags, LLM tools). No login (for now).
+//! `/api/admin/*`: JSON endpoints behind the questions page (questions, tags, LLM tools). Reading is open; every
+//! change and every LLM tool needs a logged-in user.
 
 mod ai;
 
@@ -16,6 +17,7 @@ use serde::Serialize;
 use serde_json::ser::Formatter;
 
 use crate::{
+    auth::AuthUser,
     db::{self, AdminQuestion, DbError, ListFilter, Page, QuestionInput, TagInfo, TagInput},
     AppState, Question,
 };
@@ -36,7 +38,6 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/admin/questions/check", post(check))
         .route("/api/admin/questions/rephrase", post(rephrase))
         .route("/api/admin/questions/:id", put(update).delete(delete))
-        .route("/api/admin/sources", get(sources))
         .route("/api/admin/tags", get(tags).post(create_tag))
         .route("/api/admin/tags/:name", put(update_tag).delete(delete_tag))
         .route("/api/admin/autotag-job", get(job_status).post(start_job).delete(stop_job))
@@ -72,12 +73,10 @@ async fn export(State(state): State<Arc<AppState>>, Query(f): Query<ListFilter>)
     }
 }
 
-/// One line of `questions.jsonl`; `source` and `tags` are left out when empty, as in the file.
+/// One line of `questions.jsonl`; `tags` are left out when empty, as in the file.
 #[derive(Serialize)]
 struct FileLine {
     id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source: Option<String>,
     question: String,
     answer: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -105,7 +104,7 @@ impl Formatter for FileFormatter {
 fn questions_jsonl(questions: Vec<AdminQuestion>) -> anyhow::Result<String> {
     let mut out = Vec::new();
     for q in questions {
-        let line = FileLine { id: q.id, source: q.source, question: q.question, answer: q.answer, tags: q.tags };
+        let line = FileLine { id: q.id, question: q.question, answer: q.answer, tags: q.tags };
         line.serialize(&mut serde_json::Serializer::with_formatter(&mut out, FileFormatter))
             .with_context(|| format!("cannot serialize question {}", line.id))?;
         out.push(b'\n');
@@ -113,11 +112,8 @@ fn questions_jsonl(questions: Vec<AdminQuestion>) -> anyhow::Result<String> {
     String::from_utf8(out).context("export is not UTF-8")
 }
 
-async fn sources(State(state): State<Arc<AppState>>) -> Result<Json<Vec<String>>, DbError> {
-    Ok(Json(db::sources(&state.db).await?))
-}
-
 async fn create(
+    _user: AuthUser,
     State(state): State<Arc<AppState>>,
     Json(input): Json<QuestionInput>,
 ) -> Result<(StatusCode, Json<AdminQuestion>), DbError> {
@@ -125,6 +121,7 @@ async fn create(
 }
 
 async fn update(
+    _user: AuthUser,
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     Json(input): Json<QuestionInput>,
@@ -132,7 +129,11 @@ async fn update(
     Ok(Json(db::update(&state.db, &id, input).await?))
 }
 
-async fn delete(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> Result<StatusCode, DbError> {
+async fn delete(
+    _user: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, DbError> {
     db::delete(&state.db, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -143,6 +144,7 @@ async fn tags(State(state): State<Arc<AppState>>) -> Result<Json<Vec<TagInfo>>, 
 }
 
 async fn create_tag(
+    _user: AuthUser,
     State(state): State<Arc<AppState>>,
     Json(input): Json<TagInput>,
 ) -> Result<(StatusCode, Json<TagInfo>), DbError> {
@@ -151,6 +153,7 @@ async fn create_tag(
 
 /// Renames the tag on every question and sets its description.
 async fn update_tag(
+    _user: AuthUser,
     State(state): State<Arc<AppState>>,
     Path(name): Path<String>,
     Json(input): Json<TagInput>,
@@ -158,7 +161,11 @@ async fn update_tag(
     Ok(Json(db::update_tag(&state.db, &name, input).await?))
 }
 
-async fn delete_tag(State(state): State<Arc<AppState>>, Path(name): Path<String>) -> Result<StatusCode, DbError> {
+async fn delete_tag(
+    _user: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Path(name): Path<String>,
+) -> Result<StatusCode, DbError> {
     db::delete_tag(&state.db, &name).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -190,20 +197,32 @@ fn valid_draft(draft: Draft) -> Result<Draft, ToolError> {
 }
 
 /// Tags the LLM picks for the form's question from the existing tags, plus at most one new tag. Nothing is saved.
-async fn autotag(State(state): State<Arc<AppState>>, Json(draft): Json<Draft>) -> Result<Json<TagSuggestion>, ToolError> {
+async fn autotag(
+    _user: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Json(draft): Json<Draft>,
+) -> Result<Json<TagSuggestion>, ToolError> {
     let draft = valid_draft(draft)?;
     let known = db::all_tags(&state.db).await?;
     Ok(Json(ai::suggest_tags(&state, &draft, &known).await.map_err(ollama_unavailable)?))
 }
 
 /// The LLM's review of the form's question and answer. Nothing is saved.
-async fn check(State(state): State<Arc<AppState>>, Json(draft): Json<Draft>) -> Result<Json<CheckReport>, ToolError> {
+async fn check(
+    _user: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Json(draft): Json<Draft>,
+) -> Result<Json<CheckReport>, ToolError> {
     let draft = valid_draft(draft)?;
     Ok(Json(ai::check(&state, &draft).await.map_err(ollama_unavailable)?))
 }
 
 /// Rewordings of the form's question that read well aloud. Nothing is saved.
-async fn rephrase(State(state): State<Arc<AppState>>, Json(draft): Json<Draft>) -> Result<Json<Rephrasings>, ToolError> {
+async fn rephrase(
+    _user: AuthUser,
+    State(state): State<Arc<AppState>>,
+    Json(draft): Json<Draft>,
+) -> Result<Json<Rephrasings>, ToolError> {
     let draft = valid_draft(draft)?;
     Ok(Json(ai::rephrase(&state, &draft).await.map_err(ollama_unavailable)?))
 }
@@ -214,7 +233,10 @@ async fn job_status() -> Json<JobStatus> {
 
 /// Starts tagging every untagged question with existing tags, one at a time, in the background: 409 while a run is
 /// going, 400 when there are no tags to choose from.
-async fn start_job(State(state): State<Arc<AppState>>) -> Result<(StatusCode, Json<JobStatus>), ToolError> {
+async fn start_job(
+    _user: AuthUser,
+    State(state): State<Arc<AppState>>,
+) -> Result<(StatusCode, Json<JobStatus>), ToolError> {
     let known = db::all_tags(&state.db).await?;
     if known.is_empty() {
         return Err(ToolError(StatusCode::BAD_REQUEST, "no tags"));
@@ -232,7 +254,7 @@ async fn start_job(State(state): State<Arc<AppState>>) -> Result<(StatusCode, Js
 }
 
 /// Asks the job to stop after the question it is on.
-async fn stop_job() -> Json<JobStatus> {
+async fn stop_job(_user: AuthUser) -> Json<JobStatus> {
     Json(JOB.request_stop())
 }
 
@@ -241,10 +263,9 @@ mod tests {
     use super::*;
     use sqlx::PgPool;
 
-    fn admin_question(id: &str, source: Option<&str>, question: &str, tags: &[&str]) -> AdminQuestion {
+    fn admin_question(id: &str, question: &str, tags: &[&str]) -> AdminQuestion {
         AdminQuestion {
             id: id.into(),
-            source: source.map(str::to_string),
             question: question.into(),
             answer: "tak".into(),
             updated_at: chrono::Utc::now(),
@@ -255,12 +276,12 @@ mod tests {
     #[test]
     fn export_lines_look_like_the_bundled_file() {
         let questions = vec![
-            admin_question("5cc23ff2e1e1f036", Some("s79e12"), "Ursynów \"jest\"?", &[]),
-            admin_question("x", None, "B?", &["historia", "sport"]),
+            admin_question("5cc23ff2e1e1f036", "Ursynów \"jest\"?", &[]),
+            admin_question("x", "B?", &["historia", "sport"]),
         ];
         assert_eq!(
             questions_jsonl(questions).unwrap(),
-            "{\"id\": \"5cc23ff2e1e1f036\", \"source\": \"s79e12\", \"question\": \"Ursynów \\\"jest\\\"?\", \"answer\": \"tak\"}\n\
+            "{\"id\": \"5cc23ff2e1e1f036\", \"question\": \"Ursynów \\\"jest\\\"?\", \"answer\": \"tak\"}\n\
              {\"id\": \"x\", \"question\": \"B?\", \"answer\": \"tak\", \"tags\": [\"historia\", \"sport\"]}\n"
         );
         assert_eq!(questions_jsonl(Vec::new()).unwrap(), "");
@@ -268,19 +289,18 @@ mod tests {
 
     #[sqlx::test]
     async fn an_export_holds_the_stored_questions_and_ids(pool: PgPool) {
-        let input = |source: &str, question: &str, tags: &[&str]| QuestionInput {
-            source: Some(source.into()),
+        let input = |question: &str, tags: &[&str]| QuestionInput {
             question: question.into(),
             answer: format!("{question} odpowiedź"),
             tags: tags.iter().map(|t| t.to_string()).collect(),
         };
-        let a = db::create(&pool, input("s1", "Ile to \"dwa\" plus dwa?", &["sport", "historia"])).await.unwrap();
-        db::create(&pool, input("", "Bez źródła?", &[])).await.unwrap();
-        db::update(&pool, &a.id, input("s1", "Ile to dwa plus dwa, po zmianie?", &["sport"])).await.unwrap();
+        let a = db::create(&pool, input("Ile to \"dwa\" plus dwa?", &["sport", "historia"])).await.unwrap();
+        db::create(&pool, input("Bez tagów?", &[])).await.unwrap();
+        db::update(&pool, &a.id, input("Ile to dwa plus dwa, po zmianie?", &["sport"])).await.unwrap();
 
         let stored = db::export(&pool, &ListFilter::default()).await.unwrap();
         let expected: Vec<_> =
-            stored.iter().map(|q| (q.id.clone(), q.source.clone(), q.question.clone(), q.answer.clone(), q.tags.clone())).collect();
+            stored.iter().map(|q| (q.id.clone(), q.question.clone(), q.answer.clone(), q.tags.clone())).collect();
         let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
         let loaded: Vec<_> = questions_jsonl(stored)
             .unwrap()
@@ -288,12 +308,12 @@ mod tests {
             .map(|line| {
                 let q: serde_json::Value = serde_json::from_str(line).unwrap();
                 let tags = q["tags"].as_array().map(|t| t.iter().filter_map(text).collect()).unwrap_or_default();
-                (text(&q["id"]).unwrap(), text(&q["source"]), text(&q["question"]).unwrap(), text(&q["answer"]).unwrap(), tags)
+                (text(&q["id"]).unwrap(), text(&q["question"]).unwrap(), text(&q["answer"]).unwrap(), tags)
             })
             .collect();
         assert_eq!(loaded, expected);
         // the edited question keeps the id of its original text
-        assert_eq!(loaded[0].0, crate::question_id("Ile to \"dwa\" plus dwa?"));
+        assert!(loaded.iter().any(|q| q.0 == crate::question_id("Ile to \"dwa\" plus dwa?")));
         assert_eq!(loaded.len(), 2);
     }
 }

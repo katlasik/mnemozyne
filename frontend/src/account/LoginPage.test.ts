@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "./api";
-import { authErrorKey, googleSignupErrorKey, initialView, plausibleEmail } from "./LoginPage";
+import { authErrorKey, plausibleEmail } from "./LoginPage";
 
 const valid = { email: "ola@example.com", name: "Ola", password: "sekret1" };
 
@@ -25,38 +25,6 @@ describe("authErrorKey", () => {
     expect(authErrorKey(new HttpError(0), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(500), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(400), valid)).toBe("login.errors.failed");
-  });
-});
-
-describe("initialView", () => {
-  const view = (query: string) => initialView(new URLSearchParams(query));
-
-  it("opens the login form without an error by default", () => {
-    expect(view("")).toEqual({ mode: "login", error: null });
-    expect(view("google=other&error=other")).toEqual({ mode: "login", error: null });
-  });
-
-  it("asks a new player back from Google for a player name", () => {
-    expect(view("google=signup")).toEqual({ mode: "googleSignup", error: null });
-  });
-
-  it("tells that the Google login failed", () => {
-    expect(view("error=google")).toEqual({ mode: "login", error: "login.errors.google" });
-  });
-});
-
-describe("googleSignupErrorKey", () => {
-  it("tells a taken name or e-mail and an expired signup apart", () => {
-    expect(googleSignupErrorKey(new HttpError(409, "name_taken"), "Ola")).toBe("login.errors.nameTaken");
-    expect(googleSignupErrorKey(new HttpError(409, "email_taken"), "Ola")).toBe("login.errors.emailTaken");
-    expect(googleSignupErrorKey(new HttpError(401), "Ola")).toBe("login.errors.google");
-  });
-
-  it("names the broken name limit", () => {
-    expect(googleSignupErrorKey(new HttpError(400), "  ")).toBe("login.errors.emptyName");
-    expect(googleSignupErrorKey(new HttpError(400), "a".repeat(51))).toBe("login.errors.longName");
-    expect(googleSignupErrorKey(new HttpError(400), "Ola")).toBe("login.errors.failed");
-    expect(googleSignupErrorKey(new HttpError(0), "Ola")).toBe("login.errors.failed");
   });
 });
 

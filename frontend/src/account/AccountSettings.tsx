@@ -1,37 +1,15 @@
 // "Ustawienia konta" at the bottom of the profile: the player name, the e-mail (read-only, as changing it would
-// need e-mail verification), the password, linking Google and deleting the account.
+// need e-mail verification), the password and deleting the account.
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
-import {
-  changePassword,
-  deleteAccount,
-  fetchAuthConfig,
-  fetchMe,
-  GOOGLE_LINK_URL,
-  HttpError,
-  renameAccount,
-  type Account,
-} from "./api";
+import { changePassword, deleteAccount, fetchMe, HttpError, renameAccount, type Account } from "./api";
 import { MAX_NAME_CHARS, MIN_PASSWORD_CHARS, nameErrorKey, type ErrorKey } from "./LoginPage";
 import { useSession } from "./session";
 
 type SettingsErrorKey = ErrorKey | "profile.settings.password.wrong" | "profile.settings.delete.mismatch";
-
-type GoogleNotice =
-  | "profile.settings.google.linkedNow"
-  | "profile.settings.google.taken"
-  | "profile.settings.google.failed";
-
-/** What the server's redirect back from linking Google left in the query. */
-export function googleNotice(params: URLSearchParams): GoogleNotice | null {
-  if (params.get("google") === "linked") return "profile.settings.google.linkedNow";
-  if (params.get("error") === "google_taken") return "profile.settings.google.taken";
-  if (params.get("error") === "google") return "profile.settings.google.failed";
-  return null;
-}
 
 /** A 401 that means the login expired, not a wrong current password. */
 export const loggedOut = (err: unknown) =>
@@ -57,25 +35,14 @@ export function deleteErrorKey(err: unknown): SettingsErrorKey {
   return err instanceof HttpError && err.status === 400 ? "profile.settings.delete.mismatch" : "login.errors.failed";
 }
 
-/** "change" asks for the current password too; an account made through Google has none, so it only sets one. */
-export const passwordForm = (account: Pick<Account, "has_password">) => (account.has_password ? "change" : "set");
-
 /** Whether the typed name confirms deleting the account: the server compares it trimmed and ignoring case. */
 export const confirmsName = (typed: string, name: string) => typed.trim().toLowerCase() === name.toLowerCase();
 
 export function AccountSettings({ onRenamed }: { onRenamed: (name: string) => void }) {
   const { t } = useTranslation();
   const { setUser } = useSession();
-  const [params, setParams] = useSearchParams();
-  const [notice] = useState(() => googleNotice(params));
   const [account, setAccount] = useState<Account | null>(null);
-  const [google, setGoogle] = useState(false);
   const [loadError, setLoadError] = useState(false);
-
-  useEffect(() => {
-    // the notice is shown once; a reload should not show it again
-    if (notice) setParams({}, { replace: true });
-  }, [notice, setParams]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -85,11 +52,6 @@ export function AccountSettings({ onRenamed }: { onRenamed: (name: string) => vo
         if (abort.signal.aborted) return;
         console.error(err);
         setLoadError(true);
-      });
-    fetchAuthConfig(abort.signal)
-      .then((config) => setGoogle(config.google))
-      .catch((err) => {
-        if (!abort.signal.aborted) console.error(err);
       });
     return () => abort.abort();
   }, [setUser]);
@@ -118,30 +80,12 @@ export function AccountSettings({ onRenamed }: { onRenamed: (name: string) => vo
               onRenamed(name);
             }}
           />
-          {account.email && (
-            <Card heading={t("login.email")}>
-              <div className="settings-row">
-                <span className="value">{account.email}</span>
-              </div>
-            </Card>
-          )}
-          <PasswordCard account={account} expired={expired} onSaved={() => update({ has_password: true })} />
-          {(account.google_linked || google) && (
-            <Card heading={t("profile.settings.google.heading")}>
-              <div className="settings-row">
-                {account.google_linked ? (
-                  <span className="value">{t("profile.settings.google.linked")}</span>
-                ) : (
-                  <a className="secondary" href={GOOGLE_LINK_URL}>
-                    {t("profile.settings.google.link")}
-                  </a>
-                )}
-              </div>
-              {notice && (
-                <p className={notice === "profile.settings.google.linkedNow" ? "done" : "warning"}>{t(notice)}</p>
-              )}
-            </Card>
-          )}
+          <Card heading={t("login.email")}>
+            <div className="settings-row">
+              <span className="value">{account.email}</span>
+            </div>
+          </Card>
+          <PasswordCard expired={expired} />
           <DeleteCard name={account.name} expired={expired} />
         </div>
       )}
@@ -216,7 +160,7 @@ function NameCard({ name, expired, onRenamed }: CardProps & { name: string; onRe
   );
 }
 
-function PasswordCard({ account, expired, onSaved }: CardProps & { account: Account; onSaved: () => void }) {
+function PasswordCard({ expired }: CardProps) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [current, setCurrent] = useState("");
@@ -224,8 +168,6 @@ function PasswordCard({ account, expired, onSaved }: CardProps & { account: Acco
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SettingsErrorKey | null>(null);
   const [saved, setSaved] = useState(false);
-  const form = passwordForm(account);
-  const label = form === "change" ? t("profile.settings.password.change") : t("profile.settings.password.set");
 
   function edit() {
     setCurrent("");
@@ -240,10 +182,9 @@ function PasswordCard({ account, expired, onSaved }: CardProps & { account: Acco
     setBusy(true);
     setError(null);
     try {
-      await changePassword(form === "change" ? current : undefined, password);
+      await changePassword(current, password);
       setEditing(false);
       setSaved(true);
-      onSaved();
     } catch (err) {
       console.error(err);
       if (!expired(err)) setError(passwordErrorKey(err));
@@ -255,25 +196,22 @@ function PasswordCard({ account, expired, onSaved }: CardProps & { account: Acco
     <Card heading={t("login.password")}>
       {editing ? (
         <form className="settings-form" onSubmit={(e) => void submit(e)}>
-          {form === "change" && (
-            <label>
-              {t("profile.settings.password.current")}
-              <input
-                type="password"
-                value={current}
-                autoComplete="current-password"
-                autoFocus
-                onChange={(e) => setCurrent(e.target.value)}
-              />
-            </label>
-          )}
+          <label>
+            {t("profile.settings.password.current")}
+            <input
+              type="password"
+              value={current}
+              autoComplete="current-password"
+              autoFocus
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          </label>
           <label>
             {t("profile.settings.password.new")}
             <input
               type="password"
               value={password}
               autoComplete="new-password"
-              autoFocus={form === "set"}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
@@ -283,7 +221,7 @@ function PasswordCard({ account, expired, onSaved }: CardProps & { account: Acco
       ) : (
         <div className="settings-row">
           <button className="secondary" type="button" onClick={edit}>
-            {label}
+            {t("profile.settings.password.change")}
           </button>
           {saved && <p className="done">{t("profile.settings.password.saved")}</p>}
         </div>

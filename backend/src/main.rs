@@ -2,7 +2,6 @@ mod admin;
 mod auth;
 mod config;
 mod db;
-mod google;
 mod stats;
 mod stt;
 
@@ -99,8 +98,6 @@ struct AppState {
     /// Where /api/reports saves the reports (INBOX_DIR).
     inbox_dir: std::path::PathBuf,
     jwt: auth::Jwt,
-    /// `None` when Google sign-in is off (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET unset).
-    google: Option<config::GoogleClient>,
 }
 
 #[derive(Deserialize)]
@@ -204,7 +201,6 @@ async fn main() -> anyhow::Result<()> {
         transcriber,
         inbox_dir: config.inbox_dir.into(),
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
-        google: config.google,
     });
 
     let app = Router::new()
@@ -216,7 +212,6 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/reports", post(report_handler))
         .merge(admin::router())
         .merge(auth::router())
-        .merge(google::router())
         .merge(stats::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }))

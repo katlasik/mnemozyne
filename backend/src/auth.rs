@@ -1,6 +1,5 @@
 //! Accounts and saved games: JWT in a cookie, password hashing, the user extractor and the
-//! `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes. Signing in with Google
-//! (and linking it to an account) is in `google.rs`.
+//! `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes.
 
 use std::{sync::Arc, sync::OnceLock};
 
@@ -115,7 +114,7 @@ impl Jwt {
 }
 
 /// `Set-Cookie` value that stores `token` for the token's lifetime.
-pub fn session_cookie(token: &str) -> String {
+fn session_cookie(token: &str) -> String {
     format!("{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={TOKEN_LIFETIME_SECS}")
 }
 
@@ -125,7 +124,7 @@ fn cleared_cookie() -> String {
 }
 
 /// The non-empty value of the cookie `name` from the request's `Cookie` header(s).
-pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -199,8 +198,7 @@ struct NewName {
 
 #[derive(Deserialize)]
 struct PasswordChange {
-    /// Required when the account already has a password.
-    current: Option<String>,
+    current: String,
     #[serde(rename = "new")]
     new_password: String,
 }
@@ -262,13 +260,13 @@ fn plausible_email(email: &str) -> bool {
 }
 
 /// A player name (already trimmed) is 1 to `MAX_NAME_CHARS` characters long.
-pub fn valid_name(name: &str) -> bool {
+fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME_CHARS).contains(&name.chars().count())
 }
 
 /// `201 {name}` with the login cookie for a new account, or 409 `{"error": "email_taken" | "name_taken"}`
 /// when another account has the e-mail or the name.
-pub fn created_user(created: Result<i64, NewUserError>, jwt: &Jwt, name: String) -> Response {
+fn created_user(created: Result<i64, NewUserError>, jwt: &Jwt, name: String) -> Response {
     match created {
         Ok(id) => match logged_in(StatusCode::CREATED, jwt, id, name) {
             Ok(response) => response.into_response(),
@@ -294,16 +292,16 @@ async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration
     Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state.jwt, name))
 }
 
-/// The user to log in if the password matches, and the hash to check it against. An unknown e-mail and an
-/// account without a password (made through Google) check the dummy hash, so they take as long and never match.
+/// The user to log in if the password matches, and the hash to check it against. An unknown e-mail checks the
+/// dummy hash, so it takes as long as a wrong password and never matches.
 fn login_target(user: Option<UserLogin>) -> (Option<(i64, String)>, String) {
     match user {
-        Some(UserLogin { id, name, password_hash: Some(hash) }) => (Some((id, name)), hash),
-        _ => (None, dummy_hash().to_string()),
+        Some(UserLogin { id, name, password_hash }) => (Some((id, name)), password_hash),
+        None => (None, dummy_hash().to_string()),
     }
 }
 
-/// The same 401 for an unknown e-mail, an account without a password and a wrong password.
+/// The same 401 for an unknown e-mail and a wrong password.
 async fn login(State(state): State<Arc<AppState>>, Json(c): Json<Credentials>) -> Result<impl IntoResponse, StatusCode> {
     let user = db::find_user_by_email(&state.db, c.email.trim()).await.map_err(internal_error)?;
     let (user, hash) = login_target(user);
@@ -323,7 +321,7 @@ async fn user_name(state: &AppState, user_id: i64) -> Result<String, StatusCode>
     db::user_name(&state.db, user_id).await.map_err(internal_error)?.ok_or(StatusCode::UNAUTHORIZED)
 }
 
-/// `{name, email, has_password, google_linked}`; 401 if the token names a user that no longer exists.
+/// `{name, email}`; 401 if the token names a user that no longer exists.
 async fn me(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Account>, StatusCode> {
     db::account(&state.db, user_id).await.map_err(internal_error)?.map(Json).ok_or(StatusCode::UNAUTHORIZED)
 }
@@ -350,16 +348,7 @@ async fn rename(
     }
 }
 
-/// Whether a password change may go ahead: an account with a password needs the right current one,
-/// an account without one (made through Google) needs none.
-fn current_password_ok(stored_hash: Option<&str>, current: Option<&str>) -> bool {
-    match stored_hash {
-        Some(hash) => current.is_some_and(|c| verify_password(c, hash)),
-        None => true,
-    }
-}
-
-/// `204`; 400 for a short new password, 401 `{"error": "wrong_password"}` when the current one is wrong or missing.
+/// `204`; 400 for a short new password, 401 `{"error": "wrong_password"}` when the current one is wrong.
 async fn change_password(
     State(state): State<Arc<AppState>>,
     AuthUser(user_id): AuthUser,
@@ -370,9 +359,7 @@ async fn change_password(
     }
     let stored = db::password_hash(&state.db, user_id).await.map_err(internal_error)?;
     let stored = stored.ok_or(StatusCode::UNAUTHORIZED)?;
-    let hashed = blocking(move || {
-        current_password_ok(stored.as_deref(), p.current.as_deref()).then(|| hash_password(&p.new_password))
-    });
+    let hashed = blocking(move || verify_password(&p.current, &stored).then(|| hash_password(&p.new_password)));
     let Some(hash) = hashed.await? else { return Ok(error_code(StatusCode::UNAUTHORIZED, "wrong_password")) };
     let hash = hash.map_err(|e| {
         eprintln!("{e:#}");
@@ -497,25 +484,12 @@ mod tests {
     }
 
     #[test]
-    fn password_login_never_matches_an_account_without_a_password() {
-        let google_user = UserLogin { id: 7, name: "Ala".into(), password_hash: None };
-        let (user, hash) = login_target(Some(google_user));
+    fn an_unknown_email_is_checked_against_the_dummy_hash() {
+        let (user, hash) = login_target(None);
         assert!(user.is_none());
         assert_eq!(hash, dummy_hash());
-        let (user, hash) = login_target(Some(UserLogin { id: 7, name: "Ala".into(), password_hash: Some("h".into()) }));
+        let (user, hash) = login_target(Some(UserLogin { id: 7, name: "Ala".into(), password_hash: "h".into() }));
         assert_eq!((user, hash.as_str()), (Some((7, "Ala".to_string())), "h"));
-        assert!(login_target(None).0.is_none());
-    }
-
-    #[test]
-    fn a_new_password_needs_the_current_one_only_when_there_is_one() {
-        let hash = hash_password("stare hasło").unwrap();
-        assert!(current_password_ok(Some(&hash), Some("stare hasło")));
-        assert!(!current_password_ok(Some(&hash), Some("złe hasło")));
-        assert!(!current_password_ok(Some(&hash), None));
-        // an account made through Google sets its first password
-        assert!(current_password_ok(None, None));
-        assert!(current_password_ok(None, Some("cokolwiek")));
     }
 
     #[test]

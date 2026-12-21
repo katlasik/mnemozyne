@@ -4,7 +4,7 @@ import i18n, { speechT } from ".";
 
 describe("locales", () => {
   it("define every Polish plural form", () => {
-    for (const base of ["game.questionCount", "admin.total", "profile.gameCount", "tags.total"] as const) {
+    for (const base of ["game.questionCount", "questions.total", "profile.gameCount", "tags.total"] as const) {
       for (const n of [1, 2, 5, 12, 22, 25, 101]) {
         // a missing plural form would fall back to the raw key
         expect(i18n.t(base, { count: n })).toMatch(new RegExp(`^${n} `));
@@ -16,11 +16,11 @@ describe("locales", () => {
   });
 
   it("decline Polish counts", () => {
-    expect(i18n.t("admin.total", { count: 1 })).toBe("1 pytanie");
-    expect(i18n.t("admin.total", { count: 3 })).toBe("3 pytania");
-    expect(i18n.t("admin.total", { count: 12 })).toBe("12 pytań");
-    expect(i18n.t("admin.total", { count: 22 })).toBe("22 pytania");
-    expect(i18n.t("admin.total", { count: 40 })).toBe("40 pytań");
+    expect(i18n.t("questions.total", { count: 1 })).toBe("1 pytanie");
+    expect(i18n.t("questions.total", { count: 3 })).toBe("3 pytania");
+    expect(i18n.t("questions.total", { count: 12 })).toBe("12 pytań");
+    expect(i18n.t("questions.total", { count: 22 })).toBe("22 pytania");
+    expect(i18n.t("questions.total", { count: 40 })).toBe("40 pytań");
     expect(i18n.t("game.quickGame", { count: 30 })).toBe("<num>30</num> <noun>pytań</noun>");
     expect(i18n.t("game.seconds", { count: 3 })).toBe("3 sekundy");
     expect(i18n.t("profile.gameCount", { count: 1 })).toBe("1 gra");

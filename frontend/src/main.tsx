@@ -8,20 +8,18 @@ import "./styles/app.css";
 import { LoginPage } from "./account/LoginPage";
 import { ProfilePage } from "./account/ProfilePage";
 import { SessionProvider } from "./account/session";
-import { AdminPage } from "./admin/AdminPage";
-import { TagsPage } from "./admin/TagsPage";
+import { QuestionsPage } from "./questions/QuestionsPage";
+import { TagsPage } from "./questions/TagsPage";
 import { GamePage } from "./game/GamePage";
-import { RankingPage } from "./stats/RankingPage";
 import { StatsPage } from "./stats/StatsPage";
 
 const PAGE_TITLE_KEYS = {
   game: "game.title",
-  admin: "admin.title",
+  questions: "questions.title",
   tags: "tags.title",
   login: "login.title",
   profile: "profile.title",
   stats: "stats.title",
-  ranking: "ranking.title",
 } as const;
 
 function Title({ page }: { page: keyof typeof PAGE_TITLE_KEYS }) {
@@ -48,16 +46,16 @@ function App() {
             }
           />
           <Route
-            path="/admin"
+            path="/questions"
             element={
               <>
-                <Title page="admin" />
-                <AdminPage />
+                <Title page="questions" />
+                <QuestionsPage />
               </>
             }
           />
           <Route
-            path="/admin/tags"
+            path="/questions/tags"
             element={
               <>
                 <Title page="tags" />
@@ -89,15 +87,6 @@ function App() {
               <>
                 <Title page="stats" />
                 <StatsPage />
-              </>
-            }
-          />
-          <Route
-            path="/ranking"
-            element={
-              <>
-                <Title page="ranking" />
-                <RankingPage />
               </>
             }
           />

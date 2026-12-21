@@ -19,10 +19,10 @@ import {
 import { Mic, WHISPER_RATE } from "./mic";
 import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
 
-/** The quick games offered to a logged-in player; they use all questions. */
+/** The quick games offered on the start screen; they use all questions. */
 export const QUICK_GAME_SIZES = [10, 20, 30] as const;
-/** The game a logged-out player gets (not saved): the smallest quick game, all questions. */
-export const GUEST_SETTINGS: GameSettings = { count: QUICK_GAME_SIZES[0], tags: [] };
+/** The settings before the first game: the smallest quick game, all questions. */
+const DEFAULT_SETTINGS: GameSettings = { count: QUICK_GAME_SIZES[0], tags: [] };
 export const ANSWER_MS = 3000;
 /** How long the rules are shown before the first question (unless closed earlier). */
 export const RULES_MS = 5000;
@@ -230,7 +230,7 @@ export class Game {
     const supported = browserSupported();
     this.state = {
       screen: "start",
-      settings: GUEST_SETTINGS,
+      settings: DEFAULT_SETTINGS,
       questions: [],
       index: 0,
       score: 0,

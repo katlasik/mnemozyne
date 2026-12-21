@@ -1,9 +1,15 @@
+-- Accounts log in with e-mail and password. The player name is public (shown to other players), so names, like
+-- e-mails, are unique ignoring case.
 CREATE TABLE users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name          TEXT NOT NULL UNIQUE,
+    name          TEXT NOT NULL,
+    email         TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX users_name_lower_key ON users (lower(name));
+CREATE UNIQUE INDEX users_email_lower_key ON users (lower(email));
 
 CREATE TABLE games (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -14,8 +20,6 @@ CREATE TABLE games (
 
 CREATE INDEX games_user_id_started_at ON games (user_id, started_at DESC);
 
--- question and expected are copied from the question at answer time, so history survives
--- the admin editing or deleting it (question_id then becomes NULL)
 CREATE TABLE game_answers (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     game_id     BIGINT NOT NULL REFERENCES games (id) ON DELETE CASCADE,

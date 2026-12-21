@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { changePassword, completeGoogleSignup, deleteAccount, HttpError, register } from "./api";
+import { changePassword, deleteAccount, HttpError, register } from "./api";
 
 const registration = { email: "ola@example.com", name: "Ola", password: "sekret1" };
 
@@ -33,27 +33,15 @@ describe("register", () => {
   });
 });
 
-describe("completeGoogleSignup", () => {
-  it("sends only the chosen player name", async () => {
-    const fetch = vi.fn(async () => Response.json({ name: "Ola" }, { status: 201 }));
-    vi.stubGlobal("fetch", fetch);
-    expect(await completeGoogleSignup("Ola")).toEqual({ name: "Ola" });
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/auth/google/complete",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ name: "Ola" }) }),
-    );
-  });
-});
-
 describe("account settings", () => {
-  it("leaves the current password out when there is none", async () => {
+  it("sends the current and the new password", async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetch);
-    await changePassword(undefined, "nowe hasło");
     await changePassword("stare", "nowe hasło");
-    const sent = (body: unknown) => expect.objectContaining({ method: "POST", body: JSON.stringify(body) });
-    expect(fetch).toHaveBeenNthCalledWith(1, "/api/account/password", sent({ new: "nowe hasło" }));
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/account/password", sent({ current: "stare", new: "nowe hasło" }));
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/account/password",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ current: "stare", new: "nowe hasło" }) }),
+    );
   });
 
   it("carries the wrong-password code", async () => {

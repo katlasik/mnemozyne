@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { applyCheck, applyRephrasing, pendingTags } from "./aiReplies";
 import type { CheckReport, QuestionInput } from "./api";
 
-const input: QuestionInput = { source: "s1", question: "Stolica Australi?", answer: "Sydney", tags: ["geografia"] };
+const input: QuestionInput = { question: "Stolica Australi?", answer: "Sydney", tags: ["geografia"] };
 
 const report = (question: string | null, answer: string | null): CheckReport => ({
   ok: false,
@@ -45,9 +45,8 @@ describe("applyCheck", () => {
 });
 
 describe("applyRephrasing", () => {
-  it("replaces the question and answer and keeps the source and tags", () => {
+  it("replaces the question and answer and keeps the tags", () => {
     expect(applyRephrasing(input, { question: "Które miasto jest stolicą Australii?", answer: "Canberra" })).toEqual({
-      source: "s1",
       question: "Które miasto jest stolicą Australii?",
       answer: "Canberra",
       tags: ["geografia"],

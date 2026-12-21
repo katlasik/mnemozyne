@@ -15,12 +15,12 @@ correct-answer sentence.
 
 | Part | Job |
 |---|---|
-| **Frontend** (React) | The game and the `/admin` question editor; plays speech, records answers |
+| **Frontend** (React) | The game and the `/questions` page; plays speech, records answers |
 | **Server** | The API: questions, speech, answers; sends work to the engines below |
 | **Piper** | Text to speech, with a Polish voice |
 | **Whisper** | Speech to text for the player's answer ([0006](adr/0006-whisper-on-the-server.md)) |
 | **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
-| **Postgres** | The questions, added and edited in `/admin` |
+| **Postgres** | The questions, added and edited on `/questions`; player accounts and their games |
 
 The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
 server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
@@ -112,11 +112,11 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost;
-`/admin` is open, so anyone can add, edit or delete questions ([0011](adr/0011-entry-point-and-frontend.md)).
+anyone can browse the questions on `/questions`, but adding, editing or deleting them needs a login.
 
 ### Questions
 
-The app starts with no questions; they are added by hand in `/admin` and kept in RDS, so they survive deploys
+The app starts with no questions; they are added by hand on `/questions` and kept in RDS, so they survive deploys
 ([0010](adr/0010-test-database-on-rds.md)).
 
 ## Build and deploy

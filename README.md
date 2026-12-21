@@ -102,12 +102,12 @@ The dev server also shows a dev bar under the game:
 
 ## Frontend
 
-`frontend/` is a React + TypeScript app built with Vite, with react-router (`/` game, `/admin`
-question editor) and i18next for translations.
+`frontend/` is a React + TypeScript app built with Vite, with react-router (`/` game, `/questions`
+questions page) and i18next for translations. Open `/?debug` for the debug tools under the game.
 
 - `src/game/engine.ts`: the game loop (pause/resume, recording, judging), independent of React
 - `src/game/speech.ts`, `src/game/mic.ts`: Piper/browser speech and microphone capture
-- `src/admin/`: the question editor
+- `src/questions/`: the questions page and its tag screen (editing needs a login)
 - `src/i18n/`: i18next setup and locales
 
 `npm test` runs the unit tests (Vitest) and `npm run typecheck` runs the type checker.
@@ -141,13 +141,6 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
-| `GOOGLE_CLIENT_ID` | unset ("Sign in with Google" is off) — the OAuth client id from Google Cloud |
-| `GOOGLE_CLIENT_SECRET` | unset — that client's secret; set both or neither (only one is an error) |
-| `GOOGLE_REDIRECT_URL` | the request's origin + `/api/auth/google/callback` (e.g. `http://localhost:5173/api/auth/google/callback` via Vite, `http://127.0.0.1:3000/...` directly; `https` when the proxy sends `X-Forwarded-Proto: https`) |
-
-For Google sign-in, create an OAuth client of type "Web application" in Google Cloud (APIs & Services →
-Credentials) and add every address you open the app at as an authorized redirect URI, e.g.
-`http://localhost:5173/api/auth/google/callback` and `http://127.0.0.1:3000/api/auth/google/callback`.
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
@@ -300,9 +293,10 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 
 ## Questions
 
-The app starts with no questions: add them in the question editor at `/admin`, locally and on AWS
-([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Each question has a text, a reference answer, an optional
-source and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
+The app starts with no questions: log in and add them on the questions page at `/questions`, locally and on AWS
+([ADR 0010](docs/adr/0010-test-database-on-rds.md)). A migration creates the account `admin@mnemozyne.local`
+(player name `admin`) for that; ask the maintainer for its password. Each question has a text, a reference answer
+and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
 hash of the text (hex), set when the question is added and kept when the text is edited later. Each game picks up
 to 40 at random (or the requested number, optionally only from some tags).
 The `answer` is the reference answer given to the judge — players may phrase it differently.
@@ -312,9 +306,10 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `GET /api/questions?count=N&tags=a,b` — shuffled round (without answers); `count` 1–100, default 40
   (out of range → `400`); with `tags`, only questions carrying any of them
 - `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
-- `/api/admin/questions` — admin list (`?q=&source=&tag=&page=&per_page=`), create, update, delete;
-  a question carries `tags: string[]` (sorted), which create and update replace (`400` on an invalid tag)
-- `GET /api/admin/questions/export` — every question matching the list's filters (`?q=&source=&tag=`), in its
+- `/api/admin/questions` — question list (`?q=&tag=&page=&per_page=`), create, update, delete;
+  a question carries `tags: string[]` (sorted), which create and update replace (`400` on an invalid tag).
+  Every change and the LLM tools under `/api/admin/` need a login (`401` otherwise); reading does not
+- `GET /api/admin/questions/export` — every question matching the list's filters (`?q=&tag=`), in its
   order, as a `questions.jsonl` download that loads back with the same ids
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge

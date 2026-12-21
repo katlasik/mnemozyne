@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Game, GameState } from "./engine";
 import { rms, WHISPER_RATE } from "./mic";
 
-/** Dev-server-only tools under the game: debug mode, the last recording, and "something went wrong" reports. */
+/** Tools under the game, shown with `?debug`: debug mode, the last recording, and "something went wrong" reports. */
 export function DevBar({ game, state }: { game: Game; state: GameState }) {
   const { t } = useTranslation();
   /** null: the report form is closed. */

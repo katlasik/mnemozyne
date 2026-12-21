@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chartBars, formatPercent, periodParam, share, splitTags } from "./stats";
-
-describe("periodParam", () => {
-  it("is all time unless it names the week", () => {
-    expect(periodParam("week")).toBe("week");
-    expect(periodParam("all")).toBe("all");
-    expect(periodParam(null)).toBe("all");
-    expect(periodParam("month")).toBe("all");
-  });
-});
+import { chartBars, formatPercent, share, splitTags } from "./stats";
 
 const tag = (name: string, correct: number, answered: number) => ({ tag: name, correct, answered });
 

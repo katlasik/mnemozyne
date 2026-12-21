@@ -1,7 +1,6 @@
 {
   "header": {
-    "backToGame": "← Wróć do gry",
-    "ranking": "Ranking"
+    "backToGame": "← Wróć do gry"
   },
   "stats": {
     "title": "Statystyki",
@@ -55,46 +54,6 @@
       "times": "dobrze: {{answered}} z {{answered}}"
     }
   },
-  "ranking": {
-    "title": "Ranking",
-    "heading": "Ranking",
-    "loadError": "Nie udało się wczytać rankingu.",
-    "period": {
-      "label": "Okres",
-      "week": "Ostatnie 7 dni",
-      "all": "Cały czas"
-    },
-    "players": {
-      "heading": "Ranking graczy",
-      "note": "Gracze z co najmniej {{min}} odpowiedziami w tym okresie.",
-      "empty": "Nikt nie ma jeszcze {{min}} odpowiedzi w tym okresie.",
-      "rank": "#",
-      "name": "Gracz",
-      "percent": "% poprawnych",
-      "correct": "Poprawne",
-      "games": "Gry",
-      "missing": "Do rankingu brakuje Ci {{missing}} odpowiedzi."
-    },
-    "hardest": {
-      "heading": "Najtrudniejsze pytania (wszyscy gracze)",
-      "note": "Pytania z co najmniej {{min}} odpowiedziami."
-    },
-    "easiest": {
-      "heading": "Najłatwiejsze pytania"
-    },
-    "questions": {
-      "question": "Pytanie",
-      "percent": "% poprawnych",
-      "answered": "Odpowiedzi",
-      "players": "Graczy",
-      "empty": "Żadne pytanie nie ma jeszcze {{min}} odpowiedzi."
-    },
-    "tags": {
-      "heading": "Kategorie (wszyscy gracze)",
-      "note": "Od najtrudniejszej; kategorie z co najmniej {{min}} odpowiedziami.",
-      "empty": "Żadna kategoria nie ma jeszcze {{min}} odpowiedzi."
-    }
-  },
   "game": {
     "title": "Teleturniej",
     "greeting": "Ile pytań, {{name}}?",
@@ -111,9 +70,8 @@
     "seconds_many": "{{count}} sekund",
     "seconds_other": "{{count}} sekundy",
     "intro": "Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
-    "playAsGuest": "Zagraj bez logowania ({{questions}})",
-    "logIn": "Zaloguj się",
     "customGame": "Własna gra",
+    "questions": "Pytania",
     "custom": {
       "count": "Liczba pytań",
       "tags": "Tagi",
@@ -196,9 +154,6 @@
     "register": "Załóż konto",
     "toRegister": "Nie masz konta? <switch>Załóż konto</switch>",
     "toLogin": "Masz już konto? <switch>Zaloguj się</switch>",
-    "or": "lub",
-    "google": "Zaloguj przez Google",
-    "pickNameHeading": "Wybierz nazwę gracza",
     "pickNameNote": "Tę nazwę zobaczą inni gracze.",
     "save": "Zapisz",
     "errors": {
@@ -209,8 +164,7 @@
       "emptyName": "Podaj nazwę gracza.",
       "longName": "Nazwa gracza może mieć najwyżej {{max}} znaków.",
       "shortPassword": "Hasło musi mieć co najmniej {{min}} znaków.",
-      "failed": "Nie udało się połączyć z serwerem.",
-      "google": "Logowanie przez Google nie powiodło się."
+      "failed": "Nie udało się połączyć z serwerem."
     }
   },
   "profile": {
@@ -231,19 +185,10 @@
       "loadError": "Nie udało się wczytać ustawień konta.",
       "password": {
         "change": "Zmień hasło",
-        "set": "Ustaw hasło",
         "current": "Obecne hasło",
         "new": "Nowe hasło",
         "saved": "Hasło zapisane.",
         "wrong": "Złe obecne hasło."
-      },
-      "google": {
-        "heading": "Google",
-        "linked": "Połączone z Google",
-        "link": "Połącz z Google",
-        "linkedNow": "Konto połączone z Google.",
-        "taken": "To konto Google jest już połączone z innym graczem.",
-        "failed": "Nie udało się połączyć z Google."
       },
       "delete": {
         "heading": "Usuń konto",
@@ -270,20 +215,18 @@
       "failed": "Nie udało się zapisać zgłoszenia."
     }
   },
-  "admin": {
+  "questions": {
     "title": "Pytania",
     "total_one": "{{count}} pytanie",
     "total_few": "{{count}} pytania",
     "total_many": "{{count}} pytań",
     "total_other": "{{count}} pytania",
     "search": "Szukaj…",
-    "allSources": "Źródło: wszystkie",
     "allTags": "Tag: wszystkie",
     "add": "+ Dodaj",
     "export": "Eksportuj",
     "tagsLink": "Tagi",
     "columns": {
-      "source": "Źródło",
       "question": "Pytanie",
       "answer": "Odpowiedź",
       "tags": "Tagi"
@@ -298,7 +241,6 @@
     "previousPage": "Poprzednia strona",
     "nextPage": "Następna strona",
     "form": {
-      "source": "Źródło",
       "question": "Pytanie",
       "answer": "Odpowiedź",
       "tags": "Tagi",

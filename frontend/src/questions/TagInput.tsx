@@ -36,7 +36,7 @@ export function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: 
           {tag}
           <button
             type="button"
-            aria-label={t("admin.form.removeTag", { tag })}
+            aria-label={t("questions.form.removeTag", { tag })}
             onClick={() => onChange(removeTag(tags, tag))}
           >
             ×
@@ -46,8 +46,8 @@ export function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: 
       <input
         list={TAG_LIST_ID}
         value={text}
-        placeholder={t("admin.form.tags")}
-        aria-label={t("admin.form.tags")}
+        placeholder={t("questions.form.tags")}
+        aria-label={t("questions.form.tags")}
         autoComplete="off"
         onChange={(e) => {
           const value = e.target.value;

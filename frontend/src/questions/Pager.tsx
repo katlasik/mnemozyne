@@ -22,7 +22,7 @@ export function Pager({ page, lastPage, onChange }: { page: number; lastPage: nu
   };
   return (
     <nav className="pager">
-      <button className="secondary" type="button" disabled={page <= 1} aria-label={t("admin.previousPage")} onClick={() => go(page - 1)}>
+      <button className="secondary" type="button" disabled={page <= 1} aria-label={t("questions.previousPage")} onClick={() => go(page - 1)}>
         ‹
       </button>
       {pageItems(page, lastPage).map((p, i) =>
@@ -41,7 +41,7 @@ export function Pager({ page, lastPage, onChange }: { page: number; lastPage: nu
           </button>
         ),
       )}
-      <button className="secondary" type="button" disabled={page >= lastPage} aria-label={t("admin.nextPage")} onClick={() => go(page + 1)}>
+      <button className="secondary" type="button" disabled={page >= lastPage} aria-label={t("questions.nextPage")} onClick={() => go(page + 1)}>
         ›
       </button>
     </nav>

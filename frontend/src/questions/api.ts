@@ -1,8 +1,7 @@
-// Client for /api/admin/*.
+// Client for /api/admin/*, behind the questions page. Changes and the LLM tools need a logged-in user (401).
 
 export interface AdminQuestion {
   id: string;
-  source: string | null;
   question: string;
   answer: string;
   /** Sorted, as stored. */
@@ -10,7 +9,6 @@ export interface AdminQuestion {
 }
 
 export interface QuestionInput {
-  source: string;
   question: string;
   answer: string;
   /** The whole set: saving replaces the question's tags. */
@@ -46,10 +44,9 @@ async function api<T>(method: string, path: string, body?: unknown, signal?: Abo
 
 const questionPath = (id: string) => `/api/admin/questions/${encodeURIComponent(id)}`;
 
-/** The admin list's filters; an empty one matches everything. */
+/** The question list's filters; an empty one matches everything. */
 export interface QuestionFilter {
   q: string;
-  source: string;
   tag: string;
 }
 
@@ -57,7 +54,6 @@ export interface QuestionFilter {
 function filterParams(filter: QuestionFilter): URLSearchParams {
   const params = new URLSearchParams();
   if (filter.q) params.set("q", filter.q);
-  if (filter.source) params.set("source", filter.source);
   if (filter.tag) params.set("tag", filter.tag);
   return params;
 }
@@ -75,7 +71,6 @@ export function exportUrl(filter: QuestionFilter): string {
   return params ? `/api/admin/questions/export?${params}` : "/api/admin/questions/export";
 }
 
-export const listSources = () => api<string[]>("GET", "/api/admin/sources");
 export const createQuestion = (input: QuestionInput) => api<AdminQuestion>("POST", "/api/admin/questions", input);
 export const updateQuestion = (id: string, input: QuestionInput) => api<AdminQuestion>("PUT", questionPath(id), input);
 export const deleteQuestion = (id: string) => api<null>("DELETE", questionPath(id));

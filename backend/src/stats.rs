@@ -1,22 +1,15 @@
-//! Statistics: the logged-in player's own (`GET /api/stats`) and the public ranking of all players
-//! (`GET /api/ranking`). The SQL is in the "Statistics and ranking" section of `db.rs`. Only public player names
-//! ever leave the server; e-mails and ids never do.
+//! The logged-in player's own statistics (`GET /api/stats`). The SQL is in the "Statistics" section of `db.rs`.
 
 use std::sync::Arc;
 
-use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    routing::get,
-    Json, Router,
-};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::{
     auth::AuthUser,
-    db::{self, GameSummary, GlobalQuestion, PlayerQuestion, RankedPlayer, TagStat},
+    db::{self, GameSummary, PlayerQuestion, TagStat},
     internal_error, AppState,
 };
 
@@ -30,18 +23,9 @@ const HARD_QUESTIONS_LIMIT: i64 = 20;
 /// A question is mastered when every answer was right and there were at least this many.
 const MASTERED_MIN_ANSWERS: i64 = 3;
 const MASTERED_LIMIT: i64 = 10;
-/// Answers a player needs to appear in the all-time ranking.
-const RANKING_MIN_ANSWERS: i64 = 50;
-/// Answers a player needs to appear in the ranking of the last week.
-const RANKING_MIN_ANSWERS_WEEK: i64 = 20;
-const WEEK_DAYS: i64 = 7;
-/// Answers (from all players) a question or tag needs to be shown in the global lists.
-const MIN_GLOBAL_ANSWERS: i64 = 5;
-const HARDEST_QUESTIONS_LIMIT: i64 = 15;
-const EASIEST_QUESTIONS_LIMIT: i64 = 10;
 
 pub fn router() -> Router<Arc<AppState>> {
-    Router::new().route("/api/stats", get(stats)).route("/api/ranking", get(ranking_handler))
+    Router::new().route("/api/stats", get(stats))
 }
 
 #[derive(Debug, Serialize)]
@@ -89,48 +73,6 @@ pub struct PlayerStats {
     pub mastered_questions: Vec<PlayerQuestion>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Period {
-    Week,
-    #[default]
-    All,
-}
-
-#[derive(Deserialize)]
-struct RankingQuery {
-    #[serde(default)]
-    period: Period,
-}
-
-/// The logged-in player's standing in the ranking.
-#[derive(Debug, Serialize)]
-pub struct RankingMe {
-    /// Their answers in the period.
-    pub answered: i64,
-    /// Answers still needed to be ranked; 0 when ranked.
-    pub missing: i64,
-}
-
-/// `GET /api/ranking`.
-#[derive(Debug, Serialize)]
-pub struct Ranking {
-    pub period: Period,
-    /// Answers in the period needed to be ranked.
-    pub min_answers: i64,
-    pub players: Vec<RankedPlayer>,
-    /// `None` when logged out.
-    pub me: Option<RankingMe>,
-    /// Answers a question or tag needs to be listed below.
-    pub min_question_answers: i64,
-    /// Lowest share of correct answers first.
-    pub hardest_questions: Vec<GlobalQuestion>,
-    /// Highest share of correct answers first.
-    pub easiest_questions: Vec<GlobalQuestion>,
-    /// Lowest share of correct answers first.
-    pub tags: Vec<TagStat>,
-}
-
 /// 401 also when the token names a user that no longer exists.
 async fn stats(
     State(state): State<Arc<AppState>>,
@@ -140,62 +82,17 @@ async fn stats(
     Ok(Json(player_stats(&state.db, user_id).await.map_err(internal_error)?))
 }
 
-/// Open to everyone; a logged-in player also gets their own standing.
-async fn ranking_handler(
-    State(state): State<Arc<AppState>>,
-    Query(query): Query<RankingQuery>,
-    user: Option<AuthUser>,
-) -> Result<Json<Ranking>, StatusCode> {
-    let user_id = user.map(|AuthUser(id)| id);
-    Ok(Json(ranking(&state.db, user_id, query.period, Utc::now()).await.map_err(internal_error)?))
-}
-
 pub async fn player_stats(pool: &PgPool, user_id: i64) -> Result<PlayerStats, sqlx::Error> {
     let games = db::list_games(pool, user_id).await?;
     Ok(PlayerStats {
         summary: summary(&games),
         recent_games: recent_games(&games),
         min_tag_answers: MIN_TAG_ANSWERS,
-        tags: db::tag_stats(pool, Some(user_id), 0).await?,
+        tags: db::tag_stats(pool, user_id, 0).await?,
         hard_min_wrong: HARD_MIN_WRONG,
         hard_questions: db::hard_questions(pool, user_id, HARD_MIN_WRONG, HARD_QUESTIONS_LIMIT).await?,
         mastered_min_answers: MASTERED_MIN_ANSWERS,
         mastered_questions: db::mastered_questions(pool, user_id, MASTERED_MIN_ANSWERS, MASTERED_LIMIT).await?,
-    })
-}
-
-pub async fn ranking(
-    pool: &PgPool,
-    user_id: Option<i64>,
-    period: Period,
-    now: DateTime<Utc>,
-) -> Result<Ranking, sqlx::Error> {
-    let (since, min_answers) = match period {
-        Period::Week => (Some(now - chrono::Duration::days(WEEK_DAYS)), RANKING_MIN_ANSWERS_WEEK),
-        Period::All => (None, RANKING_MIN_ANSWERS),
-    };
-    let mut players = db::player_ranking(pool, since, min_answers).await?;
-    for p in &mut players {
-        p.me = Some(p.user_id) == user_id;
-    }
-    let me = match user_id {
-        Some(id) => {
-            let answered = db::answer_count(pool, id, since).await?;
-            Some(RankingMe { answered, missing: (min_answers - answered).max(0) })
-        }
-        None => None,
-    };
-    let mut tags = db::tag_stats(pool, None, MIN_GLOBAL_ANSWERS).await?;
-    tags.reverse();
-    Ok(Ranking {
-        period,
-        min_answers,
-        players,
-        me,
-        min_question_answers: MIN_GLOBAL_ANSWERS,
-        hardest_questions: db::global_questions(pool, true, MIN_GLOBAL_ANSWERS, HARDEST_QUESTIONS_LIMIT).await?,
-        easiest_questions: db::global_questions(pool, false, MIN_GLOBAL_ANSWERS, EASIEST_QUESTIONS_LIMIT).await?,
-        tags,
     })
 }
 
@@ -253,13 +150,5 @@ mod tests {
         let recent = recent_games(&games);
         assert_eq!(recent.len(), RECENT_GAMES);
         assert_eq!((recent[0].correct, recent[RECENT_GAMES - 1].correct), (20, 1));
-    }
-
-    #[test]
-    fn the_period_defaults_to_all_time() {
-        let q: RankingQuery = serde_json::from_str("{}").unwrap();
-        assert_eq!(q.period, Period::All);
-        let q: RankingQuery = serde_json::from_str(r#"{"period": "week"}"#).unwrap();
-        assert_eq!(q.period, Period::Week);
     }
 }

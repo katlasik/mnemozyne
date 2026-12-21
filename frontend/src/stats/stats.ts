@@ -1,6 +1,4 @@
-// Pure helpers for the statistics and ranking pages.
-
-import type { Period } from "./api";
+// Pure helpers for the statistics page.
 
 const LOCALE = "pl-PL";
 /** Tags shown under "Najlepiej idzie" and under "Najsłabiej idzie". */
@@ -28,9 +26,6 @@ export const formatNumber = (n: number) => n.toLocaleString(LOCALE, { maximumFra
 
 export const formatDate = (iso: string, timeZone?: string) =>
   new Date(iso).toLocaleDateString(LOCALE, { dateStyle: "medium", timeZone });
-
-/** The ranking's `period` query parameter: all time unless it says the week. */
-export const periodParam = (value: string | null): Period => (value === "week" ? "week" : "all");
 
 /** Best share of correct answers first; ties by more answers. */
 const byShare = (a: Counts, b: Counts) => (share(b) ?? 0) - (share(a) ?? 0) || b.answered - a.answered;

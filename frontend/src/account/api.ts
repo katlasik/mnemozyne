@@ -8,11 +8,8 @@ export interface User {
 
 /** `GET /api/me`: the player's own account. */
 export interface Account extends User {
-  /** Private, never shown to other players. null for an account made before e-mail login. */
-  email: string | null;
-  /** False for an account made through Google, until the player sets a password. */
-  has_password: boolean;
-  google_linked: boolean;
+  /** Private, never shown to other players. */
+  email: string;
 }
 
 export interface Credentials {
@@ -106,27 +103,12 @@ export async function fetchMe(signal?: AbortSignal): Promise<Account | null> {
   }
 }
 
-/** `GET /api/auth/config`: the ways of logging in the server offers besides e-mail and password. */
-export interface AuthConfig {
-  google: boolean;
-}
-
 export const login = (credentials: Credentials) => request<User>("POST", "/api/auth/login", credentials);
 export const register = (registration: Registration) => request<User>("POST", "/api/auth/register", registration);
 export const logout = () => request<null>("POST", "/api/auth/logout");
 
-export const fetchAuthConfig = (signal?: AbortSignal) =>
-  request<AuthConfig>("GET", "/api/auth/config", undefined, signal);
-/** A full-page link, not a fetch: the server sends the browser on to Google and back. */
-export const GOOGLE_LOGIN_URL = "/api/auth/google";
-/** Creates the account of a new player who came back from Google; needs the server's signup cookie. */
-export const completeGoogleSignup = (name: string) => request<User>("POST", "/api/auth/google/complete", { name });
-/** Like `GOOGLE_LOGIN_URL`, but links the Google account to the logged-in player; back on `/profile`. */
-export const GOOGLE_LINK_URL = "/api/auth/google?link=1";
-
 export const renameAccount = (name: string) => request<User>("PATCH", "/api/account/name", { name });
-/** `current` is left out for an account without a password. */
-export const changePassword = (current: string | undefined, newPassword: string) =>
+export const changePassword = (current: string, newPassword: string) =>
   request<null>("POST", "/api/account/password", { current, new: newPassword });
 /** Deletes the account with its games and logs out; `confirmName` is the player name typed again. */
 export const deleteAccount = (confirmName: string) =>

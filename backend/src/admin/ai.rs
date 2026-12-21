@@ -545,7 +545,7 @@ mod tests {
     }
 
     async fn add(pool: &PgPool, question: &str, tags: &[&str]) -> String {
-        let input = QuestionInput { source: None, question: question.into(), answer: "a".into(), tags: strings(tags) };
+        let input = QuestionInput { question: question.into(), answer: "a".into(), tags: strings(tags) };
         db::create(pool, input).await.unwrap().id
     }
 

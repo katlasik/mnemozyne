@@ -2,7 +2,7 @@
 
 import type { CheckReport, QuestionInput, Rephrasing, TagSuggestion } from "./api";
 
-/** A tag the admin may add; `isNew` when it does not exist yet (saving the question creates it). */
+/** A tag the editor may add; `isNew` when it does not exist yet (saving the question creates it). */
 export interface SuggestedTag {
   tag: string;
   isNew: boolean;
@@ -26,7 +26,7 @@ export function applyCheck(input: QuestionInput, report: CheckReport, field: "qu
   return suggested === null ? input : { ...input, [field]: suggested };
 }
 
-/** The form with a rephrased question and its answer; source and tags stay. */
+/** The form with a rephrased question and its answer; the tags stay. */
 export function applyRephrasing(input: QuestionInput, option: Rephrasing): QuestionInput {
   return { ...input, question: option.question, answer: option.answer };
 }

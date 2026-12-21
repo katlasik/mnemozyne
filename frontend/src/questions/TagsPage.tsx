@@ -1,10 +1,11 @@
-// Admin tag screen: every tag with its question count; add, rename (on every question), describe and delete tags,
-// and tag every untagged question with the LLM in a server-side job.
+// Tag screen: every tag with its question count. A logged-in user can also add, rename (on every question), describe
+// and delete tags, and tag every untagged question with the LLM in a server-side job.
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
+import { useSession } from "../account/session";
 import { Header } from "../Header";
 import {
   ApiError,
@@ -60,6 +61,7 @@ export function TagsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   const reload = useCallback(() => setReloads((n) => n + 1), []);
+  const canEdit = !!useSession().user;
 
   useEffect(() => {
     const abort = new AbortController();
@@ -75,16 +77,16 @@ export function TagsPage() {
   }, [reloads]);
 
   return (
-    <main className="admin tags-page">
+    <main className="questions-page tags-page">
       <Header back>{tags && <div className="score">{t("tags.total", { count: tags.length })}</div>}</Header>
 
       <div className="toolbar">
-        <Link className="secondary" to="/admin">
+        <Link className="secondary" to="/questions">
           {t("tags.backToQuestions")}
         </Link>
       </div>
 
-      <NewTagForm onCreated={reload} />
+      {canEdit && <NewTagForm onCreated={reload} />}
 
       <div className="screen table-wrap">
         <table>
@@ -98,7 +100,7 @@ export function TagsPage() {
           </thead>
           <tbody>
             {tags?.map((tag) => (
-              <TagRow key={tag.name} tag={tag} onChanged={reload} />
+              <TagRow key={tag.name} tag={tag} canEdit={canEdit} onChanged={reload} />
             ))}
           </tbody>
         </table>
@@ -106,7 +108,7 @@ export function TagsPage() {
         {loadError && <p className="warning">{t("tags.loadError", { message: loadError })}</p>}
       </div>
 
-      <AutotagJob hasTags={(tags?.length ?? 0) > 0} onProgress={reload} />
+      {canEdit && <AutotagJob hasTags={(tags?.length ?? 0) > 0} onProgress={reload} />}
     </main>
   );
 }
@@ -168,7 +170,7 @@ function NewTagForm({ onCreated }: { onCreated: () => void }) {
   );
 }
 
-function TagRow({ tag, onChanged }: { tag: TagInfo; onChanged: () => void }) {
+function TagRow({ tag, canEdit, onChanged }: { tag: TagInfo; canEdit: boolean; onChanged: () => void }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<TagInput | null>(null);
   const [error, setError] = useState<ReturnType<typeof tagErrorKey> | null>(null);
@@ -237,16 +239,20 @@ function TagRow({ tag, onChanged }: { tag: TagInfo; onChanged: () => void }) {
       <td>{tag.description ?? ""}</td>
       <td className="count">{tag.count}</td>
       <td className="actions">
-        <button
-          className="secondary"
-          type="button"
-          onClick={() => setEditing({ name: tag.name, description: tag.description ?? "" })}
-        >
-          {t("tags.edit")}
-        </button>
-        <button className="secondary danger" type="button" onClick={() => void remove()}>
-          {t("tags.delete")}
-        </button>
+        {canEdit && (
+          <>
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => setEditing({ name: tag.name, description: tag.description ?? "" })}
+            >
+              {t("tags.edit")}
+            </button>
+            <button className="secondary danger" type="button" onClick={() => void remove()}>
+              {t("tags.delete")}
+            </button>
+          </>
+        )}
         {error && <p className="error">{t(error.key, { message: error.message, max: MAX_TAG_CHARS })}</p>}
       </td>
     </tr>

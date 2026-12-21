@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useSession } from "../account/session";
 import { Header } from "../Header";
@@ -8,7 +8,10 @@ import { CustomGame } from "./CustomGame";
 import { DevBar } from "./DevBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { RulesPopup } from "./RulesPopup";
-import { ANSWER_MS, Game, GUEST_SETTINGS, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
+import { ANSWER_MS, Game, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
+
+/** The query parameter that shows the debug tools (`/?debug`). */
+const DEBUG_PARAM = "debug";
 
 export function GamePage() {
   const { t } = useTranslation();
@@ -19,6 +22,9 @@ export function GamePage() {
   const { user } = useSession();
   const loggedIn = !!user;
   const [customOpen, setCustomOpen] = useState(false);
+  const [params] = useSearchParams();
+  /** The debug tools under the game, shown only with `?debug` in the address. */
+  const debugTools = params.has(DEBUG_PARAM);
 
   useEffect(() => () => game.stop(), [game]);
 
@@ -69,24 +75,14 @@ export function GamePage() {
             <Trans i18nKey="game.intro" values={{ seconds }} components={{ strong: <strong /> }} />
           </p>
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
-          {!loggedIn && (
-            <div className="game-modes">
-              <button className="primary" disabled={cannotStart} onClick={() => void game.start(false, GUEST_SETTINGS)}>
-                {t("game.playAsGuest", { questions: t("game.questionCount", { count: GUEST_SETTINGS.count }) })}
-              </button>
-              <button className="secondary" onClick={() => navigate("/login")}>
-                {t("game.logIn")}
-              </button>
-            </div>
-          )}
-          {loggedIn && !customOpen && (
+          {!customOpen && (
             <div className="plates">
               {QUICK_GAME_SIZES.map((count, i) => (
                 <button
                   key={count}
                   className={`plate ${i === 0 ? "primary" : "secondary"}`}
                   disabled={cannotStart}
-                  onClick={() => void game.start(true, { count, tags: [] })}
+                  onClick={() => void game.start(loggedIn, { count, tags: [] })}
                 >
                   <Trans i18nKey="game.quickGame" count={count} components={{ num: <b />, noun: <span /> }} />
                 </button>
@@ -94,12 +90,15 @@ export function GamePage() {
               <button className="secondary wide" disabled={cannotStart} onClick={() => setCustomOpen(true)}>
                 {t("game.customGame")}
               </button>
+              <button className="secondary wide" onClick={() => navigate("/questions")}>
+                {t("game.questions")}
+              </button>
             </div>
           )}
-          {loggedIn && customOpen && (
+          {customOpen && (
             <CustomGame
               disabled={cannotStart}
-              onPlay={(settings) => void game.start(true, settings)}
+              onPlay={(settings) => void game.start(loggedIn, settings)}
               onCancel={() => setCustomOpen(false)}
             />
           )}
@@ -181,23 +180,21 @@ export function GamePage() {
             <button className="primary" disabled={state.starting} onClick={() => void game.playAgain(loggedIn)}>
               {t("game.playAgain")}
             </button>
-            {loggedIn && (
-              <button
-                className="secondary"
-                disabled={state.starting}
-                onClick={() => {
-                  setCustomOpen(false);
-                  game.backToStart();
-                }}
-              >
-                {t("game.newGame")}
-              </button>
-            )}
+            <button
+              className="secondary"
+              disabled={state.starting}
+              onClick={() => {
+                setCustomOpen(false);
+                game.backToStart();
+              }}
+            >
+              {t("game.newGame")}
+            </button>
           </div>
         </section>
       )}
 
-      {import.meta.env.DEV && <DevBar game={game} state={state} />}
+      {debugTools && <DevBar game={game} state={state} />}
     </main>
   );
 }

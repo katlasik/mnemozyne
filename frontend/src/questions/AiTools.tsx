@@ -37,7 +37,7 @@ export function AiTools({
   const [busy, setBusy] = useState<Tool | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [rejected, setRejected] = useState<string[]>([]);
-  const [error, setError] = useState<"admin.ai.unavailable" | "admin.ai.failed" | null>(null);
+  const [error, setError] = useState<"questions.ai.unavailable" | "questions.ai.failed" | null>(null);
 
   async function run(tool: Tool) {
     setBusy(tool);
@@ -50,7 +50,7 @@ export function AiTools({
       if (tool === "check") setResult({ tool, report: await checkQuestion(draft) });
       if (tool === "rephrase") setResult({ tool, options: await rephraseQuestion(draft) });
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 503 ? "admin.ai.unavailable" : "admin.ai.failed");
+      setError(err instanceof ApiError && err.status === 503 ? "questions.ai.unavailable" : "questions.ai.failed");
     } finally {
       setBusy(null);
     }
@@ -69,7 +69,7 @@ export function AiTools({
             disabled={busy !== null || blank}
             onClick={() => void run(tool)}
           >
-            {busy === tool ? t("admin.ai.working") : t(`admin.ai.${tool}`)}
+            {busy === tool ? t("questions.ai.working") : t(`questions.ai.${tool}`)}
           </button>
         ))}
       </div>
@@ -103,14 +103,14 @@ export function AiTools({
                     disabled={option.question === input.question && option.answer === input.answer}
                     onClick={() => onChange((prev) => applyRephrasing(prev, option))}
                   >
-                    {t("admin.ai.use")}
+                    {t("questions.ai.use")}
                   </button>
                 </li>
               ))}
             </ol>
           )}
           <button className="secondary close" type="button" onClick={() => setResult(null)}>
-            {t("admin.ai.close")}
+            {t("questions.ai.close")}
           </button>
         </div>
       )}
@@ -128,18 +128,18 @@ function TagSuggestions({
   onReject: (tag: string) => void;
 }) {
   const { t } = useTranslation();
-  if (pending.length === 0) return <p className="muted">{t("admin.ai.noTags")}</p>;
+  if (pending.length === 0) return <p className="muted">{t("questions.ai.noTags")}</p>;
   return (
     <div className="ai-tags">
-      <span>{t("admin.ai.suggestedTags")}</span>
+      <span>{t("questions.ai.suggestedTags")}</span>
       {pending.map(({ tag, isNew }) => (
         <span key={tag} className={isNew ? "tag new-tag" : "tag"}>
-          {isNew && <em>{t("admin.ai.newTag")}</em>}
+          {isNew && <em>{t("questions.ai.newTag")}</em>}
           {tag}
-          <button type="button" aria-label={t("admin.ai.acceptTag", { tag })} onClick={() => onAccept(tag)}>
+          <button type="button" aria-label={t("questions.ai.acceptTag", { tag })} onClick={() => onAccept(tag)}>
             +
           </button>
-          <button type="button" aria-label={t("admin.ai.rejectTag", { tag })} onClick={() => onReject(tag)}>
+          <button type="button" aria-label={t("questions.ai.rejectTag", { tag })} onClick={() => onReject(tag)}>
             ×
           </button>
         </span>
@@ -158,7 +158,7 @@ function CheckResult({
   onApply: (field: "question" | "answer") => void;
 }) {
   const { t } = useTranslation();
-  if (report.ok && report.problems.length === 0) return <p className="good">{t("admin.ai.checkOk")}</p>;
+  if (report.ok && report.problems.length === 0) return <p className="good">{t("questions.ai.checkOk")}</p>;
   return (
     <>
       <ul className="ai-problems">
@@ -172,7 +172,7 @@ function CheckResult({
         return (
           <p key={field} className="ai-fix">
             <span>
-              {t(`admin.ai.suggested.${field}`)} <strong>{suggested}</strong>
+              {t(`questions.ai.suggested.${field}`)} <strong>{suggested}</strong>
             </span>
             <button
               className="secondary"
@@ -180,7 +180,7 @@ function CheckResult({
               disabled={input[field] === suggested}
               onClick={() => onApply(field)}
             >
-              {t("admin.ai.apply")}
+              {t("questions.ai.apply")}
             </button>
           </p>
         );
