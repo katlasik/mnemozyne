@@ -5,7 +5,7 @@ description: Use when writing, changing, reviewing or testing Rust code in this 
 
 # Mnemozyne backend (Rust)
 
-Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `stt.rs` (Whisper). LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
+Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `services.rs` (the `SpeechToText` and `Judge` traits, ADR 0005), `stt.rs` (Whisper, the local `SpeechToText`), `llm.rs` (Ollama or a hosted API, the local `Judge`). Game code reaches Whisper and the LLM only through `state.stt` and `state.judge`. LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
 
 ## Verify a change — in this order
 
@@ -68,7 +68,7 @@ The code is hand-formatted to ~120 columns and there is no `rustfmt.toml`. `carg
 - Name each test as a sentence about the behaviour: `update_keeps_id_and_bumps_updated_at`, `list_treats_percent_and_underscore_literally`.
 - Pure logic → `#[test]`. Anything touching SQL → `#[sqlx::test]` with a `pool: PgPool` argument. Each test gets a fresh database with migrations applied, so no cleanup is needed.
 - Routing behaviour (fallbacks, catch-alls) → build a stateless stand-in `Router` and call it with `tower::ServiceExt::oneshot` (see `spa_fallback_and_api_catch_all`). No server and no ports.
-- Handlers that use `AppState` (all of `admin::router()` and the game handlers) can't be built in a test, because `AppState` holds a `Transcriber`, which loads the Whisper model. Keep those handlers to a thin call into `db::` and test the `db::` function with `#[sqlx::test]`.
+- Handlers that use `AppState` (all of `admin::router()` and the game handlers) can't easily be built in a test, because `AppState` needs a database pool and a JWT key. Keep those handlers to a thin call into `db::` and test the `db::` function with `#[sqlx::test]`; test code that uses the LLM or speech-to-text with a stand-in `Judge` or `SpeechToText` (see `CannedJudge` in `main.rs`).
 - Don't call real Ollama, Piper or Whisper in tests. Test the pure parts around them (prompt building such as `whisper_prompt`, PCM decoding, parsing).
 - Tests run with `backend/` as the working directory, not the repo root. Reach repo-root files through `CARGO_MANIFEST_DIR`, never a bare relative path.
 - The database starts with no questions; a `#[sqlx::test]` that needs some inserts them itself (`create`, or a direct `INSERT` when the id matters).
