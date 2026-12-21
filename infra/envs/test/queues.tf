@@ -1,0 +1,48 @@
+# The job queues the app sends Whisper and judge work on (ADR 0004). The reply queues are created by the app tasks at
+# run time and are not managed here.
+
+locals {
+  workers = ["whisper", "judge"]
+  # Longer than the slowest job; the clock starts only when a worker takes a job, and the judge takes jobs only once
+  # its model is loaded
+  job_visibility_timeout = 300
+  # The app gives up on a reply after 120 s, so older jobs are only warm-ups. Long enough for a cold worker to start.
+  job_retention = 900
+  # Up to 15 s of 16 kHz 16-bit PCM in base64 is about 640 KB, more than SQS's old 256 KiB default
+  job_max_size = 1048576
+  long_poll    = 20
+  # Attempts before a job goes to the dead-letter queue
+  job_attempts = 3
+}
+
+resource "aws_sqs_queue" "jobs_dlq" {
+  name                      = "${local.prefix}-jobs-dlq"
+  message_retention_seconds = 7 * 24 * 3600
+  max_message_size          = local.job_max_size
+  sqs_managed_sse_enabled   = true
+}
+
+resource "aws_sqs_queue" "jobs" {
+  for_each = toset(local.workers)
+
+  name                       = "${local.prefix}-${each.key}-jobs"
+  visibility_timeout_seconds = local.job_visibility_timeout
+  message_retention_seconds  = local.job_retention
+  max_message_size           = local.job_max_size
+  receive_wait_time_seconds  = local.long_poll
+  sqs_managed_sse_enabled    = true
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.jobs_dlq.arn
+    maxReceiveCount     = local.job_attempts
+  })
+}
+
+resource "aws_sqs_queue_redrive_allow_policy" "jobs_dlq" {
+  queue_url = aws_sqs_queue.jobs_dlq.id
+
+  redrive_allow_policy = jsonencode({
+    redrivePermission = "byQueue"
+    sourceQueueArns   = [for queue in aws_sqs_queue.jobs : queue.arn]
+  })
+}
