@@ -1,7 +1,8 @@
 name: CI
 
 # Checks every pull request and every push to main.
-#   backend   clippy (warnings are errors) and all tests, with Postgres for the #[sqlx::test] ones
+#   backend   clippy (warnings are errors) with and without the aws feature, and all tests, with Postgres for the
+#             #[sqlx::test] ones
 #   frontend  type check, tests and production build
 #   review    a separate Claude instance reviews the PR once the checks pass, whoever opened it: a person or the
 #             bot. It starts fresh, knowing only the PR and the repo, and never edits code (mention the bot in the
@@ -58,6 +59,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: cargo clippy --all-targets -- -D warnings
+
+      # the SQS code (ADR 0004) is compiled only with the aws feature
+      - run: cargo clippy --all-targets --features aws -- -D warnings
 
       # DATABASE_URL comes from .cargo/config.toml and points at the service above
       - run: cargo test

@@ -59,6 +59,7 @@ if $readies; then
       "ready. Start it (\`docker compose up -d --wait\`; if Docker itself is off, ask the maintainer) and run \`gh pr ready\` again."
   fi
   run "cargo clippy" cargo clippy --quiet --all-targets -- -D warnings
+  run "cargo clippy --features aws" cargo clippy --quiet --all-targets --features aws -- -D warnings
   run "cargo test" cargo test --quiet
   frontend_deps
   run "frontend typecheck" npm --prefix frontend run --silent typecheck
