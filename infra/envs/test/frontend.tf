@@ -234,6 +234,6 @@ output "frontend_bucket" {
 }
 
 output "distribution_id" {
-  description = "The distribution the deploy invalidates /index.html on"
+  description = "Set as the TEST_DISTRIBUTION_ID repository variable, for the deploy's invalidations"
   value       = aws_cloudfront_distribution.main.id
 }
