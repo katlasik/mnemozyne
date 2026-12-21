@@ -1,0 +1,228 @@
+# Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API and Piper) and the Whisper and
+# judge workers, which scale between 0 and max_workers on their job queues (scaling.tf, ADR 0004).
+#
+# Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
+# revision per commit, with that commit's images and everything else copied from the latest revision, and points the
+# service at it. The services ignore task_definition, so a deploy is not drift. A change here registers a revision
+# with the placeholder tag, which reaches the tasks with the next deploy.
+
+locals {
+  # Until the first deploy the services point at this tag, which is never pushed, so their tasks can't start yet
+  initial_image_tag = "initial"
+  images            = ["app", "whisper", "judge", "piper"]
+  # The app's port (BIND in the app image), registered in Cloud Map for the API's VPC link
+  app_port = 3000
+  # ADR 0009: the app task's size, for the API and Piper together
+  app_cpu    = 1024
+  app_memory = 2048
+  # ADR 0006, 0017: the workers' sizes, to be measured (architecture.md, "Open questions")
+  worker_size = {
+    whisper = { cpu = 4096, memory = 8192 }
+    judge   = { cpu = 4096, memory = 16384 }
+  }
+  # Fargate's longest stop timeout: a worker finishes the job in hand after the SIGTERM
+  worker_stop_timeout = 120
+  log_retention_days  = 7
+  # The job queue setting each worker reads (backend/src/config.rs)
+  jobs_url_variable = { whisper = "WHISPER_JOBS_URL", judge = "JUDGE_JOBS_URL" }
+  # One log group per task; Piper's lines go to the app task's, under their own stream prefix
+  container_log_group = { app = "app", piper = "app", whisper = "whisper", judge = "judge" }
+  log_configuration = {
+    for container, group in local.container_log_group : container => {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = aws_cloudwatch_log_group.task[group].name
+        "awslogs-region"        = data.aws_region.current.region
+        "awslogs-stream-prefix" = container
+      }
+    }
+  }
+}
+
+data "aws_ecr_repository" "image" {
+  for_each = toset(local.images)
+
+  name = "mnemozyne/${each.key}"
+}
+
+resource "aws_ecs_cluster" "main" {
+  name = local.prefix
+}
+
+resource "aws_ecs_cluster_capacity_providers" "main" {
+  cluster_name       = aws_ecs_cluster.main.name
+  capacity_providers = ["FARGATE_SPOT", "FARGATE"]
+
+  default_capacity_provider_strategy {
+    capacity_provider = "FARGATE_SPOT"
+    weight            = 1
+  }
+}
+
+resource "aws_cloudwatch_log_group" "task" {
+  for_each = toset(values(local.container_log_group))
+
+  name              = "/ecs/${local.prefix}/${each.key}"
+  retention_in_days = local.log_retention_days
+}
+
+# The address of the app task, which the API's VPC link sends requests to (ADR 0011)
+resource "aws_service_discovery_private_dns_namespace" "main" {
+  name = "${local.env}.mnemozyne.internal"
+  vpc  = aws_vpc.main.id
+}
+
+resource "aws_service_discovery_service" "app" {
+  name = "app"
+
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.main.id
+    routing_policy = "MULTIVALUE"
+
+    # API Gateway needs the port as well as the address
+    dns_records {
+      type = "SRV"
+      ttl  = 10
+    }
+  }
+}
+
+resource "aws_ecs_task_definition" "app" {
+  family                   = "${local.prefix}-app"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.app_cpu
+  memory                   = local.app_memory
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.app.arn
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+
+  container_definitions = jsonencode([
+    {
+      name         = "app"
+      image        = "${data.aws_ecr_repository.image["app"].repository_url}:${local.initial_image_tag}"
+      essential    = true
+      portMappings = [{ containerPort = local.app_port, protocol = "tcp" }]
+      environment = [
+        # No password: sqlx takes it from PGPASSWORD. RDS requires TLS.
+        {
+          name  = "DATABASE_URL"
+          value = "postgres://${aws_db_instance.main.username}@${aws_db_instance.main.address}:${local.postgres_port}/${aws_db_instance.main.db_name}?sslmode=require"
+        },
+        { name = "DEPLOY_ENV", value = local.env },
+        { name = "WHISPER_JOBS_URL", value = aws_sqs_queue.jobs["whisper"].url },
+        { name = "JUDGE_JOBS_URL", value = aws_sqs_queue.jobs["judge"].url },
+        { name = "TEXT_CACHE_TABLE", value = aws_dynamodb_table.text_cache.name },
+        # ADR 0018: HTTPS only, and no JWT_SECRET, so logins end when the task is replaced
+        { name = "COOKIE_SECURE", value = "true" },
+        # OLLAMA_MODEL is left at its default here and in the judge image: the text cache's keys name the model, so
+        # both must be the same (Dockerfile, target judge)
+      ]
+      # Only the password key of the secret RDS manages
+      secrets = [{ name = "PGPASSWORD", valueFrom = "${aws_db_instance.main.master_user_secret[0].secret_arn}:password::" }]
+      # Piper is reached on localhost (PIPER_URL's default)
+      dependsOn        = [{ containerName = "piper", condition = "START" }]
+      logConfiguration = local.log_configuration["app"]
+    },
+    {
+      name             = "piper"
+      image            = "${data.aws_ecr_repository.image["piper"].repository_url}:${local.initial_image_tag}"
+      essential        = true
+      logConfiguration = local.log_configuration["piper"]
+    },
+  ])
+}
+
+resource "aws_ecs_task_definition" "worker" {
+  for_each = toset(local.workers)
+
+  family                   = "${local.prefix}-${each.key}"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.worker_size[each.key].cpu
+  memory                   = local.worker_size[each.key].memory
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.worker[each.key].arn
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+
+  # WORKER and the model are set in the image
+  container_definitions = jsonencode([
+    {
+      name        = each.key
+      image       = "${data.aws_ecr_repository.image[each.key].repository_url}:${local.initial_image_tag}"
+      essential   = true
+      stopTimeout = local.worker_stop_timeout
+      environment = [
+        { name = "DEPLOY_ENV", value = local.env },
+        { name = local.jobs_url_variable[each.key], value = aws_sqs_queue.jobs[each.key].url },
+      ]
+      logConfiguration = local.log_configuration[each.key]
+    },
+  ])
+}
+
+resource "aws_ecs_service" "app" {
+  name            = "app"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.app.arn
+  # ADR 0009: one task, always on
+  desired_count = 1
+
+  capacity_provider_strategy {
+    capacity_provider = "FARGATE_SPOT"
+    weight            = 1
+  }
+
+  network_configuration {
+    subnets          = [for subnet in aws_subnet.public : subnet.id]
+    security_groups  = [aws_security_group.app.id]
+    assign_public_ip = true
+  }
+
+  service_registries {
+    registry_arn   = aws_service_discovery_service.app.arn
+    container_name = "app"
+    container_port = local.app_port
+  }
+
+  depends_on = [aws_ecs_cluster_capacity_providers.main]
+
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
+}
+
+resource "aws_ecs_service" "worker" {
+  for_each = toset(local.workers)
+
+  name            = each.key
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.worker[each.key].arn
+  # Started by the scaling alarms (scaling.tf)
+  desired_count = 0
+
+  capacity_provider_strategy {
+    capacity_provider = "FARGATE_SPOT"
+    weight            = 1
+  }
+
+  network_configuration {
+    subnets          = [for subnet in aws_subnet.public : subnet.id]
+    security_groups  = [aws_security_group.worker.id]
+    assign_public_ip = true
+  }
+
+  depends_on = [aws_ecs_cluster_capacity_providers.main]
+
+  lifecycle {
+    ignore_changes = [task_definition, desired_count]
+  }
+}
