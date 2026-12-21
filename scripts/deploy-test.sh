@@ -21,6 +21,7 @@ echo "Deploying $sha"
 registry=$(aws ecr describe-images --repository-name mnemozyne/app --image-ids imageTag="$sha" \
   --query 'imageDetails[0].registryId' --output text).dkr.ecr.${AWS_REGION}.amazonaws.com
 
+updated=
 for task in app whisper judge; do
   current=$(aws ecs describe-task-definition --task-definition "mnemozyne-test-$task" --query taskDefinition)
   # An image may not have been built for this commit (the judge is skipped until JUDGE_MODEL is set); then the
@@ -44,10 +45,11 @@ for task in app whisper judge; do
 
   # Terraform keeps the app at 1 task and autoscaling owns the workers' count, so only the task definition changes.
   aws ecs update-service --cluster "$CLUSTER" --service "test-$task" --task-definition "$arn" >/dev/null
+  updated="$updated $task"
 done
 
 echo "Waiting for the app to run"
 aws ecs wait services-stable --cluster "$CLUSTER" --services test-app
 
 url=$(aws apigatewayv2 get-apis --query "Items[?Name=='$CLUSTER'].ApiEndpoint | [0]" --output text)
-echo "Test app runs $sha at $url." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+echo "Test runs at $url; updated to $sha:${updated:- nothing}." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
