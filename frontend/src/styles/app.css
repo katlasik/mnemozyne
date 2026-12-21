@@ -69,10 +69,15 @@ body {
 
 #root { width: 100%; display: flex; justify-content: center; }
 
+/* fills the window's height; the header stays on top and the rest is centred in the height left below it */
 main {
   width: 100%;
   max-width: 640px;
+  display: flex;
+  flex-direction: column;
 }
+main > header + * { margin-top: auto; }
+main::after { content: ""; margin-top: auto; }
 
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
