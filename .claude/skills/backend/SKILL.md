@@ -5,7 +5,7 @@ description: Use when writing, changing, reviewing or testing Rust code in this 
 
 # Mnemozyne backend (Rust)
 
-Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `services.rs` (the `SpeechToText` and `Judge` traits, ADR 0005), `stt.rs` (Whisper, the local `SpeechToText`), `llm.rs` (Ollama or a hosted API, the local `Judge`). Game code reaches Whisper and the LLM only through `state.stt` and `state.judge`. LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
+Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-process, Ollama and Piper over HTTP. One binary crate in `backend/` (a member of the root Cargo workspace; run cargo from the repo root so `models/` and `frontend/dist` resolve): `main.rs` (router, game handlers, judge), `db.rs` (all SQL), `admin.rs` (admin CRUD routes), `services.rs` (the `SpeechToText`, `Judge` and `JobQueue` traits, ADR 0005), `stt.rs` (Whisper, the local `SpeechToText`), `llm.rs` (Ollama or a hosted API, the local `Judge`), `jobs.rs` (the queued `SpeechToText` and `Judge`, the worker mode and the job messages, ADR 0004), `sqs.rs` (the SQS `JobQueue`, only with the `aws` feature). Game code reaches Whisper and the LLM only through `state.stt` and `state.judge`. LLM prompts are text files in `backend/prompts/`, compiled in with `include_str!`; `{name}` slots are filled by `fill_prompt`. Never parse or rewrite natural-language text in code (see AGENTS.md): change the prompt.
 
 ## Verify a change — in this order
 
@@ -13,6 +13,7 @@ Axum 0.7 + tokio server, Postgres via sqlx 0.8, Whisper (whisper-rs, Metal) in-p
 |---|---|---|
 | 1. Compile | `cargo check --all-targets` | Fast; do this first. |
 | 2. Lint | `cargo clippy --all-targets -- -D warnings` | The tree is clippy-clean; keep it that way. |
+| 2b. Lint with AWS | `cargo clippy --all-targets --features aws -- -D warnings` | When you touched `jobs.rs`, `sqs.rs` or the queue config: `sqs.rs` only compiles with the feature. |
 | 3. DB up? | `docker compose ps --status running -q db` | Non-empty output = running. Empty = container stopped. Error "Cannot connect to the Docker daemon" = Docker itself is off. |
 | 4a. Tests (DB up) | `cargo test` | All tests. |
 | 4b. Tests (DB down) | `cargo test -- --skip db::` | Pure-logic tests only. |

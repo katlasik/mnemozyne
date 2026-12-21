@@ -30,6 +30,35 @@ impl Llm {
     }
 }
 
+/// What this process does (WORKER). The workers are the same binary (ADR 0005): they take jobs from a queue and answer
+/// them with the implementations the server uses on one machine.
+#[derive(Debug, PartialEq)]
+pub enum Mode {
+    /// The game server (WORKER unset or empty, the default).
+    Server,
+    /// Transcribes the jobs on WHISPER_JOBS_URL (`WORKER=whisper`).
+    WhisperWorker,
+    /// Judges the jobs on JUDGE_JOBS_URL with OLLAMA_URL or the hosted API (`WORKER=judge`).
+    JudgeWorker,
+}
+
+/// The SQS queues of ADR 0004, by URL. On one machine none is set and requests stay in the process.
+#[derive(Debug, Default)]
+pub struct Queues {
+    /// Set on the server: transcribe through Whisper workers instead of in the process. Read by the Whisper worker.
+    pub whisper_jobs: Option<String>,
+    /// Set on the server: judge through judge workers instead of calling the LLM. Read by the judge worker.
+    pub judge_jobs: Option<String>,
+    /// Where the workers send this server's replies; required with either job queue on the server.
+    pub replies: Option<String>,
+}
+
+impl Queues {
+    fn any(&self) -> bool {
+        self.whisper_jobs.is_some() || self.judge_jobs.is_some() || self.replies.is_some()
+    }
+}
+
 /// The variables exactly as they are read; `Config` is the checked result.
 #[derive(Debug, tryphon::Config)]
 struct RawConfig {
@@ -78,6 +107,14 @@ struct RawConfig {
     #[env("COOKIE_SECURE")]
     #[default(false)]
     cookie_secure: bool,
+    #[env("WORKER")]
+    worker: Option<String>,
+    #[env("WHISPER_JOBS_URL")]
+    whisper_jobs_url: Option<String>,
+    #[env("JUDGE_JOBS_URL")]
+    judge_jobs_url: Option<String>,
+    #[env("REPLY_QUEUE_URL")]
+    reply_queue_url: Option<String>,
 }
 
 #[derive(Debug)]
@@ -96,6 +133,8 @@ pub struct Config {
     pub jwt_secret: Option<Secret<String>>,
     /// Mark the login cookie `Secure`, so it is only sent over HTTPS. Off by default for local http development.
     pub cookie_secure: bool,
+    pub mode: Mode,
+    pub queues: Queues,
 }
 
 /// An empty variable counts as unset.
@@ -108,10 +147,34 @@ impl Config {
     pub fn load() -> anyhow::Result<Self> {
         let raw = RawConfig::load()
             .map_err(|e| anyhow!("invalid configuration:\n{}", e.pretty_print(ErrorPrintMode::List)))?;
-        Self::from_raw(raw)
+        Self::from_raw(raw, cfg!(feature = "aws"))
     }
 
-    fn from_raw(raw: RawConfig) -> anyhow::Result<Self> {
+    /// `aws`: built with the `aws` feature, without which the queue settings are refused.
+    fn from_raw(raw: RawConfig, aws: bool) -> anyhow::Result<Self> {
+        let mode = match non_empty(raw.worker).as_deref() {
+            None => Mode::Server,
+            Some("whisper") => Mode::WhisperWorker,
+            Some("judge") => Mode::JudgeWorker,
+            Some(other) => bail!("WORKER must be whisper, judge or unset, not {other:?}"),
+        };
+        let queues = Queues {
+            whisper_jobs: non_empty(raw.whisper_jobs_url),
+            judge_jobs: non_empty(raw.judge_jobs_url),
+            replies: non_empty(raw.reply_queue_url),
+        };
+        if queues.any() && !aws {
+            bail!("WHISPER_JOBS_URL, JUDGE_JOBS_URL and REPLY_QUEUE_URL need a build with the aws feature");
+        }
+        let job_queue = queues.whisper_jobs.is_some() || queues.judge_jobs.is_some();
+        match mode {
+            Mode::Server if job_queue && queues.replies.is_none() => {
+                bail!("a job queue is set, so REPLY_QUEUE_URL must be too")
+            }
+            Mode::WhisperWorker if queues.whisper_jobs.is_none() => bail!("WORKER=whisper needs WHISPER_JOBS_URL"),
+            Mode::JudgeWorker if queues.judge_jobs.is_none() => bail!("WORKER=judge needs JUDGE_JOBS_URL"),
+            _ => {}
+        }
         let llm = match non_empty(raw.llm_api_url) {
             None => Llm::Ollama { url: raw.ollama_url, model: raw.ollama_model },
             Some(url) => {
@@ -142,6 +205,8 @@ impl Config {
             static_dir: raw.static_dir,
             jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
             cookie_secure: raw.cookie_secure,
+            mode,
+            queues,
         })
     }
 }
@@ -216,6 +281,51 @@ mod tests {
     #[env_vars(COOKIE_SECURE = "true")]
     fn cookie_secure_can_be_turned_on() {
         assert!(Config::load().unwrap().cookie_secure);
+    }
+
+    fn load_built(aws: bool) -> anyhow::Result<Config> {
+        Config::from_raw(RawConfig::load().unwrap(), aws)
+    }
+
+    #[test]
+    #[env_vars(WORKER = "")]
+    fn defaults_run_the_server_with_no_queues() {
+        let c = load_built(false).unwrap();
+        assert_eq!(c.mode, Mode::Server);
+        assert!(!c.queues.any());
+    }
+
+    #[test]
+    #[env_vars(WORKER = "piper")]
+    fn unknown_worker_is_an_error() {
+        assert!(load_built(true).unwrap_err().to_string().contains("WORKER"));
+    }
+
+    #[test]
+    #[env_vars(WHISPER_JOBS_URL = "https://sqs/w", REPLY_QUEUE_URL = "https://sqs/r")]
+    fn queues_are_refused_without_the_aws_feature() {
+        assert!(load_built(false).unwrap_err().to_string().contains("aws feature"));
+        let c = load_built(true).unwrap();
+        assert_eq!(c.queues.whisper_jobs.as_deref(), Some("https://sqs/w"));
+        assert_eq!(c.queues.judge_jobs, None);
+    }
+
+    #[test]
+    #[env_vars(JUDGE_JOBS_URL = "https://sqs/j", REPLY_QUEUE_URL = "")]
+    fn server_with_a_job_queue_needs_a_reply_queue() {
+        assert!(load_built(true).unwrap_err().to_string().contains("REPLY_QUEUE_URL"));
+    }
+
+    #[test]
+    #[env_vars(WORKER = "judge", WHISPER_JOBS_URL = "https://sqs/w")]
+    fn worker_needs_its_job_queue() {
+        assert!(load_built(true).unwrap_err().to_string().contains("JUDGE_JOBS_URL"));
+    }
+
+    #[test]
+    #[env_vars(WORKER = "whisper", WHISPER_JOBS_URL = "https://sqs/w")]
+    fn worker_needs_no_reply_queue() {
+        assert_eq!(load_built(true).unwrap().mode, Mode::WhisperWorker);
     }
 
     #[test]

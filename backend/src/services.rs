@@ -20,3 +20,21 @@ pub trait Judge: Send + Sync {
     /// The model's name, for logs.
     fn model(&self) -> &str;
 }
+
+/// A message taken from a queue; `receipt` deletes it once it has been handled.
+pub struct Received {
+    pub body: String,
+    pub receipt: String,
+}
+
+/// Queues that carry Whisper and judge jobs and their replies (ADR 0004): SQS on AWS, in memory in tests. A queue is
+/// named by its URL.
+pub trait JobQueue: Send + Sync {
+    fn send<'a>(&'a self, queue: &'a str, body: String) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    /// Waits (long polling) for up to `max` messages; an empty list when none came. A message taken and not deleted
+    /// comes back after the queue's visibility timeout.
+    fn receive<'a>(&'a self, queue: &'a str, max: usize) -> BoxFuture<'a, anyhow::Result<Vec<Received>>>;
+
+    fn delete<'a>(&'a self, queue: &'a str, receipt: String) -> BoxFuture<'a, anyhow::Result<()>>;
+}
