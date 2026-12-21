@@ -113,7 +113,7 @@ export function GamePage() {
       )}
 
       {state.screen === "game" && (
-        <section className={`screen game${state.paused && !state.debug ? " hidden-while-paused" : ""}`}>
+        <section className="screen game">
           <div className="game-top">
             <div className="progress">
               {t("game.progress", { current: state.index + 1, total: state.questions.length })}

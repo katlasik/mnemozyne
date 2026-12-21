@@ -94,7 +94,7 @@ cd frontend && npm run dev
 The dev server also shows a dev bar under the game:
 
 - **Debug** shows what Whisper heard, the length and level of the last recording, and a button to play it
-  back. It also stops the pause from blurring the question.
+  back.
 - **Something went wrong** pauses the game and takes a note about the last answer. The server saves the note
   with the question, the transcript, the verdict and the recording to `inbox/<time>-<question id>.json` + `.wav`
   (`POST /api/reports`). A Claude Code hook (`.claude/hooks/inbox.sh`) shows open reports to Claude with

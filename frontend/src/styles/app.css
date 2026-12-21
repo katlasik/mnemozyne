@@ -277,9 +277,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   text-align: center;
 }
 
-/* hide the question while paused so the pause isn't free thinking time (not in debug mode) */
-.game.hidden-while-paused .question-text { filter: blur(10px); user-select: none; }
-
 /* the answer time as ten LED segments; the bar under the mask fills them */
 .timer {
   height: 22px;
