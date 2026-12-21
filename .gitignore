@@ -8,7 +8,7 @@ node_modules/
 /models/
 
 # Question bank and its sources: kept out of the repo
-/pytania/
+questions.jsonl
 
 # Reports from the game's dev bar (recordings of your voice)
 /inbox/
