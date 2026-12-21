@@ -22,12 +22,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 
 FROM runtime AS whisper
+ENV WORKER=whisper WHISPER_MODEL=/app/models/ggml-large-v3-turbo-q5_0.bin
 # the model before the binary, so pushes where only the code changed reuse its layer
 ADD --checksum=sha256:394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2 \
-    https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin \
-    /app/models/ggml-large-v3-turbo-q5_0.bin
+    https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin $WHISPER_MODEL
 COPY --from=backend /mnemozyne /usr/local/bin/mnemozyne
-ENV WORKER=whisper WHISPER_MODEL=/app/models/ggml-large-v3-turbo-q5_0.bin
 CMD ["mnemozyne"]
 
 FROM ollama/ollama:0.40.25 AS judge
