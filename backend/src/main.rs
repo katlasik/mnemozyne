@@ -5,7 +5,7 @@ mod stt;
 
 use std::sync::Arc;
 
-use anyhow::Context;
+use anyhow::{bail, Context};
 use axum::{
     body::Bytes,
     extract::{Path, State},
