@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Deploys one commit's images to the test environment: registers a new revision of each task definition (the newest
-# one, usually Terraform's) with the images swapped for that commit's, points the services at them, scales the app
-# to 1 and waits until it runs. Used by .github/workflows/test-env.yml with the github-test role.
+# one, usually Terraform's) with the images swapped for that commit's, points the services at them and waits until
+# the new app task runs. The new task starts with a fresh database (ADR 0017, 0023). Used with the github-test role
+# by .github/workflows/build.yml after each build on main and by .github/workflows/test-env.yml to redeploy by hand.
 # Usage: scripts/deploy-test.sh [commit sha]   (empty = the newest image built on main)
 set -euo pipefail
 
-CLUSTER=${CLUSTER:-mnemozyne}
+CLUSTER=${CLUSTER:-mnemozyne-test}
 sha=${1:-}
 
 if [ -z "$sha" ]; then
@@ -31,13 +32,12 @@ for task in app whisper judge; do
   arn=$(aws ecs register-task-definition --cli-input-json "$new" --query taskDefinition.taskDefinitionArn --output text)
   echo "$task: $arn"
 
-  if [ "$task" = app ]; then
-    aws ecs update-service --cluster "$CLUSTER" --service test-app --task-definition "$arn" --desired-count 1 >/dev/null
-  else
-    # Autoscaling owns the workers' count
-    aws ecs update-service --cluster "$CLUSTER" --service "test-$task" --task-definition "$arn" >/dev/null
-  fi
+  # Terraform keeps the app at 1 task and autoscaling owns the workers' count, so only the task definition changes.
+  aws ecs update-service --cluster "$CLUSTER" --service "test-$task" --task-definition "$arn" >/dev/null
 done
 
 echo "Waiting for the app to run"
 aws ecs wait services-stable --cluster "$CLUSTER" --services test-app
+
+url=$(aws apigatewayv2 get-apis --query "Items[?Name=='$CLUSTER'].ApiEndpoint | [0]" --output text)
+echo "Test runs $sha at $url (user mnemozyne, password from SSM)." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"

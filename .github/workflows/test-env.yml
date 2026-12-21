@@ -1,8 +1,8 @@
-name: Test environment
+name: Redeploy test
 
-# "Start test" deploys images to the test environment and keeps it up for 30 minutes after it is ready; running it
-# again redeploys and extends. Every 15 minutes the sweeper scales the app to 0 once that time has passed; the
-# workers follow their queues on their own (ADR 0013, 0017). Skipped until the repository variables exist.
+# Test runs all the time and every build on main deploys to it (build.yml, ADR 0023). This redeploys a given
+# commit's images by hand, e.g. to go back to an older one or to reset test's database (ADR 0017). Skipped until the
+# repository variables exist (README, "AWS setup").
 on:
   workflow_dispatch:
     inputs:
@@ -10,9 +10,8 @@ on:
         description: Commit whose images to deploy (empty = the newest built on main)
         required: false
         default: ''
-  schedule:
-    - cron: '*/15 * * * *'
 
+# Shared with the deploy job in build.yml, so two deploys never overlap
 concurrency:
   group: test-env
   cancel-in-progress: false
@@ -21,16 +20,10 @@ permissions:
   id-token: write
   contents: read
 
-env:
-  CLUSTER: mnemozyne
-  # Minutes the environment stays up after it is ready
-  MINUTES_UP: 30
-  ENDS_AT_PARAM: /mnemozyne/test/ends-at
-
 jobs:
-  start:
-    name: Start test
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_TEST != ''
+  deploy:
+    name: Deploy to test
+    if: github.ref == 'refs/heads/main' && vars.AWS_ROLE_TEST != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -43,29 +36,3 @@ jobs:
         env:
           SHA: ${{ inputs.sha }}
         run: scripts/deploy-test.sh "$SHA"
-      - name: Record the end time
-        run: |
-          ends_at=$(date -u -d "+$MINUTES_UP minutes" +%Y-%m-%dT%H:%M:%SZ)
-          aws ssm put-parameter --name "$ENDS_AT_PARAM" --type String --overwrite --value "$ends_at" >/dev/null
-          url=$(aws apigatewayv2 get-apis --query "Items[?Name=='mnemozyne-test'].ApiEndpoint | [0]" --output text)
-          echo "Test is up at $url until $ends_at (user mnemozyne, password from SSM)." >> "$GITHUB_STEP_SUMMARY"
-
-  sweep:
-    name: Stop test when its time is up
-    if: github.event_name == 'schedule' && vars.AWS_ROLE_TEST != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_TEST }}
-          aws-region: ${{ vars.AWS_REGION }}
-      - name: Scale the app to 0 after its end time
-        run: |
-          running=$(aws ecs describe-services --cluster "$CLUSTER" --services test-app --query 'services[0].desiredCount' --output text)
-          if [ "$running" = 0 ]; then echo "test is not running"; exit 0; fi
-          ends_at=$(aws ssm get-parameter --name "$ENDS_AT_PARAM" --query Parameter.Value --output text 2>/dev/null || echo 1970-01-01T00:00:00Z)
-          if [ "$(date -u +%s)" -lt "$(date -u -d "$ends_at" +%s)" ]; then echo "test runs until $ends_at"; exit 0; fi
-          # Postgres dies with the task, so the next start seeds a fresh database (ADR 0017)
-          aws ecs update-service --cluster "$CLUSTER" --service test-app --desired-count 0 >/dev/null
-          echo "test stopped (end time $ends_at)"

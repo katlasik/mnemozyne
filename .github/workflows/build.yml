@@ -1,7 +1,7 @@
 name: Build images
 
-# ARM images for ECS, tagged with the commit sha, pushed to ECR on every push to main (issue #1). They wait there
-# until "Start test" deploys them. Skipped until the repository variables exist (README, "AWS setup").
+# ARM images for ECS, tagged with the commit sha, pushed to ECR on every push to main (issue #1), then deployed to
+# test (ADR 0023). Skipped until the repository variables exist (README, "AWS setup").
 on:
   push:
     branches: [main]
@@ -73,3 +73,22 @@ jobs:
           # Layer cache per image in the Actions cache, so unchanged stages (Rust deps, models) aren't rebuilt
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  deploy:
+    name: Deploy to test
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.AWS_ROLE_TEST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Shared with test-env.yml, so two deploys never overlap; a newer one waits instead of cancelling a running one
+    concurrency:
+      group: test-env
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TEST }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Deploy
+        run: scripts/deploy-test.sh "$GITHUB_SHA"
