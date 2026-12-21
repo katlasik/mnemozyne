@@ -1,4 +1,4 @@
-# Roles: one execution role (pull images, write logs, read this environment's SSM secrets) and one task role per
+# Roles: one execution role (pull images, write logs) and one task role per
 # service, limited to this environment's queues, table and bucket (issue #1, Security).
 
 data "aws_iam_policy_document" "ecs_tasks_assume" {
@@ -20,19 +20,6 @@ resource "aws_iam_role" "execution" {
 resource "aws_iam_role_policy_attachment" "execution" {
   role       = aws_iam_role.execution.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
-resource "aws_iam_role_policy" "execution_ssm" {
-  name = "ssm"
-  role = aws_iam_role.execution.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["ssm:GetParameters"]
-      Resource = "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/mnemozyne/${var.name}/*"
-    }]
-  })
 }
 
 locals {

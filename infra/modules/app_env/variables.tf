@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Environment name (test, prod); prefixes every resource and selects /mnemozyne/<name>/ in SSM"
+  description = "Environment name (test, prod); prefixes every resource"
   type        = string
 }
 
@@ -9,11 +9,6 @@ variable "vpc_name" {
   default     = null
 }
 
-variable "basic_auth" {
-  description = "Put the Caddy password sidecar in front of the app (ADR 0019); needs /mnemozyne/<name>/basic-auth-password in SSM"
-  type        = bool
-}
-
 variable "image_tag" {
   description = "Image tag Terraform writes into the task definitions. The deploy workflow registers new revisions with the commit's images, so this only matters before the first deploy."
   type        = string
@@ -21,7 +16,7 @@ variable "image_tag" {
 }
 
 variable "app_cpu" {
-  description = "CPU units of the app task (app, Piper, Postgres and Caddy together)"
+  description = "CPU units of the app task (app, Piper and Postgres together)"
   type        = number
   default     = 1024
 }

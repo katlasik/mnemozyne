@@ -5,7 +5,7 @@ name: Build images
 on:
   push:
     branches: [main]
-    paths: ['backend/**', 'frontend/**', 'Dockerfile', '.dockerignore', 'docker/**', 'caddy/**', 'piper/**', '.github/workflows/build.yml']
+    paths: ['backend/**', 'frontend/**', 'Dockerfile', '.dockerignore', 'docker/**', 'piper/**', '.github/workflows/build.yml']
   workflow_dispatch:
 
 concurrency:
@@ -28,7 +28,6 @@ jobs:
           - { image: app, context: ., target: app }
           - { image: whisper, context: ., target: whisper }
           - { image: judge, context: ., target: judge }
-          - { image: caddy, context: caddy, target: '' }
           - { image: piper, context: piper, target: '' }
     steps:
       # The judge model is still to be chosen (ADR 0008); until JUDGE_MODEL is set, the judge image is skipped.

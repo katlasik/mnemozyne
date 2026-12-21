@@ -6,7 +6,7 @@ data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
 data "aws_ecr_repository" "image" {
-  for_each = toset(["app", "caddy", "piper", "whisper", "judge"])
+  for_each = toset(["app", "piper", "whisper", "judge"])
 
   name = "mnemozyne/${each.key}"
 }

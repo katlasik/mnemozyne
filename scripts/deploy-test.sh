@@ -50,4 +50,4 @@ echo "Waiting for the app to run"
 aws ecs wait services-stable --cluster "$CLUSTER" --services test-app
 
 url=$(aws apigatewayv2 get-apis --query "Items[?Name=='$CLUSTER'].ApiEndpoint | [0]" --output text)
-echo "Test runs $sha at $url (user mnemozyne, password from SSM)." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+echo "Test app runs $sha at $url." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"

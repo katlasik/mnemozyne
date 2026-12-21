@@ -1,5 +1,5 @@
 # The environment's HTTPS entry point (ADR 0011): an HTTP API with its own AWS-provided URL, reaching the app task
-# (or its Caddy sidecar) through a VPC link and Cloud Map.
+# through a VPC link and Cloud Map.
 
 locals {
   # Requests per second over the whole API; a few testers need far less, and it caps the bill if the URL leaks.
@@ -18,8 +18,8 @@ resource "aws_vpc_security_group_egress_rule" "vpc_link" {
   security_group_id            = aws_security_group.vpc_link.id
   referenced_security_group_id = aws_security_group.app.id
   ip_protocol                  = "tcp"
-  from_port                    = local.entry_port
-  to_port                      = local.entry_port
+  from_port                    = local.app_port
+  to_port                      = local.app_port
 }
 
 resource "aws_apigatewayv2_vpc_link" "main" {

@@ -1,6 +1,6 @@
 # The environment's network (ADR 0024). Test and production create their own VPC; previews pass vpc_name and share
 # the one infra/envs/preview keeps, found by its Name tag. Tasks sit in public subnets with a public IP so they reach
-# ECR, SQS, S3, DynamoDB and SSM without a NAT gateway (~$35/month each); security groups keep inbound traffic out
+# ECR, SQS, S3 and DynamoDB without a NAT gateway (~$35/month each); security groups keep inbound traffic out
 # (issue #1).
 
 locals {

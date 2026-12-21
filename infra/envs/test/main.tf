@@ -29,12 +29,11 @@ provider "aws" {
 }
 
 # Test environment with its own VPC, cluster and namespace (ADR 0024). The app runs 1 task all the time and every
-# build on main deploys to it (ADR 0023); the workers scale on their queues. Password in front of the app (ADR 0019).
+# build on main deploys to it (ADR 0023); the workers scale on their queues.
 module "env" {
   source = "../../modules/app_env"
 
-  name       = "test"
-  basic_auth = true
+  name = "test"
 }
 
 output "url" {
