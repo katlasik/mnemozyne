@@ -2,8 +2,11 @@ mod admin;
 mod auth;
 mod config;
 mod db;
+mod jobs;
 mod llm;
 mod services;
+#[cfg(feature = "aws")]
+mod sqs;
 mod stats;
 mod stt;
 
@@ -27,7 +30,8 @@ use tower_http::{
     set_header::SetResponseHeader,
 };
 
-use config::Config;
+use config::{Config, Mode};
+use jobs::{Dispatcher, QueuedJudge, QueuedStt, Worker};
 use llm::HttpLlm;
 use services::{Judge, SpeechToText};
 use stt::{Transcriber, Whisper};
@@ -115,7 +119,7 @@ struct AppState {
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
-    /// Set once the LLM answered the warm-up question (`warm_up_llm`).
+    /// Set once the LLM answered the warm-up question (`warm_up_judge`), or at once when judging is queued.
     llm_ready: AtomicBool,
 }
 
@@ -187,6 +191,9 @@ struct AnswerResponse {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::load()?;
+    if config.mode != Mode::Server {
+        return work(config).await;
+    }
 
     // bind first so a busy port fails fast, before the models are loaded
     let addr = &config.bind;
@@ -200,28 +207,34 @@ async fn main() -> anyhow::Result<()> {
 
     ensure_piper(&config.piper_url, &config.piper_voice, &config.piper_python).await;
 
-    let whisper_model = &config.whisper_model;
-    let transcriber = Transcriber::load(whisper_model, config.whisper_beam)?;
-    if let Err(e) = transcriber.warm_up() {
-        eprintln!("whisper warm-up failed: {e:#}");
-    }
-
-    // hosted LLMs can stall; a hung request would leave the player's answer waiting forever
-    let http = reqwest::Client::builder()
-        .connect_timeout(HTTP_CONNECT_TIMEOUT)
-        .timeout(HTTP_TIMEOUT)
-        .build()
-        .context("cannot build the HTTP client")?;
+    let http = http_client()?;
+    // with a job queue set, Whisper or the judge run in workers (ADR 0004) and this process only sends them jobs
+    let queues = config.queues;
+    let dispatcher = match &queues.replies {
+        Some(replies) => Some(Dispatcher::start(jobs::connect().await?, replies.clone(), jobs::JOB_TIMEOUT)),
+        None => None,
+    };
+    let (stt, whisper): (Box<dyn SpeechToText>, _) = match (queues.whisper_jobs, &dispatcher) {
+        (Some(jobs), Some(dispatcher)) => {
+            (Box::new(QueuedStt { dispatcher: dispatcher.clone(), jobs }), "in the workers".into())
+        }
+        _ => (Box::new(local_whisper(&config.whisper_model, config.whisper_beam)?), config.whisper_model),
+    };
+    let (judge, queued_judge): (Box<dyn Judge>, _) = match (queues.judge_jobs, &dispatcher) {
+        (Some(jobs), Some(dispatcher)) => (Box::new(QueuedJudge { dispatcher: dispatcher.clone(), jobs }), true),
+        _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), false),
+    };
     let state = Arc::new(AppState {
         db,
-        judge: Box::new(HttpLlm::new(http.clone(), config.llm)),
+        judge,
         http,
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
-        stt: Box::new(Whisper::new(transcriber)),
+        stt,
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         cookie_secure: config.cookie_secure,
-        llm_ready: AtomicBool::new(false),
+        // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
+        llm_ready: AtomicBool::new(queued_judge),
     });
 
     let app = Router::new()
@@ -241,14 +254,61 @@ async fn main() -> anyhow::Result<()> {
         .with_state(state.clone());
 
     // load the judge model into memory now rather than on the first answer; games start once it is in
-    tokio::spawn(warm_up_llm(state.clone()));
+    if !queued_judge {
+        let state = state.clone();
+        tokio::spawn(async move {
+            warm_up_judge(state.judge.as_ref()).await;
+            state.llm_ready.store(true, Ordering::Relaxed);
+        });
+    }
 
     println!(
-        "Mnemozyne: {} questions in the database, whisper {whisper_model}, judge model {} — open http://{addr}",
+        "Mnemozyne: {} questions in the database, whisper {whisper}, judge model {} — open http://{addr}",
         db::count(&state.db).await.unwrap_or(-1),
         state.judge.model()
     );
     axum::serve(listener, app).await.context("server failed")
+}
+
+/// Worker mode (ADR 0005): answers the jobs on one queue with the services the server uses on one machine. The judge
+/// worker takes jobs only once its model is loaded, so a job's visibility timeout never covers the model loading.
+async fn work(config: Config) -> anyhow::Result<()> {
+    let queues = config.queues;
+    let (worker, jobs) = match config.mode {
+        Mode::WhisperWorker => {
+            let stt = local_whisper(&config.whisper_model, config.whisper_beam)?;
+            (Worker { stt: Some(Box::new(stt)), judge: None }, queues.whisper_jobs)
+        }
+        _ => {
+            let judge = HttpLlm::new(http_client()?, config.llm);
+            warm_up_judge(&judge).await;
+            (Worker { stt: None, judge: Some(Box::new(judge)) }, queues.judge_jobs)
+        }
+    };
+    let jobs = jobs.context("the worker's job queue is not set")?;
+    let queue = jobs::connect().await?;
+    println!("Mnemozyne worker: taking jobs from {jobs}");
+    worker.serve(queue.as_ref(), &jobs).await;
+    Ok(())
+}
+
+/// Whisper in this process, warmed up so the first answer is not slow.
+fn local_whisper(model: &str, beam: i32) -> anyhow::Result<Whisper> {
+    let transcriber = Transcriber::load(model, beam)?;
+    if let Err(e) = transcriber.warm_up() {
+        eprintln!("whisper warm-up failed: {e:#}");
+    }
+    Ok(Whisper::new(transcriber))
+}
+
+/// The client for the LLM and Piper. Hosted LLMs can stall; a hung request would leave the player's answer waiting
+/// forever.
+fn http_client() -> anyhow::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(HTTP_CONNECT_TIMEOUT)
+        .timeout(HTTP_TIMEOUT)
+        .build()
+        .context("cannot build the HTTP client")
 }
 
 /// Starts the Piper TTS server in the background unless one already answers at `url`.
@@ -348,15 +408,14 @@ async fn status_handler(State(state): State<Arc<AppState>>) -> Json<ServiceStatu
     Json(ServiceStatus { llm, speech: reachable(&state.piper_url).await })
 }
 
-/// Asks the judge a warm-up question until the LLM answers (loading its model on the way), then marks it ready.
+/// Asks the judge a warm-up question until the LLM answers (loading its model on the way).
 /// Only the first failure is logged, so a stopped Ollama does not flood the log.
-async fn warm_up_llm(state: Arc<AppState>) {
+async fn warm_up_judge(judge: &dyn Judge) {
     let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
     for attempt in 1.. {
-        match ask_judge(&state, &probe, "cztery").await {
+        match ask_judge(judge, &probe, "cztery").await {
             Ok(_) => {
-                state.llm_ready.store(true, Ordering::Relaxed);
-                println!("LLM ready (model {})", state.judge.model());
+                println!("LLM ready (model {})", judge.model());
                 return;
             }
             Err(e) if attempt == 1 => eprintln!("LLM not ready, retrying every {LLM_RETRY:?}: {e:#}"),
@@ -516,7 +575,7 @@ async fn judge(state: &AppState, q: &Question, answer: &str) -> Result<JudgeResp
     let grade = if answer.trim().is_empty() {
         Grade::Wrong
     } else {
-        ask_judge(state, q, answer).await.map_err(|e| {
+        ask_judge(state.judge.as_ref(), q, answer).await.map_err(|e| {
             eprintln!("LLM unavailable: {e:#}");
             StatusCode::SERVICE_UNAVAILABLE
         })?
@@ -563,9 +622,9 @@ struct Speakable {
     text: String,
 }
 
-async fn ask_judge(state: &AppState, q: &Question, answer: &str) -> anyhow::Result<Grade> {
+async fn ask_judge(judge: &dyn Judge, q: &Question, answer: &str) -> anyhow::Result<Grade> {
     let schema = object_schema("verdict", serde_json::json!({ "type": "string", "enum": GRADES }));
-    Ok(llm_json::<Verdict>(state.judge.as_ref(), &judge_prompt(q, answer), schema).await?.verdict)
+    Ok(llm_json::<Verdict>(judge, &judge_prompt(q, answer), schema).await?.verdict)
 }
 
 /// One sentence stating the correct answer.

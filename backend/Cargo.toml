@@ -6,7 +6,7 @@ edition = "2021"
 [dependencies]
 anyhow = "1"
 axum = "0.7"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -17,6 +17,14 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 chrono = { version = "0.4", features = ["serde"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 argon2 = "0.6"
+# audio travels inline in queued jobs as base64 PCM (ADR 0004)
+base64 = "0.22"
+aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
+aws-sdk-sqs = { version = "1", optional = true }
+
+[features]
+# SQS for the queued Whisper and judge jobs on AWS (ADR 0004, 0005); builds without it refuse the queue settings
+aws = ["dep:aws-config", "dep:aws-sdk-sqs"]
 
 # Whisper runs on the GPU through Metal on macOS, and on the CPU elsewhere (the Linux server image)
 [target.'cfg(target_os = "macos")'.dependencies]
