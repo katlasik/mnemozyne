@@ -23,6 +23,16 @@ registry=$(aws ecr describe-images --repository-name mnemozyne/app --image-ids i
 
 for task in app whisper judge; do
   current=$(aws ecs describe-task-definition --task-definition "mnemozyne-test-$task" --query taskDefinition)
+  # An image may not have been built for this commit (the judge is skipped until JUDGE_MODEL is set); then the
+  # service keeps its current images instead of pointing at a tag its tasks couldn't pull.
+  missing=
+  for repo in $(jq -r --arg reg "$registry/" '.containerDefinitions[].image | select(startswith($reg)) | ltrimstr($reg) | split(":")[0]' <<<"$current"); do
+    aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$sha" >/dev/null 2>&1 || missing="$missing $repo"
+  done
+  if [ -n "$missing" ]; then
+    echo "$task: no image for $sha in$missing, keeping its current images" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    continue
+  fi
   # Images from this project's repositories get the new tag; others (Postgres, aws-cli) stay as they are.
   # The read-only fields describe-task-definition adds are dropped, since register-task-definition rejects them.
   new=$(jq --arg reg "$registry/mnemozyne/" --arg sha "$sha" '
