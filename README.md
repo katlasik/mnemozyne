@@ -180,8 +180,10 @@ WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 
 Plan: [issue #1](https://github.com/katlasik/mnemozyne/issues/1), decisions in
 [ADR 0016](docs/adr/0016-infrastructure-changes-through-github-actions.md),
-[0018](docs/adr/0018-releases-by-anyone-with-write-access.md) and
-[0019](docs/adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md). This is what to
+[0018](docs/adr/0018-releases-by-anyone-with-write-access.md),
+[0019](docs/adr/0019-password-for-test-and-previews-prod-waits-for-accounts.md),
+[0023](docs/adr/0023-test-runs-all-the-time.md) and
+[0024](docs/adr/0024-every-environment-has-its-own-resources.md). This is what to
 prepare so the Terraform, build and test workflows find everything they need. Terraform never runs
 from a laptop and no AWS keys are stored in GitHub; the workflows sign in with OIDC.
 
@@ -253,9 +255,12 @@ gh variable set AWS_ROLE_TEST             --body "arn:aws:iam::$AWS_ACCOUNT_ID:r
 gh variable set JUDGE_MODEL               --body <model>
 ```
 
-With these set, every push to main builds the images (`Build images` workflow), and the `Test environment` workflow
-(Actions → Test environment → Run workflow) deploys the newest of them to test and prints its URL. Test stops 30
-minutes after it is ready; running the workflow again redeploys and extends it.
+With these set, every push to main that changes the app builds the images (`Build images` workflow) and deploys them
+to test, which runs all the time and prints its URL in the run's summary (ADR 0023). Each deploy starts test with a
+fresh database. Test has its own VPC, ECS cluster `mnemozyne-test` and Cloud Map namespace (ADR 0024). The
+`Redeploy test` workflow (Actions → Redeploy test → Run workflow) deploys a given commit's images again, or the
+newest ones when left empty. Until the first build has deployed, test's app task can't start, since Terraform's task
+definition points at an image tag that doesn't exist.
 
 Then, in the repository settings on GitHub (or with `gh api`):
 
@@ -296,7 +301,7 @@ roles. The RDS password (production only) is managed by RDS itself (`manage_mast
 
 `questions.jsonl` isn't in the repository, so the test app task copies it from S3 when it starts and seeds its empty
 database from it (ADR 0017). Upload it once after the first `terraform apply` of `envs/test`, and again whenever you
-want test to start with newer questions (in CloudShell or with an admin profile):
+want newer questions; test picks them up on its next deploy (in CloudShell or with an admin profile):
 
 ```sh
 aws s3 cp questions.jsonl "s3://mnemozyne-test-data-$AWS_ACCOUNT_ID/seed/questions.jsonl"
