@@ -2,7 +2,7 @@
 # the API (api.tf), uncached. The browser sees one origin, so there is no CORS.
 
 locals {
-  # The deploy (step 7b) uploads the hashed build output here and index.html at the bucket's root
+  # The deploy (.github/workflows/deploy.yml) uploads the hashed build output here and index.html at the bucket's root
   assets_prefix = "assets/"
   # ADR 0011: superseded assets stay this long, so tabs opened before a deploy keep working
   stale_asset_days = 30
@@ -192,7 +192,7 @@ resource "aws_cloudfront_distribution" "main" {
   }
 }
 
-# What the deploy (step 7b) needs here; the role itself and its ECS permissions are in infra/shared
+# What the deploy (.github/workflows/deploy.yml) needs here; the role itself and its ECS permissions are in infra/shared
 data "aws_iam_role" "github_test" {
   name = "github-test"
 }

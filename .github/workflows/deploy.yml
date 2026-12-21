@@ -24,7 +24,7 @@ permissions:
 env:
   SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   CLUSTER: mnemozyne-test
-  # Each task definition family's suffix and the containers in it; a container's image is mnemozyne/<container name>
+  # The services; each one's task definition family is <cluster>-<service>, and a container's image mnemozyne/<name>
   SERVICES: app whisper judge
   REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
   # infra/envs/test/frontend.tf: the bucket's name, the distribution (its distribution_id output), the assets prefix
