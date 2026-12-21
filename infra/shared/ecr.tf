@@ -1,12 +1,10 @@
 # One repository per image (Dockerfile targets app, whisper, judge; piper/). Images are tagged with
-# the commit sha on main and pr-<n>-<sha> for previews.
+# the commit sha on main.
 
 locals {
   images = ["app", "piper", "whisper", "judge"]
-  # Main-branch images kept per repository; older ones are deleted.
+  # Images kept per repository; older ones are deleted.
   kept_images = 20
-  # Days preview images are kept.
-  preview_image_days = 14
 }
 
 resource "aws_ecr_repository" "image" {
@@ -34,13 +32,7 @@ resource "aws_ecr_lifecycle_policy" "image" {
       },
       {
         rulePriority = 2
-        description  = "Preview images"
-        selection    = { tagStatus = "tagged", tagPrefixList = ["pr-"], countType = "sinceImagePushed", countUnit = "days", countNumber = local.preview_image_days }
-        action       = { type = "expire" }
-      },
-      {
-        rulePriority = 3
-        description  = "Older main-branch images"
+        description  = "Older images"
         selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = local.kept_images }
         action       = { type = "expire" }
       },

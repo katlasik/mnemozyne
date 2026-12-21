@@ -72,8 +72,8 @@ resource "aws_iam_role_policy" "github_build" {
   })
 }
 
-# Deploys the test environment from the build workflow after every push to main (ADR 0023): new task definition
-# revisions with the commit's images and service updates in test's own cluster (ADR 0024). Nothing else in ECS, and
+# Deploys the test environment from the build workflow after every push to main (ADR 0009): new task definition
+# revisions with the commit's images and service updates in test's own cluster. Nothing else in ECS, and
 # no secrets. The trust is github_main, so the deploying job must not set a GitHub environment: that would change
 # the token's sub claim from ref:refs/heads/main to environment:<name>.
 resource "aws_iam_role" "github_test" {
