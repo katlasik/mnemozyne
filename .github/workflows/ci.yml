@@ -163,17 +163,18 @@ jobs:
 
   # The bot can't approve or request changes on its own PR, and nobody watches its failed checks, so on the bot's
   # own ready PRs this starts the bot to fix either. Its fix pushes, which runs CI again, so the rounds are capped:
-  # after MAX_FIX_ROUNDS the code owners are asked to step in.
-  # Two quick pushes don't start two fix runs: the workflow's concurrency group cancels the older CI run before
-  # it gets here, and mnemozyne-bot.yml queues runs per PR, keeping only the newest pending one.
+  # after MAX_FIX_ROUNDS since a person last mentioned the bot, the code owners are asked to step in, once.
+  # A CI run cancelled by a newer push starts nothing (!cancelled()), and no fix starts while a bot run is still
+  # working on the PR: its later pushes run CI again anyway.
   bot-fix:
     needs: [backend, frontend, review]
     if: >-
-      always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       vars.BOT_USER != '' && github.event.pull_request.user.login == vars.BOT_USER
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Room for waiting up to 4 minutes on a bot run that is still working
+    timeout-minutes: 8
     permissions:
       contents: read
       issues: write
@@ -184,6 +185,8 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       BOT_USER: ${{ vars.BOT_USER }}
       MAX_FIX_ROUNDS: 3
+      # mnemozyne-bot.yml's WORKING_LABEL
+      WORKING_LABEL: bot-working
     steps:
       - uses: actions/checkout@v6
 
@@ -207,16 +210,34 @@ jobs:
             echo "checks: $CHECKS, review: $REVIEW: nothing to fix"
             exit 0
           fi
-          # Fix announcements come from mnemozyne-bot.yml's own steps, which post with the workflow token
-          # (github-actions[bot]); the verdict above comes from Claude, which posts as the bot.
-          rounds=$(jq -s '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("🛠️ Fixing")))] | length' <<< "$comments")
+          # A bot run still working on this PR (mnemozyne-bot.yml's working label) pushes again, which runs CI
+          # again: wait a little for it to finish rather than queue a second run behind it, which would also
+          # replace a pending run the maintainer asked for.
+          for _ in $(seq 1 12); do
+            gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx "$WORKING_LABEL" || break
+            sleep 20
+          done
+          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx "$WORKING_LABEL"; then
+            echo "a bot run is still working on #$PR; its next push runs CI again"
+            exit 0
+          fi
+          # Rounds count since a person last mentioned the bot here (that is how the maintainer asks for another
+          # try). Fix announcements and the escalation come from workflow steps (github-actions[bot]); the verdict
+          # above comes from Claude, which posts as the bot.
+          since=$(jq -rs --arg b "$BOT_USER" \
+            '[.[][] | select(.user.type != "Bot" and .user.login != $b and (.body | contains("@" + $b))) | .created_at] | max // ""' <<< "$comments")
+          rounds=$(jq -s --arg t "$since" \
+            '[.[][] | select(.user.login == "github-actions[bot]" and .created_at > $t and (.body | startswith("🛠️ Fixing")))] | length' <<< "$comments")
+          escalated=$(jq -s --arg t "$since" \
+            '[.[][] | select(.user.login == "github-actions[bot]" and .created_at > $t and (.body | contains("fix rounds by the bot, so it stops here")))] | length' <<< "$comments")
           if [ "$rounds" -lt "$MAX_FIX_ROUNDS" ]; then
             # Dispatch as the bot account: a run started with the workflow token has github-actions[bot] as
             # its actor, and claude-code-action refuses to run for bots
             GH_TOKEN="${{ secrets.BOT_TOKEN || github.token }}" gh workflow run mnemozyne-bot.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}" \
               -f number="$PR" -f mode="$mode"
             echo "$mode: round $(( rounds + 1 )) of $MAX_FIX_ROUNDS started"
-          else
-            owners=$(awk '!/^#/ && $1 == "*" { for (i = 2; i <= NF; i++) printf "%s ", $i }' .github/CODEOWNERS 2>/dev/null)
+          elif [ "$escalated" -eq 0 ]; then
+            # Everyone listed in CODEOWNERS (it names owners per path, without a catch-all line)
+            owners=$(awk '!/^#/ && NF > 1 { for (i = 2; i <= NF; i++) print $i }' .github/CODEOWNERS 2>/dev/null | sort -u | tr '\n' ' ')
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "${owners:-@${{ github.repository_owner }}} $what after $MAX_FIX_ROUNDS fix rounds by the bot, so it stops here. Please take a look; mention the bot to have it try again."
           fi

@@ -257,7 +257,7 @@ jobs:
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 160
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh api graphql:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(.github/scripts/review-threads.sh:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
           prompt: |
             REPO: ${{ github.repository }}
             NUMBER: ${{ matrix.target.number }}
@@ -287,8 +287,8 @@ jobs:
               pushing and commenting after each step in the same way. Afterwards close the review threads
               you opened yourself (your comment is the first in the thread) that the change settles: reply
               in the thread first, saying what changed and in which commit, or why the finding was wrong or
-              already fixed, then resolve it with the `resolveReviewThread` GraphQL mutation (get thread ids
-              from `reviewThreads` through `gh api graphql`). Leave threads opened by other people, and
+              already fixed, then resolve it with `.github/scripts/review-threads.sh resolve <thread id>` (thread
+              ids from `.github/scripts/review-threads.sh list <pr>`). Leave threads opened by other people, and
               your own that still need a decision, open.
             - Asked to continue: check out the existing branch for this issue or PR
               (`${{ steps.branch.outputs.name || 'none found' }}`) and pick up from the last progress comment
@@ -305,8 +305,10 @@ jobs:
               in it. Read its latest summary and inline comments and fix every blocking finding, plus minor ones
               when the fix is small and clearly right. If a finding is wrong, don't change the code: reply to it
               saying why. Verify per the skills, commit, push (the review then runs again) and comment what you
-              fixed. When a finding needs a decision you can't make, or you can't fix it, say so and @mention the
-              code owners of the affected files (`.github/CODEOWNERS`).
+              fixed. The reviewer posts as you, so its inline threads count as your own: close the ones your
+              change settles or that were wrong, as for "Comment or review on a PR" above. When a finding needs a
+              decision you can't make, or you can't fix it, say so and @mention the code owners of the affected
+              files (`.github/CODEOWNERS`).
             - MODE is fix-checks: this is your own PR and its CI checks failed. Find what failed
               (`gh pr checks <n>`, then `gh run view <run id> --log-failed`), reproduce it locally, fix the cause
               (never skip, weaken or delete a test or a lint to make it pass), verify per the skills, commit, push
@@ -338,6 +340,7 @@ jobs:
         env:
           OUTCOME: ${{ steps.claude.outcome }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          BRANCH: ${{ steps.branch.outputs.name }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -405,6 +408,9 @@ jobs:
               error_during_execution) reason="it hit an error, possibly the plan's usage limit" ;;
             esac
           fi
+          # A fix run's NUMBER is a PR, so name the branch found at the start; a new issue's branch isn't known yet.
+          where="the \`$BRANCH\` branch"
+          [ -n "$BRANCH" ] || where="the issue's branch (\`<type>/issue-$NUMBER-…\`)"
           gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$MAINTAINER ⚠️ The bot run stopped before finishing: $reason.
-          Work that was pushed is on the issue's branch (\`<type>/issue-$NUMBER-…\`) and listed in the progress comments above; anything else was lost.
+          Work that was pushed is on $where and listed in the progress comments above; anything else was lost.
           Log: $RUN_URL. It will be resumed automatically every hour until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."
