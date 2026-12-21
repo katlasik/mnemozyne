@@ -24,7 +24,8 @@ const PAGE_TITLE_KEYS = {
 
 function Title({ page }: { page: keyof typeof PAGE_TITLE_KEYS }) {
   const { t } = useTranslation();
-  const title = t(PAGE_TITLE_KEYS[page]);
+  const app = t(PAGE_TITLE_KEYS.game);
+  const title = page === "game" ? app : t("pageTitle", { page: t(PAGE_TITLE_KEYS[page]), app });
   useEffect(() => {
     document.title = title;
   }, [title]);

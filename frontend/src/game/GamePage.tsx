@@ -9,7 +9,7 @@ import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
-import { ANSWER_MS, Game, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
+import { Game, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
 
 /** The query parameter that shows the debug tools (`/?debug`). */
 const DEBUG_PARAM = "debug";
@@ -49,7 +49,6 @@ export function GamePage() {
   const showScore = state.screen !== "start";
   const waiting = useWaiting();
   const cannotStart = state.starting || state.error === "unsupported" || waiting?.length !== 0;
-  const seconds = t("game.seconds", { count: ANSWER_MS / 1000 });
   const reviewed = state.reviewing === null ? undefined : state.answers[state.reviewing];
 
   return (
@@ -74,7 +73,7 @@ export function GamePage() {
         <section className="screen start">
           {user && <h2 className="greeting">{t("game.greeting", { name: user.name })}</h2>}
           <p className="lead">
-            <Trans i18nKey="game.intro" values={{ seconds }} components={{ strong: <strong /> }} />
+            {t("game.intro")}
           </p>
           {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
           {waiting?.map((service) => (
@@ -97,6 +96,7 @@ export function GamePage() {
               <button className="secondary wide" disabled={cannotStart} onClick={() => setCustomOpen(true)}>
                 {t("game.customGame")}
               </button>
+              <hr className="plates-separator" />
               <button className="secondary wide" onClick={() => navigate("/questions")}>
                 {t("game.questions")}
               </button>

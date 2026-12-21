@@ -2,6 +2,7 @@
   "header": {
     "backToGame": "← Wróć do gry"
   },
+  "pageTitle": "{{page}} · {{app}}",
   "stats": {
     "title": "Statystyki",
     "heading": "Statystyki",
@@ -65,18 +66,14 @@
     "questionCount_few": "{{count}} pytania",
     "questionCount_many": "{{count}} pytań",
     "questionCount_other": "{{count}} pytania",
-    "seconds_one": "{{count}} sekundę",
-    "seconds_few": "{{count}} sekundy",
-    "seconds_many": "{{count}} sekund",
-    "seconds_other": "{{count}} sekundy",
-    "intro": "Na każdą odpowiedź masz <strong>{{seconds}}</strong>. Odpowiadaj na głos, po polsku.",
-    "customGame": "Własna gra",
+    "intro": "Wybierz na ile pytań chcesz odpowiedzieć:",
+    "customGame": "Inna",
     "waiting": {
       "server": "Serwer nie odpowiada — czekam…",
       "llm": "Ładuję model językowy…",
       "speech": "Czekam na syntezator mowy…"
     },
-    "questions": "Pytania",
+    "questions": "Lista pytań",
     "custom": {
       "count": "Liczba pytań",
       "tags": "Tagi",
@@ -211,7 +208,7 @@
     "recordingInfo": "Ostatnie nagranie: {{seconds}} s, RMS {{rms}}"
   },
   "report": {
-    "open": "Coś poszło nie tak",
+    "open": "Coś poszło nie tak przy tym pytaniu",
     "about": "Zgłoszenie do pytania: {{question}}",
     "notePlaceholder": "Co poszło nie tak?",
     "send": "Wyślij",

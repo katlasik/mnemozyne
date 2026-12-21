@@ -69,10 +69,15 @@ body {
 
 #root { width: 100%; display: flex; justify-content: center; }
 
+/* fills the window's height; the header stays on top and the rest is centred in the height left below it */
 main {
   width: 100%;
   max-width: 640px;
+  display: flex;
+  flex-direction: column;
 }
+main > header + * { margin-top: auto; }
+main::after { content: ""; margin-top: auto; }
 
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
@@ -206,6 +211,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .plate b { font: 900 3.75rem/0.9 var(--font-display); }
 .plate span { font-size: 0.9rem; font-stretch: 100%; }
 .plates .wide { grid-column: 1 / -1; padding: 18px; font-size: 1.1rem; }
+.plates-separator { grid-column: 1 / -1; width: 100%; margin: 8px 0; border: none; border-top: 2px solid var(--track); }
 
 .custom-game {
   display: flex;
