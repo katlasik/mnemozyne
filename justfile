@@ -3,6 +3,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 whisper_model := "models/ggml-large-v3-turbo-q5_0.bin"
+ollama_model := "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0"  # the default OLLAMA_MODEL in backend/src/config.rs
 
 # List recipes
 default:
@@ -92,7 +93,7 @@ setup: ollama
     set -euo pipefail
     command -v cmake > /dev/null || brew install cmake
     command -v bacon > /dev/null || cargo install --locked bacon
-    ollama list | grep -q '^qwen4' || ollama pull qwen4
+    ollama list | grep -q '^{{ollama_model}}' || ollama pull {{ollama_model}}
     [ -f {{whisper_model}} ] || curl -L --create-dirs -o {{whisper_model}} \
       https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
     docker compose build piper

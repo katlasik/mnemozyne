@@ -45,7 +45,7 @@ below describe the same steps by hand.
 
 ```sh
 brew install cmake           # needed to build whisper.cpp
-ollama pull qwen4             # ~37 GB; needs Ollama 0.40.21 or newer
+ollama pull SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0   # ~5 GB
 curl -L --create-dirs -o models/ggml-large-v3-turbo-q5_0.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
 docker compose build piper  # Piper text-to-speech with the Polish voice baked in
@@ -128,7 +128,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `DATABASE_URL`   | `postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne` (matches `docker-compose.yml`) |
 | `WHISPER_MODEL`  | `models/ggml-large-v3-turbo-q5_0.bin`    |
 | `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster; a value that is not a number is an error) |
-| `OLLAMA_MODEL`   | `qwen4`                                  |
+| `OLLAMA_MODEL`   | `SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0` |
 | `OLLAMA_URL`     | `http://localhost:11434`                 |
 | `LLM_API_URL`    | unset or empty; set it to use a hosted OpenAI-compatible API instead of Ollama, e.g. `https://api.groq.com/openai/v1` |
 | `LLM_API_KEY`    | unset (required with `LLM_API_URL`)      |
