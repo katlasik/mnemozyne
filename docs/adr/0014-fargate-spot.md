@@ -28,4 +28,6 @@ queues, so a stopped worker's job returns to the queue and another task picks it
   play.
 - Now and then the app is gone for the minute or two a replacement takes to start; a game in progress sees errors
   meanwhile. Acceptable for test; a production environment would decide this again.
+- When Spot stops a judge task, its replacement copies the model from S3 again
+  ([0013](0013-judge-model-qwen4-from-s3.md)), a few minutes (est.). Jobs it had taken return to the queue.
 - If Spot capacity for a size runs out, tasks wait; switching a service to `FARGATE` is a one-line change.
