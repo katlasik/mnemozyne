@@ -97,6 +97,7 @@ export function GamePage() {
               <button className="secondary wide" disabled={cannotStart} onClick={() => setCustomOpen(true)}>
                 {t("game.customGame")}
               </button>
+              <hr className="plates-separator" />
               <button className="secondary wide" onClick={() => navigate("/questions")}>
                 {t("game.questions")}
               </button>
