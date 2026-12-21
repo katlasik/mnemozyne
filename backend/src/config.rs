@@ -4,6 +4,8 @@
 use anyhow::{bail, anyhow};
 use tryphon::{Config as _, ErrorPrintMode, Secret};
 
+/// Bielik 4.5B v3.0 Instruct, a small model trained for Polish (8-bit, about 5 GB). Matches the justfile.
+const DEFAULT_OLLAMA_MODEL: &str = "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0";
 /// Matches docker-compose.yml.
 const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne";
 const DEFAULT_STATIC_DIR: &str = "frontend/dist";
@@ -48,7 +50,7 @@ struct RawConfig {
     #[default("http://localhost:11434")]
     ollama_url: String,
     #[env("OLLAMA_MODEL")]
-    #[default("qwen4")]
+    #[default(DEFAULT_OLLAMA_MODEL.to_string())]
     ollama_model: String,
     #[env("LLM_API_URL")]
     llm_api_url: Option<String>,
@@ -150,7 +152,7 @@ mod tests {
         assert_eq!(c.whisper_beam, 5);
         assert_eq!(c.bind, "127.0.0.1:3000");
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
-        assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == "qwen4"));
+        assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
     }
 
     #[test]
