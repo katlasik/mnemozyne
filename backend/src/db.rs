@@ -1,4 +1,4 @@
-//! Postgres: connection, migrations and every query (questions, users and their games).
+//! Postgres: connection, migrations and every query (questions, users and their games, reports).
 
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
@@ -516,6 +516,39 @@ pub async fn save_answer(
     Ok(inserted > 0)
 }
 
+/// A "something went wrong" report about an answer to `question`, sent from the game.
+pub struct NewReport<'a> {
+    pub question: &'a Question,
+    /// None for a player who is not logged in.
+    pub user_id: Option<i64>,
+    pub transcript: Option<&'a str>,
+    pub correct: Option<bool>,
+    pub explanation: Option<&'a str>,
+    pub note: &'a str,
+    /// The recording as a WAV file.
+    pub audio: Option<Vec<u8>>,
+}
+
+/// Saves a report, copying the question and its expected answer.
+pub async fn save_report(pool: &PgPool, r: NewReport<'_>) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO question_reports
+             (question_id, question, expected, user_id, transcript, correct, explanation, note, audio)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+    )
+    .bind(&r.question.id)
+    .bind(&r.question.question)
+    .bind(&r.question.answer)
+    .bind(r.user_id)
+    .bind(r.transcript)
+    .bind(r.correct)
+    .bind(r.explanation)
+    .bind(r.note)
+    .bind(r.audio)
+    .fetch_one(pool)
+    .await
+}
+
 /// The user's games, newest first, with how many answers each has and how many were correct.
 pub async fn list_games(pool: &PgPool, user_id: i64) -> Result<Vec<GameSummary>, sqlx::Error> {
     sqlx::query_as(
@@ -993,6 +1026,71 @@ mod tests {
         assert!(!save_answer(&pool, ala, finished + 100, &question("a1"), "x", true).await.unwrap());
         let saved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM game_answers").fetch_one(&pool).await.unwrap();
         assert_eq!(saved, 0);
+    }
+
+    #[sqlx::test]
+    async fn a_report_keeps_its_copy_of_the_question_and_its_sender_after_the_question_is_deleted(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let q = get_question(&pool, "a1").await.unwrap().unwrap();
+        let report = NewReport {
+            question: &q,
+            user_id: Some(ala),
+            transcript: Some("dzień dobry"),
+            correct: Some(false),
+            explanation: None,
+            note: "powiedziałem żeromski",
+            audio: Some(vec![1, 2, 3]),
+        };
+        let id = save_report(&pool, report).await.unwrap();
+        delete(&pool, "a1").await.unwrap();
+        #[derive(sqlx::FromRow, Debug, PartialEq)]
+        struct Saved {
+            question_id: Option<String>,
+            question: String,
+            expected: String,
+            user_id: Option<i64>,
+            transcript: Option<String>,
+            correct: Option<bool>,
+            note: String,
+            audio: Option<Vec<u8>>,
+        }
+        let saved: Saved = sqlx::query_as(
+            "SELECT question_id, question, expected, user_id, transcript, correct, note, audio
+             FROM question_reports WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let expected = Saved {
+            question_id: None,
+            question: "Q1?".into(),
+            expected: "A1".into(),
+            user_id: Some(ala),
+            transcript: Some("dzień dobry".into()),
+            correct: Some(false),
+            note: "powiedziałem żeromski".into(),
+            audio: Some(vec![1, 2, 3]),
+        };
+        assert_eq!(saved, expected);
+    }
+
+    #[sqlx::test]
+    async fn a_report_needs_no_login_verdict_or_recording(pool: PgPool) {
+        player(&pool, "Ala").await;
+        let q = get_question(&pool, "a2").await.unwrap().unwrap();
+        let report = NewReport {
+            question: &q,
+            user_id: None,
+            transcript: None,
+            correct: None,
+            explanation: None,
+            note: "serwer nie odpowiedział",
+            audio: None,
+        };
+        save_report(&pool, report).await.unwrap();
+        let saved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM question_reports").fetch_one(&pool).await.unwrap();
+        assert_eq!(saved, 1);
     }
 
     #[sqlx::test]

@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSession } from "../account/session";
 import { Header } from "../Header";
 import { CustomGame } from "./CustomGame";
-import { DevBar } from "./DevBar";
+import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
@@ -201,7 +201,8 @@ export function GamePage() {
         </section>
       )}
 
-      {debugTools && <DevBar game={game} state={state} />}
+      {/* before a game there is no answer to report, so players see the bar only from the first question on */}
+      {(debugTools || state.screen !== "start") && <GameBar game={game} state={state} debugTools={debugTools} />}
     </main>
   );
 }

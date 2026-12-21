@@ -48,8 +48,8 @@ export interface WrongAnswer {
 }
 
 /**
- * The current question and, once recorded, the answer to it, kept for the dev tools (play it back, report
- * it). It switches to the next question as soon as that one starts, so a report is about what is on screen.
+ * The current question and, once recorded, the answer to it, kept to report it (and, in debug mode, to play it
+ * back). It switches to the next question as soon as that one starts, so a report is about what is on screen.
  */
 export interface LastAnswer {
   questionId: string;
@@ -74,7 +74,7 @@ export const unansweredQuestion = (q: PublicQuestion): LastAnswer => ({
 export type ReportStatus = "sending" | "sent" | "failed" | null;
 
 /**
- * The dev-tool state when question `q` starts being read out: reports are about it from now on. A new
+ * The report state when question `q` starts being read out: reports are about it from now on. A new
  * question starts with no report status; a question replayed after a pause keeps it (e.g. "sent").
  */
 export function questionStarted(
@@ -298,7 +298,7 @@ export class Game {
     this.setPaused(true);
   }
 
-  // --- dev tools ---
+  // --- debug tools and reports ---
 
   setDebug(debug: boolean) {
     saveDebug(debug);
@@ -310,7 +310,7 @@ export class Game {
     if (last) void this.speech?.playRecording(last.audio, WHISPER_RATE);
   }
 
-  /** Sends `note` about the last answer, with its recording, to the server's inbox. */
+  /** Sends `note` about the last answer, with its recording, to the server. */
   async report(note: string) {
     const last = this.state.lastAnswer;
     if (!last || this.state.reportStatus === "sending") return;

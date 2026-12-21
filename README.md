@@ -91,14 +91,13 @@ hot-reloads on every edit and forwards `/api` to the Rust server on :3000:
 cd frontend && npm run dev
 ```
 
-The dev server also shows a dev bar under the game:
+Under the game, every player has a **Coś poszło nie tak** ("something went wrong") button. It pauses the game
+and takes a note about the last answer. The server saves the note with the question, the transcript, the verdict
+and the recording in the `question_reports` table (`POST /api/reports`,
+[ADR 0016](docs/adr/0016-question-reports-in-postgres.md)).
 
-- **Debug** shows what Whisper heard, the length and level of the last recording, and a button to play it
-  back.
-- **Something went wrong** pauses the game and takes a note about the last answer. The server saves the note
-  with the question, the transcript, the verdict and the recording to `inbox/<time>-<question id>.json` + `.wav`
-  (`POST /api/reports`). A Claude Code hook (`.claude/hooks/inbox.sh`) shows open reports to Claude with
-  every prompt. Handled ones are moved to `inbox/done/`.
+With `?debug` in the address (`http://localhost:5173/?debug`) the same bar also has **Debug**, which shows what
+Whisper heard, the length and level of the last recording, and a button to play it back.
 
 ## Frontend
 
@@ -137,7 +136,6 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `PIPER_URL`      | `http://127.0.0.1:5005`                  |
 | `PIPER_VOICE`    | `pl_PL-mc_speech-medium` (any Polish Piper voice downloaded to `models/`) |
 | `PIPER_PYTHON`   | `~/.local/share/uv/tools/piper-tts/bin/python` (`""` = never start Piper); `$HOME` is only used for this default |
-| `INBOX_DIR`      | `inbox` (where dev-bar reports are saved) |
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend)         |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
@@ -323,4 +321,4 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
-  dev-bar report to the inbox
+  player's report about their last answer to the database; with a login cookie, it records who sent it

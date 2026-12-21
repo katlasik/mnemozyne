@@ -56,7 +56,7 @@ export async function fetchStatus(signal?: AbortSignal): Promise<ServiceStatus> 
   return res.json();
 }
 
-/** Dev tool: "something went wrong" with an answer; the server saves it to its inbox folder. */
+/** "Something went wrong" with an answer; the server saves it to its database. */
 export interface AnswerReport {
   question_id: string;
   transcript?: string;

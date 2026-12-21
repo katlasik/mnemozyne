@@ -100,8 +100,6 @@ struct AppState {
     piper_url: String,
     piper_voice: String,
     transcriber: Transcriber,
-    /// Where /api/reports saves the reports (INBOX_DIR).
-    inbox_dir: std::path::PathBuf,
     jwt: auth::Jwt,
     /// Set once the LLM answered the warm-up question (`warm_up_llm`).
     llm_ready: AtomicBool,
@@ -134,7 +132,7 @@ struct JudgeResponse {
     explanation: Option<String>,
 }
 
-/// Dev tool: the player flags their last answer as mishandled and says what went wrong.
+/// The player flags their last answer as mishandled and says what went wrong.
 #[derive(Deserialize)]
 struct ReportRequest {
     question_id: String,
@@ -206,7 +204,6 @@ async fn main() -> anyhow::Result<()> {
         piper_url: config.piper_url,
         piper_voice: config.piper_voice,
         transcriber,
-        inbox_dir: config.inbox_dir.into(),
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         llm_ready: AtomicBool::new(false),
     });
@@ -464,58 +461,29 @@ async fn answer_handler(
     Ok(Json(AnswerResponse { transcript, verdict }))
 }
 
-/// Dev tool: saves a report about the last answer to the inbox as `<time>-<question id>.json`, with the
-/// recording next to it as `.wav`. The question and reference answer come from the database.
+/// Saves a player's report about their last answer to the database, with the recording as a WAV file. The
+/// question and its expected answer come from the database, not from the request.
 async fn report_handler(
     State(state): State<Arc<AppState>>,
+    user: Option<auth::AuthUser>,
     Json(req): Json<ReportRequest>,
 ) -> Result<StatusCode, StatusCode> {
     if req.audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
     let q = find_question(&state, &req.question_id).await?;
-    let now = chrono::Local::now();
-    let stem = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), q.id);
-    let report = report_json(&q, &req, &stem, &now.to_rfc3339());
-    let dir = state.inbox_dir.clone();
-    tokio::task::spawn_blocking(move || save_report(&dir, &stem, &report, &req.audio))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|e| {
-            eprintln!("cannot save report: {e:#}");
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let report = db::NewReport {
+        question: &q,
+        user_id: user.map(|auth::AuthUser(id)| id),
+        transcript: req.transcript.as_deref(),
+        correct: req.correct,
+        explanation: req.explanation.as_deref(),
+        note: req.note.trim(),
+        audio: (!req.audio.is_empty()).then(|| stt::wav_f32(&req.audio)),
+    };
+    let id = db::save_report(&state.db, report).await.map_err(internal_error)?;
+    println!("report {id} saved about question {}", q.id);
     Ok(StatusCode::CREATED)
-}
-
-fn report_json(q: &Question, req: &ReportRequest, stem: &str, created_at: &str) -> serde_json::Value {
-    let has_audio = !req.audio.is_empty();
-    serde_json::json!({
-        "created_at": created_at,
-        "question_id": q.id,
-        "question": q.question,
-        "expected": q.answer,
-        "transcript": req.transcript,
-        "correct": req.correct,
-        "explanation": req.explanation,
-        "note": req.note.trim(),
-        "audio": has_audio.then(|| format!("{stem}.wav")),
-        "audio_secs": has_audio.then(|| req.audio.len() as f32 / stt::SAMPLE_RATE as f32),
-        "audio_rms": has_audio.then(|| stt::rms(&req.audio)),
-    })
-}
-
-fn save_report(dir: &std::path::Path, stem: &str, report: &serde_json::Value, audio: &[f32]) -> anyhow::Result<()> {
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    if !audio.is_empty() {
-        let wav = dir.join(format!("{stem}.wav"));
-        std::fs::write(&wav, stt::wav_f32(audio)).with_context(|| format!("cannot write {}", wav.display()))?;
-    }
-    let json = dir.join(format!("{stem}.json"));
-    std::fs::write(&json, serde_json::to_string_pretty(report)? + "\n")
-        .with_context(|| format!("cannot write {}", json.display()))?;
-    println!("report saved: {}", json.display());
-    Ok(())
 }
 
 /// The judge is the LLM only — if it is unreachable the answer cannot be judged (503).
@@ -743,41 +711,6 @@ mod tests {
                 assert!(!p.contains(slot), "{slot} left in: {p}");
             }
         }
-    }
-
-    #[test]
-    fn report_json_takes_question_from_the_database_and_names_the_wav() {
-        let req = ReportRequest {
-            question_id: "ignored".into(),
-            transcript: Some("dzień dobry".into()),
-            correct: Some(false),
-            explanation: None,
-            note: "  powiedziałem żeromski \n".into(),
-            audio: vec![0.5; stt::SAMPLE_RATE],
-        };
-        let r = report_json(&tour_de_ski(), &req, "20261214-170000-abc", "2026-12-14T17:00:00+01:00");
-        assert_eq!(r["question"], "Tour de Ski to turniej w której dyscyplinie?");
-        assert_eq!(r["expected"], "w biegach narciarskich");
-        assert_eq!(r["transcript"], "dzień dobry");
-        assert_eq!(r["correct"], false);
-        assert_eq!(r["note"], "powiedziałem żeromski");
-        assert_eq!(r["audio"], "20261214-170000-abc.wav");
-        assert_eq!(r["audio_secs"], 1.0);
-    }
-
-    #[test]
-    fn report_json_without_audio_has_no_wav() {
-        let req = ReportRequest {
-            question_id: String::new(),
-            transcript: None,
-            correct: None,
-            explanation: None,
-            note: "serwer nie odpowiedział".into(),
-            audio: Vec::new(),
-        };
-        let r = report_json(&tour_de_ski(), &req, "stem", "now");
-        assert!(r["audio"].is_null());
-        assert!(r["correct"].is_null());
     }
 
     #[test]

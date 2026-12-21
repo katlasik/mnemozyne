@@ -13,9 +13,6 @@ questions.jsonl
 # Local credentials (the admin account from the admin_user migration)
 /admin-credentials.txt
 
-# Reports from the game's dev bar (recordings of your voice)
-/inbox/
-
 # Local scratch and tool state
 /.work/
 /.superpowers/

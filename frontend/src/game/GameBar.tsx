@@ -4,14 +4,18 @@ import { useTranslation } from "react-i18next";
 import type { Game, GameState } from "./engine";
 import { rms, WHISPER_RATE } from "./mic";
 
-/** Tools under the game, shown with `?debug`: debug mode, the last recording, and "something went wrong" reports. */
-export function DevBar({ game, state }: { game: Game; state: GameState }) {
+/**
+ * The bar under the game: a "something went wrong" report about the last answer, and with `?debug` the debug
+ * tools (debug mode, the last recording).
+ */
+export function GameBar({ game, state, debugTools }: { game: Game; state: GameState; debugTools: boolean }) {
   const { t } = useTranslation();
   /** null: the report form is closed. */
   const [note, setNote] = useState<string | null>(null);
   const last = state.lastAnswer;
   /** The current question may not have been answered yet. */
   const recorded = !!last && last.audio.length > 0;
+  const debug = debugTools && state.debug;
 
   const openReport = () => {
     game.pause(); // the next question would otherwise replace the answer being reported
@@ -24,27 +28,29 @@ export function DevBar({ game, state }: { game: Game; state: GameState }) {
   };
 
   return (
-    <footer className="dev-bar">
-      <div className="dev-buttons">
-        <button
-          type="button"
-          className="secondary"
-          aria-pressed={state.debug}
-          onClick={() => game.setDebug(!state.debug)}
-        >
-          {t(state.debug ? "dev.debugOn" : "dev.debugOff")}
-        </button>
-        {state.debug && (
+    <footer className="game-bar">
+      <div className="game-bar-buttons">
+        {debugTools && (
+          <button
+            type="button"
+            className="secondary"
+            aria-pressed={state.debug}
+            onClick={() => game.setDebug(!state.debug)}
+          >
+            {t(state.debug ? "dev.debugOn" : "dev.debugOff")}
+          </button>
+        )}
+        {debug && (
           <button type="button" className="secondary" disabled={!recorded} onClick={() => game.playLastRecording()}>
             {t("dev.playRecording")}
           </button>
         )}
         <button type="button" className="secondary" disabled={!last || note !== null} onClick={openReport}>
-          {t("dev.report")}
+          {t("report.open")}
         </button>
-        {state.reportStatus && <span className="muted">{t(`dev.reportStatus.${state.reportStatus}`)}</span>}
+        {state.reportStatus && <span className="muted">{t(`report.status.${state.reportStatus}`)}</span>}
       </div>
-      {state.debug && last && recorded && (
+      {debug && last && recorded && (
         <div className="muted">
           {t("dev.recordingInfo", {
             seconds: (last.audio.length / WHISPER_RATE).toFixed(1),
@@ -60,20 +66,20 @@ export function DevBar({ game, state }: { game: Game; state: GameState }) {
             void send();
           }}
         >
-          <div className="muted">{t("dev.reportAbout", { question: last.question })}</div>
+          <div className="muted">{t("report.about", { question: last.question })}</div>
           <textarea
             autoFocus
             rows={3}
             value={note}
-            placeholder={t("dev.notePlaceholder")}
+            placeholder={t("report.notePlaceholder")}
             onChange={(e) => setNote(e.target.value)}
           />
           <div className="buttons">
             <button type="submit" className="primary" disabled={!note.trim() || state.reportStatus === "sending"}>
-              {t("dev.send")}
+              {t("report.send")}
             </button>
             <button type="button" className="secondary" onClick={() => setNote(null)}>
-              {t("dev.cancel")}
+              {t("report.cancel")}
             </button>
           </div>
         </form>

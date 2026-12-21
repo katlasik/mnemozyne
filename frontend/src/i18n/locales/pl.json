@@ -208,16 +208,18 @@
     "debugOn": "Debug: włączony",
     "debugOff": "Debug: wyłączony",
     "playRecording": "▶ Odtwórz nagranie",
-    "recordingInfo": "Ostatnie nagranie: {{seconds}} s, RMS {{rms}}",
-    "report": "Coś poszło nie tak",
-    "reportAbout": "Zgłoszenie do pytania: {{question}}",
+    "recordingInfo": "Ostatnie nagranie: {{seconds}} s, RMS {{rms}}"
+  },
+  "report": {
+    "open": "Coś poszło nie tak",
+    "about": "Zgłoszenie do pytania: {{question}}",
     "notePlaceholder": "Co poszło nie tak?",
     "send": "Wyślij",
     "cancel": "Anuluj",
-    "reportStatus": {
+    "status": {
       "sending": "Wysyłam zgłoszenie…",
-      "sent": "Zgłoszenie zapisane w inbox/",
-      "failed": "Nie udało się zapisać zgłoszenia."
+      "sent": "Zgłoszenie wysłane",
+      "failed": "Nie udało się wysłać zgłoszenia."
     }
   },
   "questions": {

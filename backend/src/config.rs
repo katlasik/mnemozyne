@@ -68,9 +68,6 @@ struct RawConfig {
     piper_python: Option<String>,
     #[env("HOME")]
     home: Option<String>,
-    #[env("INBOX_DIR")]
-    #[default("inbox")]
-    inbox_dir: String,
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
@@ -89,7 +86,6 @@ pub struct Config {
     pub piper_voice: String,
     /// Empty = never start Piper.
     pub piper_python: String,
-    pub inbox_dir: String,
     pub static_dir: String,
     /// Signs login tokens; `None` = a random secret, so every login ends when the server restarts.
     pub jwt_secret: Option<Secret<String>>,
@@ -136,7 +132,6 @@ impl Config {
             piper_url: raw.piper_url,
             piper_voice: raw.piper_voice,
             piper_python,
-            inbox_dir: raw.inbox_dir,
             static_dir: raw.static_dir,
             jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
         })
