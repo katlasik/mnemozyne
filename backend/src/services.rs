@@ -45,3 +45,12 @@ pub trait JobQueue: Send + Sync {
     /// Deletes a queue; one that is already gone counts as deleted.
     fn delete_queue<'a>(&'a self, queue: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
 }
+
+/// LLM text that doesn't depend on the player (spoken forms, explanations), kept so it is generated once (ADR 0008):
+/// DynamoDB on AWS, in memory elsewhere. Keys come from `cache::key`.
+pub trait TextCache: Send + Sync {
+    /// `None` when nothing is stored under `key`.
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, anyhow::Result<Option<String>>>;
+
+    fn put<'a>(&'a self, key: &'a str, text: String) -> BoxFuture<'a, anyhow::Result<()>>;
+}

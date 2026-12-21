@@ -108,6 +108,8 @@ struct RawConfig {
     #[env("STATIC_DIR")]
     #[default(DEFAULT_STATIC_DIR.to_string())]
     static_dir: String,
+    #[env("TEXT_CACHE_TABLE")]
+    text_cache_table: Option<String>,
     #[env("JWT_SECRET")]
     jwt_secret: Option<Secret<String>>,
     #[env("COOKIE_SECURE")]
@@ -137,7 +139,11 @@ pub struct Config {
     pub piper_voice: String,
     /// Empty = never start Piper.
     pub piper_python: String,
-    pub static_dir: String,
+    /// The built frontend; `None` (STATIC_DIR empty) = serve only the API, as on AWS where CloudFront serves the
+    /// frontend (ADR 0011).
+    pub static_dir: Option<String>,
+    /// The DynamoDB table that caches LLM text (ADR 0008); `None` = a cache in memory.
+    pub text_cache_table: Option<String>,
     /// Signs login tokens; `None` = a random secret, so every login ends when the server restarts.
     pub jwt_secret: Option<Secret<String>>,
     /// Mark the login cookie `Secure`, so it is only sent over HTTPS. Off by default for local http development.
@@ -177,6 +183,10 @@ impl Config {
         if queues.any() && !aws {
             bail!("WHISPER_JOBS_URL, JUDGE_JOBS_URL and DEPLOY_ENV need a build with the aws feature");
         }
+        let text_cache_table = non_empty(raw.text_cache_table);
+        if text_cache_table.is_some() && !aws {
+            bail!("TEXT_CACHE_TABLE needs a build with the aws feature");
+        }
         let job_queue = queues.whisper_jobs.is_some() || queues.judge_jobs.is_some();
         match mode {
             Mode::Server if job_queue && queues.env.is_none() => bail!("a job queue is set, so DEPLOY_ENV must be too"),
@@ -212,7 +222,8 @@ impl Config {
             piper_url: raw.piper_url,
             piper_voice: raw.piper_voice,
             piper_python,
-            static_dir: raw.static_dir,
+            static_dir: non_empty(Some(raw.static_dir)),
+            text_cache_table,
             jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
             cookie_secure: raw.cookie_secure,
             mode,
@@ -320,6 +331,27 @@ mod tests {
         assert_eq!(c.queues.whisper_jobs.as_deref(), Some("https://sqs/w"));
         assert_eq!(c.queues.judge_jobs, None);
         assert_eq!(c.queues.reply_prefix().as_deref(), Some("mnemozyne-test-replies-"));
+    }
+
+    #[test]
+    #[env_vars(TEXT_CACHE_TABLE = "mnemozyne-test-text")]
+    fn text_cache_table_is_refused_without_the_aws_feature() {
+        assert!(load_built(false).unwrap_err().to_string().contains("TEXT_CACHE_TABLE"));
+        assert_eq!(load_built(true).unwrap().text_cache_table.as_deref(), Some("mnemozyne-test-text"));
+    }
+
+    #[test]
+    #[env_vars(TEXT_CACHE_TABLE = "")]
+    fn defaults_serve_the_frontend_and_cache_in_memory() {
+        let c = load_built(false).unwrap();
+        assert_eq!(c.static_dir.as_deref(), Some(DEFAULT_STATIC_DIR));
+        assert_eq!(c.text_cache_table, None);
+    }
+
+    #[test]
+    #[env_vars(STATIC_DIR = "")]
+    fn empty_static_dir_serves_only_the_api() {
+        assert_eq!(Config::load().unwrap().static_dir, None);
     }
 
     #[test]

@@ -170,6 +170,8 @@ impl SpeechToText for QueuedStt {
 pub struct QueuedJudge {
     pub dispatcher: Arc<Dispatcher>,
     pub jobs: String,
+    /// The model the workers run (the server's OLLAMA_MODEL, set to the workers' own): it keys the text cache.
+    pub model: String,
 }
 
 impl Judge for QueuedJudge {
@@ -178,7 +180,7 @@ impl Judge for QueuedJudge {
     }
 
     fn model(&self) -> &str {
-        "the judge workers"
+        &self.model
     }
 }
 
@@ -435,7 +437,7 @@ mod tests {
     async fn queued_judge_and_stt_get_the_workers_answers() {
         let worker = Worker { stt: Some(Box::new(CountingStt)), ..echo_worker() };
         let dispatcher = start(worker, JOB_TIMEOUT);
-        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into() };
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into() };
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
         let verdict = judge.complete("ok?".into(), serde_json::json!({}));
         let (verdict, transcript) = tokio::join!(verdict, stt.transcribe(vec![0.1; 3], "hint".into()));
@@ -446,7 +448,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_job_comes_back_as_an_error() {
         let dispatcher = start(echo_worker(), JOB_TIMEOUT);
-        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into() };
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into() };
         let failed = judge.complete(String::new(), serde_json::json!({})).await.unwrap_err();
         assert!(failed.to_string().contains("empty prompt"));
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
@@ -457,7 +459,7 @@ mod tests {
     async fn no_worker_means_a_timeout_and_a_late_reply_is_dropped() {
         let queue = Arc::new(MemoryQueue::default());
         let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
-        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into() };
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into() };
         let failed = judge.complete("p".into(), serde_json::json!({})).await.unwrap_err();
         assert!(failed.to_string().contains("no reply"));
         let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
