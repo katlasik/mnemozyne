@@ -1,8 +1,8 @@
-# One repository per image (Dockerfile targets app, whisper, judge; caddy/ and piper/). Images are tagged with
+# One repository per image (Dockerfile targets app, whisper, judge; piper/). Images are tagged with
 # the commit sha on main and pr-<n>-<sha> for previews.
 
 locals {
-  images = ["app", "caddy", "piper", "whisper", "judge"]
+  images = ["app", "piper", "whisper", "judge"]
   # Main-branch images kept per repository; older ones are deleted.
   kept_images = 20
   # Days preview images are kept.
