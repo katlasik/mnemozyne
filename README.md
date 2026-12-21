@@ -52,7 +52,7 @@ docker compose build piper  # Piper text-to-speech with the Polish voice baked i
 ```
 
 Postgres and Piper run in Docker (`docker-compose.yml`). Ollama and the server run natively, because Docker on
-macOS can't use the GPU: Whisper and a ~37 GB model on the CPU are too slow to play.
+macOS can't use the GPU: Whisper and the judge model on the CPU are too slow to play.
 
 ## Run
 
