@@ -6,7 +6,7 @@ output "url" {
 }
 
 output "cluster" {
-  value = data.aws_ecs_cluster.main.cluster_name
+  value = aws_ecs_cluster.main.name
 }
 
 output "services" {

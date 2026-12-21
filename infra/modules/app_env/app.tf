@@ -33,7 +33,7 @@ resource "aws_cloudwatch_log_group" "main" {
 resource "aws_security_group" "app" {
   name        = "${local.prefix}-app"
   description = "App task: inbound only from the API Gateway VPC link"
-  vpc_id      = data.aws_vpc.main.id
+  vpc_id      = local.vpc_id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "app_from_vpc_link" {
@@ -158,7 +158,7 @@ resource "aws_service_discovery_service" "app" {
   name = "${var.name}-app"
 
   dns_config {
-    namespace_id   = data.aws_service_discovery_dns_namespace.main.id
+    namespace_id   = aws_service_discovery_private_dns_namespace.main.id
     routing_policy = "MULTIVALUE"
 
     dns_records {
@@ -168,18 +168,18 @@ resource "aws_service_discovery_service" "app" {
   }
 }
 
-# Starts at 0 tasks: the "Start test" workflow deploys the commit's images and scales it to 1. Terraform leaves the
-# running task definition and count to the workflows.
+# One task all the time (ADR 0023). The deploy workflow points it at each commit's images, so Terraform leaves the
+# running task definition to it. Until the first deploy the task can't start, since no image has the initial tag.
 resource "aws_ecs_service" "app" {
   name                   = "${var.name}-app"
-  cluster                = data.aws_ecs_cluster.main.arn
+  cluster                = aws_ecs_cluster.main.arn
   task_definition        = aws_ecs_task_definition.app.arn
-  desired_count          = 0
+  desired_count          = 1
   launch_type            = "FARGATE"
   enable_execute_command = true
 
   network_configuration {
-    subnets          = data.aws_subnets.public.ids
+    subnets          = local.subnet_ids
     security_groups  = [aws_security_group.app.id]
     assign_public_ip = true
   }
@@ -196,6 +196,6 @@ resource "aws_ecs_service" "app" {
   }
 
   lifecycle {
-    ignore_changes = [task_definition, desired_count]
+    ignore_changes = [task_definition]
   }
 }

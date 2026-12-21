@@ -6,7 +6,7 @@ locals {
   # same value as SUB_PREFIX in scripts/bootstrap-aws.sh.
   github_sub_prefix = "repo:katlasik@20473972/mnemozyne@1497636811"
   github_oidc_host  = "token.actions.githubusercontent.com"
-  # ECS names of the test environment (modules/app_env with name = "test")
+  # Prefix of the test environment's names (modules/app_env with name = "test"): its cluster and roles
   test_prefix = "mnemozyne-test"
 }
 
@@ -71,9 +71,8 @@ resource "aws_iam_role_policy" "github_build" {
   })
 }
 
-# Deploys the test environment and scales it up and down: new task definition revisions with the commit's images,
-# service updates, and the end time in /mnemozyne/test/ends-at (written by the workflow, not Terraform, since the
-# terraform-plan role may read no SSM parameter). Nothing else in ECS, and no secrets.
+# Deploys the test environment after each build on main (ADR 0023): new task definition revisions with the commit's
+# images and service updates in test's own cluster (ADR 0024). Nothing else in ECS, and no secrets.
 resource "aws_iam_role" "github_test" {
   name               = "github-test"
   assume_role_policy = data.aws_iam_policy_document.github_main.json
@@ -94,7 +93,7 @@ resource "aws_iam_role_policy" "github_test" {
       {
         Effect   = "Allow"
         Action   = ["ecs:DescribeServices", "ecs:UpdateService"]
-        Resource = "arn:aws:ecs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:service/${aws_ecs_cluster.main.name}/test-*"
+        Resource = "arn:aws:ecs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:service/${local.test_prefix}/*"
       },
       {
         Effect   = "Allow"
@@ -115,11 +114,6 @@ resource "aws_iam_role_policy" "github_test" {
         Effect   = "Allow"
         Action   = ["apigateway:GET"]
         Resource = ["arn:aws:apigateway:${data.aws_region.current.region}::/apis", "arn:aws:apigateway:${data.aws_region.current.region}::/apis/*"]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["ssm:GetParameter", "ssm:PutParameter"]
-        Resource = "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/mnemozyne/test/ends-at"
       },
     ]
   })

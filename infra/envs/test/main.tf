@@ -28,8 +28,8 @@ provider "aws" {
   }
 }
 
-# On-demand test environment (ADR 0013, 0017): everything starts at 0 tasks; the "Start test" workflow deploys and
-# scales the app to 1. Password in front of the app (ADR 0019).
+# Test environment with its own VPC, cluster and namespace (ADR 0024). The app runs 1 task all the time and every
+# build on main deploys to it (ADR 0023); the workers scale on their queues. Password in front of the app (ADR 0019).
 module "env" {
   source = "../../modules/app_env"
 

@@ -15,7 +15,7 @@ locals {
 resource "aws_security_group" "worker" {
   name        = "${local.prefix}-worker"
   description = "Whisper and judge workers: no inbound traffic"
-  vpc_id      = data.aws_vpc.main.id
+  vpc_id      = local.vpc_id
 }
 
 resource "aws_vpc_security_group_egress_rule" "worker" {
@@ -52,14 +52,14 @@ resource "aws_ecs_service" "worker" {
   for_each = local.workers
 
   name                   = "${var.name}-${each.key}"
-  cluster                = data.aws_ecs_cluster.main.arn
+  cluster                = aws_ecs_cluster.main.arn
   task_definition        = aws_ecs_task_definition.worker[each.key].arn
   desired_count          = 0
   launch_type            = "FARGATE"
   enable_execute_command = true
 
   network_configuration {
-    subnets          = data.aws_subnets.public.ids
+    subnets          = local.subnet_ids
     security_groups  = [aws_security_group.worker.id]
     assign_public_ip = true
   }
@@ -79,7 +79,7 @@ resource "aws_appautoscaling_target" "worker" {
   for_each = local.workers
 
   service_namespace  = "ecs"
-  resource_id        = "service/${data.aws_ecs_cluster.main.cluster_name}/${aws_ecs_service.worker[each.key].name}"
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.worker[each.key].name}"
   scalable_dimension = "ecs:service:DesiredCount"
   min_capacity       = 0
   max_capacity       = var.max_workers

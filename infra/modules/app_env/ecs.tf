@@ -1,8 +1,7 @@
-# Shared by every environment: the ECS cluster and the Cloud Map namespace the services register in. Each environment
-# creates its own HTTP API and VPC link (both free) in modules/app_env, and finds these by name.
+# The environment's own ECS cluster and Cloud Map namespace (ADR 0024).
 
 resource "aws_ecs_cluster" "main" {
-  name = "mnemozyne"
+  name = local.prefix
 
   setting {
     name  = "containerInsights"
@@ -22,6 +21,6 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
 }
 
 resource "aws_service_discovery_private_dns_namespace" "main" {
-  name = "mnemozyne.internal"
-  vpc  = aws_vpc.main.id
+  name = "${var.name}.mnemozyne.internal"
+  vpc  = local.vpc_id
 }

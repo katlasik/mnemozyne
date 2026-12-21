@@ -3,13 +3,19 @@ variable "name" {
   type        = string
 }
 
+variable "vpc_name" {
+  description = "Name tag of an existing VPC to run in (previews share one, ADR 0024); null creates the environment's own VPC"
+  type        = string
+  default     = null
+}
+
 variable "basic_auth" {
   description = "Put the Caddy password sidecar in front of the app (ADR 0019); needs /mnemozyne/<name>/basic-auth-hash in SSM"
   type        = bool
 }
 
 variable "image_tag" {
-  description = "Image tag Terraform writes into the task definitions. The deploy workflow registers new revisions with the commit's images, so this only matters before the first deploy (services start at 0 tasks)."
+  description = "Image tag Terraform writes into the task definitions. The deploy workflow registers new revisions with the commit's images, so this only matters before the first deploy."
   type        = string
   default     = "initial"
 }

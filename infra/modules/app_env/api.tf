@@ -11,7 +11,7 @@ locals {
 resource "aws_security_group" "vpc_link" {
   name        = "${local.prefix}-vpc-link"
   description = "API Gateway VPC link"
-  vpc_id      = data.aws_vpc.main.id
+  vpc_id      = local.vpc_id
 }
 
 resource "aws_vpc_security_group_egress_rule" "vpc_link" {
@@ -24,7 +24,7 @@ resource "aws_vpc_security_group_egress_rule" "vpc_link" {
 
 resource "aws_apigatewayv2_vpc_link" "main" {
   name               = local.prefix
-  subnet_ids         = data.aws_subnets.public.ids
+  subnet_ids         = local.subnet_ids
   security_group_ids = [aws_security_group.vpc_link.id]
 }
 
