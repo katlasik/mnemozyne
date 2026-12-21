@@ -60,9 +60,10 @@ flowchart LR
   A -- jobs --> QJ[[judge-jobs]]
   QW --> W["Whisper worker<br/>0..N"]
   QJ --> J["judge worker<br/>Ollama + model, 0..N"]
-  W --> R[[replies]]
+  W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
   R --> A
+  L["cleanup Lambda<br/>every 15 min"] -. "deletes queues of<br/>tasks that are gone" .-> R
 
   A --> T[(DynamoDB<br/>text cache)]
 ```
@@ -76,7 +77,9 @@ flowchart LR
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
 | **App task** | One Fargate task, always on: the `app` container (the API, reached by Cloud Map) and `piper` (text to speech), sharing `localhost` | [0009](adr/0009-test-environment.md) |
 | **RDS PostgreSQL** | The questions; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager; 7 days of backups | [0010](adr/0010-test-database-on-rds.md) |
-| **SQS queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; `replies` carries results back; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **SQS job queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **Cleanup Lambda** | Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 0..N tasks of 4 vCPU / 8 GB, model in the image | [0006](adr/0006-whisper-on-the-server.md) |
 | **Judge worker** | ECS service, 0..N tasks: Ollama and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md) |
 | **CloudWatch alarms** | Scale each worker from 0 when jobs wait, back to 0 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
@@ -94,7 +97,7 @@ flowchart LR
    miss (then stores it), and has Piper turn it into audio.
 4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
    [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
-   reply on `replies`. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
+   reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
 
 ### Network
 
@@ -155,8 +158,8 @@ OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once
 
 - **Judge model**: not chosen yet; the judge image isn't built until it is ([0007](adr/0007-judge-with-local-model.md)).
 - **Accounts**: test is public until the app has them; they need their own ADR.
-- **More than one app task**: the tasks would share the `replies` queue and take each other's replies; needs a reply
-  queue per task first ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)).
+- **More than one app task**: possible since each task has its own reply queue
+  ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)); test runs one, and scaling the app is a separate choice.
 - **Whisper worker size**: measure answer times and move to 2 vCPU if fast enough ([0006](adr/0006-whisper-on-the-server.md)).
 - **Costs**: the estimates in the ADRs are not checked for `eu-north-1`.
 - **Weekly drift check**: decided, not built yet ([0012](adr/0012-infrastructure-through-github-actions.md)).
