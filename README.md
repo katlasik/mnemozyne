@@ -1,6 +1,7 @@
 # Mnemozyne
 
-Voice quiz in Polish: the browser reads 40 questions aloud, you get 3 seconds to answer out loud.
+Voice quiz in Polish: the browser reads 10, 20 or 30 questions aloud (or as many as you choose), you get
+3 seconds to answer out loud.
 The recording is transcribed locally by Whisper (embedded in the server via whisper.cpp) and a local
 LLM (via Ollama) judges whether the answer is correct. Questions are read by Piper, a local neural
 text-to-speech engine. Wrong answers are listed at the end.

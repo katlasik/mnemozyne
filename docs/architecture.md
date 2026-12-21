@@ -9,7 +9,8 @@ environment ([0009](adr/0009-test-environment.md)).
 
 ## What the app does
 
-A voice quiz in Polish. The browser reads 40 questions aloud and gives the player 3 seconds to answer out loud. The
+A voice quiz in Polish. The browser reads the questions of a game aloud (10, 20 or 30, or a custom count and tags) and gives the player 3
+seconds to answer out loud. The
 server transcribes the answer, a language model judges it, and wrong answers are listed at the end with the
 correct-answer sentence.
 
@@ -59,11 +60,10 @@ flowchart LR
   A -- jobs --> QW[[whisper-jobs]]
   A -- jobs --> QJ[[judge-jobs]]
   QW --> W["Whisper worker<br/>0..N"]
-  QJ --> J["judge worker<br/>Ollama + qwen4, 0..N"]
+  QJ --> J["judge worker<br/>Ollama + Bielik, 0..N"]
   W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
   R --> A
-  MB[(S3<br/>models)] -. "qwen4, copied<br/>on start" .-> J
   L["cleanup Lambda<br/>every 15 min"] -. "deletes queues of<br/>tasks that are gone" .-> R
 
   A --> T[(DynamoDB<br/>text cache)]
@@ -82,8 +82,7 @@ flowchart LR
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 0..N tasks of 4 vCPU / 8 GB, model in the image | [0006](adr/0006-whisper-on-the-server.md) |
-| **Judge worker** | ECS service, 0..N tasks of 8 vCPU / 60 GB: Ollama and the worker in one container; `qwen4` is copied from the models bucket when a task starts | [0007](adr/0007-judge-with-local-model.md), [0013](adr/0013-judge-model-qwen4-from-s3.md) |
-| **S3 models bucket** | `qwen4` in Ollama's layout, kept up to date by the deploy workflow; shared root `infra/shared` | [0013](adr/0013-judge-model-qwen4-from-s3.md) |
+| **Judge worker** | ECS service, 0..N tasks of 4 vCPU / 16 GB: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md) |
 | **CloudWatch alarms** | Scale each worker from 0 when jobs wait, back to 0 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
@@ -111,12 +110,14 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 ### Access
 
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
-default) cap what it can cost;
-anyone can browse the questions on `/questions`, but adding, editing or deleting them needs a login.
+default) cap what it can cost. Anyone can play and browse the questions on `/questions`; adding, editing or deleting
+them needs a login, and anyone can register. The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
+replacement, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
 
 ### Questions
 
-The app starts with no questions; they are added by hand on `/questions` and kept in RDS, so they survive deploys
+The app starts with no questions; they are added by hand on `/questions` (logged in as `admin@mnemozyne.local` or
+any registered account) and kept in RDS, so they survive deploys
 ([0010](adr/0010-test-database-on-rds.md)).
 
 ## Build and deploy
@@ -127,8 +128,7 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama and the worker, without the model | The judge worker |
-| `qwen4` | The Ollama registry, streamed to S3 when it changes | The S3 models bucket ([0013](adr/0013-judge-model-qwen4-from-s3.md)) |
+| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)) | The judge worker |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
@@ -138,7 +138,6 @@ Images are built for `linux/arm64` and tagged with the commit sha.
 flowchart LR
   M[merge to main] --> TF["terraform apply<br/>shared, envs/test"]
   M --> BI[build images] --> DS[deploy test services]
-  M --> MM["copy qwen4 to S3<br/>(only if changed)"] --> DS
   M --> BF[build frontend] --> UF["upload to S3<br/>(index.html last),<br/>invalidate /index.html"]
 ```
 
@@ -151,7 +150,7 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 
 | Root | Holds |
 |---|---|
-| `infra/shared` | ECR repositories; the models bucket; the `github-build` and `github-test` roles |
+| `infra/shared` | ECR repositories; the `github-build` and `github-test` roles |
 | `infra/envs/test` | Everything else in the diagram above |
 
 Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. The state bucket, the
@@ -160,9 +159,9 @@ OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once
 
 ## Open questions
 
-- **Judge model size**: `qwen4` is large, so a cold judge start includes copying about 37 GB from S3. If that's too
-  slow, measure a smaller Polish model such as Bielik ([0013](adr/0013-judge-model-qwen4-from-s3.md)).
-- **Accounts**: test is public until the app has them; they need their own ADR.
+- **Judge worker size**: starts at 4 vCPU / 16 GB; measure answer times and cold starts ([0017](adr/0017-judge-model-bielik-in-the-image.md)).
+- **Logins across restarts**: a persistent `JWT_SECRET` in Secrets Manager, and who may edit questions
+  ([0018](adr/0018-accounts-on-test.md)).
 - **More than one app task**: possible since each task has its own reply queue
   ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)); test runs one, and scaling the app is a separate choice.
 - **Whisper worker size**: measure answer times and move to 2 vCPU if fast enough ([0006](adr/0006-whisper-on-the-server.md)).
