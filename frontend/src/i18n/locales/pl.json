@@ -2,6 +2,7 @@
   "header": {
     "backToGame": "← Wróć do gry"
   },
+  "pageTitle": "{{page}} · {{app}}",
   "stats": {
     "title": "Statystyki",
     "heading": "Statystyki",
