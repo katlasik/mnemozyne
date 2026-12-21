@@ -242,6 +242,14 @@ gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::$AWS_ACCOUNT_ID:r
 gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-apply"
 ```
 
+The first apply of `infra/shared` creates the roles the build and deploy workflows use (`github-build` pushes the
+images to ECR, `github-test` deploys test). Once it has run on `main`, add them too:
+
+```sh
+gh variable set AWS_ROLE_GITHUB_BUILD     --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
+gh variable set AWS_ROLE_GITHUB_TEST      --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
+```
+
 Then, in the repository settings on GitHub (or with `gh api`), set up **branch protection on `main`**: require a
 pull request and a code owner review. This needs `.github/CODEOWNERS` (assigning `infra/`, `.github/workflows/`,
 `docs/adr/` and itself to the maintainer). Admin bypass stays on, because GitHub doesn't let you approve your own PR.
