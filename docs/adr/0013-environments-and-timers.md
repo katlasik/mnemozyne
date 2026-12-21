@@ -1,6 +1,6 @@
 # 0013. Environments: production, on-demand test, PR previews
 
-- Status: Accepted (issue #1, decisions 6 and 7); test data amended by [0017](0017-test-database-is-throwaway.md)
+- Status: Accepted (issue #1, decisions 6 and 7); test data amended by [0017](0017-test-database-is-throwaway.md); test's lifecycle amended by [0023](0023-test-runs-all-the-time.md); previews' resources amended by [0024](0024-every-environment-has-its-own-resources.md)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 

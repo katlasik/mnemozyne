@@ -1,6 +1,6 @@
 # 0017. Test database is throwaway, no EFS
 
-- Status: Accepted
+- Status: Accepted; when test's data is reset amended by [0023](0023-test-runs-all-the-time.md)
 - Date: 2026-12-19
 - Discussion: https://github.com/katlasik/mnemozyne/issues/1
 - Amends: [0010](0010-production-database.md), [0013](0013-environments-and-timers.md) (test data kept on EFS)

@@ -21,10 +21,12 @@ would keep waking it.
 
 - The test app service runs **1 task all the time**. The Whisper and judge workers keep scaling between 0 and N on
   their queues ([0004](0004-whisper-and-judge-requests-over-sqs.md)).
-- **Every push to `main` that builds images deploys them to test.** The "Start test" workflow, the 15-minute sweeper
-  and the `/mnemozyne/test/ends-at` parameter go away; a manual run that redeploys a given sha may stay.
+- **Every push to `main` that builds images deploys them to test.** The "Start test" workflow, test's part of the
+  15-minute scheduled job (scaling test to 0 after its end time) and the `/mnemozyne/test/ends-at` parameter go
+  away; a manual run that redeploys a given sha may stay. The scheduled job stays for previews, which still end
+  30 min after they are ready (0013).
 - Test's database stays a throwaway Postgres sidecar (0017). It is now reset on every deploy instead of every stop.
-- Previews are unchanged (0013).
+- Previews keep their lifetime from 0013.
 
 ## Consequences
 

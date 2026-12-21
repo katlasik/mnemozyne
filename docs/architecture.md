@@ -190,7 +190,7 @@ flowchart LR
 
 | Environment | Started by | Runs | Data |
 |---|---|---|---|
-| **Preview** | `/preview` comment on a PR, from someone with write access An environment of its own (`pr-<n>`) in the shared preview VPC, with `pr-<n>-<sha>` images, the app on Fargate Spot; removed 30 min after ready or when the PR closes ([0013](adr/0013-environments-and-timers.md), [0024](adr/0024-every-environment-has-its-own-resources.md)) | Throwaway |
+| **Preview** | `/preview` comment on a PR, from someone with write access | An environment of its own (`pr-<n>`) in the shared preview VPC, with `pr-<n>-<sha>` images, the app on Fargate Spot; removed 30 min after ready or when the PR closes ([0013](adr/0013-environments-and-timers.md), [0024](adr/0024-every-environment-has-its-own-resources.md)) | Throwaway |
 | **Test** | Every merge to `main` that builds images | App at 1 task all the time; workers scale to 0 ([0023](adr/0023-test-runs-all-the-time.md)) | Throwaway, reset on each deploy |
 | **Production** | A `v*` tag, which only admins can create ([0022](adr/0022-release-tags-created-by-admins-only.md)) | RDS snapshot → `terraform apply` for `envs/prod` → deploy → smoke check | RDS |
 

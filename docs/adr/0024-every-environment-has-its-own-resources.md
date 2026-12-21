@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-21
-- Discussion: https://github.com/katlasik/mnemozyne/issues/1
+- Discussion: https://github.com/katlasik/mnemozyne/issues/1#issuecomment-7910404852 (preview VPC:
+  https://github.com/katlasik/mnemozyne/issues/1#issuecomment-7910465516)
 - Amends: [0013](0013-environments-and-timers.md) (previews use test's queues and workers)
 
 ## Context
