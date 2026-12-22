@@ -1,6 +1,9 @@
 name: CI
 
 # Checks every pull request and every push to main.
+#   changes   which parts a pull request touches: backend and frontend run only when theirs changed (or this
+#             workflow did). Pushes to main, and PRs whose changes job failed, run both. A skipped job counts
+#             as passed for required checks.
 #   backend   clippy (warnings are errors) with and without the aws feature, and all tests, with Postgres for the
 #             #[sqlx::test] ones
 #   frontend  type check, tests and production build
@@ -29,7 +32,36 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # paths-filter lists the PR's files through the API, so no checkout is needed
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.cargo/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/ci.yml'
+
   backend:
+    needs: changes
+    # changes runs only on PRs, so a push to main checks everything; so does a PR whose changes job failed
+    if: >-
+      !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -67,6 +99,9 @@ jobs:
       - run: cargo test
 
   frontend:
+    needs: changes
+    if: >-
+      !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -87,9 +122,11 @@ jobs:
       - run: npm run build
 
   review:
-    needs: [backend, frontend]
-    # Pull requests from forks get no secrets, so only branches of this repo are reviewed.
+    needs: [changes, backend, frontend]
+    # Pull requests from forks get no secrets, so only branches of this repo are reviewed. A check skipped because
+    # its part didn't change doesn't block the review; a failed one does.
     if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') &&
       github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -131,7 +168,8 @@ jobs:
             You are the reviewer of this pull request, not its author. Review it as a careful senior engineer
             who sees it for the first time.
 
-            The build, clippy and all tests already passed, so don't repeat those checks.
+            The build, clippy and all tests of the parts this PR changes already passed, so don't repeat those
+            checks.
 
             1. Read the PR and its whole discussion (`gh pr view <n> --json title,body,comments,reviews`, and
                the inline review comments with exactly
