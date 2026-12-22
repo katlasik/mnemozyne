@@ -45,6 +45,11 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # An explicit bash adds pipefail, so a failing command at the head of a pipe (list-objects-v2 in "Mark the
+    # superseded assets") fails its step
+    defaults:
+      run:
+        shell: bash
     steps:
       # A newer commit's deploy follows; deploying this one now could replace the newer one
       - name: Check that the commit is still the head of main
