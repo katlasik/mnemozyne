@@ -246,8 +246,3 @@ output "frontend_bucket" {
   description = "Where the deploy uploads the built frontend"
   value       = aws_s3_bucket.frontend.id
 }
-
-output "distribution_id" {
-  description = "Test's CloudFront distribution; the deploy reads it from the distribution_id parameter"
-  value       = aws_cloudfront_distribution.main.id
-}
