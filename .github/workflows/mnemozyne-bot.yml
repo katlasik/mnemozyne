@@ -14,10 +14,11 @@ name: mnemozyne-bot
 #   bot-waiting-for-feedback  the run finished and Claude is waiting for the maintainer (an answer, a go-ahead)
 #   bot-ready-for-review      the run finished with a PR marked ready for review
 #   bot-interrupted           the run stopped early (turn, time or usage limit, or an error)
-# Every hour the interrupted ones are resumed, so work cut off by the plan's usage limit carries on once it resets,
-# as are working ones whose run died without a word (remove the label to stop the retries), and Claude's PRs that
-# have merge conflicts with main get them resolved. Updating Claude's PRs and merging them once approved is done by
-# mnemozyne-bot-pr-upkeep.yml. mnemozyne-bot-cleanup.yml removes the state labels once an issue or PR is closed.
+# On every sweep (half-hourly in office hours, hourly otherwise) the interrupted ones are resumed, so work cut off by
+# the plan's usage limit carries on once it resets, as are working ones whose run died without a word (remove the
+# label to stop the retries), and Claude's PRs that have merge conflicts with main get them resolved. Updating
+# Claude's PRs and merging them once approved is done by mnemozyne-bot-pr-upkeep.yml. mnemozyne-bot-cleanup.yml
+# removes the state labels once an issue or PR is closed.
 on:
   issues:
     types: [opened]
@@ -27,8 +28,11 @@ on:
     types: [created]
   pull_request_review:
     types: [submitted]
+  # The sweep: every half hour in office hours (8:00-22:00 Polish winter time, cron is UTC; an hour later in summer),
+  # hourly otherwise.
   schedule:
-    - cron: "23 * * * *"
+    - cron: "23,53 7-20 * * *"
+    - cron: "23 0-6,21-23 * * *"
   # Also started by ci.yml when the bot's own PR fails its checks (mode "fix-checks") or review (mode "fix").
   workflow_dispatch:
     inputs:
@@ -223,7 +227,7 @@ jobs:
           create "$WORKING_LABEL" FBCA04 "The bot is working on it"
           create "$WAITING_LABEL" 0E8A16 "The bot is waiting for the maintainer's feedback"
           create "$READY_LABEL" 1D76DB "The bot's PR is ready for review"
-          create "$INTERRUPTED_LABEL" D93F0B "The bot stopped early; resumed hourly until it finishes"
+          create "$INTERRUPTED_LABEL" D93F0B "The bot stopped early; resumed on a schedule until it finishes"
           for l in "$WAITING_LABEL" "$READY_LABEL" "$INTERRUPTED_LABEL"; do
             gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label "$l" >/dev/null 2>&1 || true
           done
@@ -415,4 +419,4 @@ jobs:
           [ -n "$BRANCH" ] || where="the issue's branch (\`<type>/issue-$NUMBER-…\`)"
           gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body "@$MAINTAINER ⚠️ The bot run stopped before finishing: $reason.
           Work that was pushed is on $where and listed in the progress comments above; anything else was lost.
-          Log: $RUN_URL. It will be resumed automatically every hour until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."
+          Log: $RUN_URL. It will be resumed automatically (every half hour in office hours, hourly otherwise) until it finishes; remove the \`$INTERRUPTED_LABEL\` label to stop that."

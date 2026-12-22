@@ -52,14 +52,15 @@ create_role() {
   fi
 }
 
-# terraform-plan: pull request runs; read-only (but it can read the state), only this repository's pull_request tokens
+# terraform-plan: pull request runs and the weekly drift check on main (ADR 0015); read-only (but it can read the
+# state), only this repository's pull_request and main tokens
 cat > "$work/plan-trust.json" <<JSON
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow",
  "Principal":{"Federated":"$OIDC_ARN"},
  "Action":"sts:AssumeRoleWithWebIdentity",
  "Condition":{"StringEquals":{
    "$OIDC_HOST:aud":"sts.amazonaws.com",
-   "$OIDC_HOST:sub":"$SUB_PREFIX:pull_request"}}}]}
+   "$OIDC_HOST:sub":["$SUB_PREFIX:pull_request","$SUB_PREFIX:ref:refs/heads/main"]}}}]}
 JSON
 cat > "$work/plan-policy.json" <<JSON
 {"Version":"2012-10-17","Statement":[

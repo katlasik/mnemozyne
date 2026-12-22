@@ -1,0 +1,76 @@
+name: Build images
+
+# Builds the four linux/arm64 images on every merge to main, and on demand, and pushes them to ECR tagged with the
+# commit sha (ADR 0003, architecture.md "Build and deploy"). Skipped until the AWS_ROLE_GITHUB_BUILD variable exists.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  image:
+    # github-build trusts only runs on main (infra/shared/github_roles.tf), so a dispatch on another branch can't push
+    if: vars.AWS_ROLE_GITHUB_BUILD != '' && github.ref == 'refs/heads/main'
+    # native arm64, no emulation
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: app, context: ., target: app }
+          - { name: whisper, context: ., target: whisper }
+          - { name: judge, context: ., target: judge }
+          - { name: piper, context: piper, target: '' }
+    env:
+      REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+      REPOSITORY: mnemozyne/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_GITHUB_BUILD }}
+          aws-region: ${{ vars.AWS_REGION }}
+      # Tags are immutable, so a re-run for a commit that is already pushed has nothing to do
+      - name: Check whether the image exists
+        id: existing
+        run: |
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1
+          then echo "pushed=true" >> "$GITHUB_OUTPUT"
+          else echo "pushed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Log in to ECR
+        if: steps.existing.outputs.pushed == 'false'
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+      # The judge image holds Ollama and the 5 GB model and is built, exported and pushed on the runner's disk
+      - name: Free disk space
+        if: steps.existing.outputs.pushed == 'false' && matrix.name == 'judge'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache && df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.existing.outputs.pushed == 'false'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.existing.outputs.pushed == 'false'
+        env:
+          # Fixed file times, so layers whose content didn't change (the models) keep their digest and ECR skips them
+          SOURCE_DATE_EPOCH: 0
+        with:
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          tags: ${{ env.REGISTRY }}/${{ env.REPOSITORY }}:${{ github.sha }}
+          # One plain image per push: ECR's lifecycle policy counts every image, attestations included
+          provenance: false
+          sbom: false
+          outputs: type=image,push=true,rewrite-timestamp=true
+          # The judge shares the Rust build with app and whisper. Caching its own layers would put the model in the
+          # Actions cache, which holds 10 GB for the whole repository.
+          cache-from: type=gha,scope=${{ matrix.name == 'judge' && 'app' || matrix.name }}
+          cache-to: ${{ matrix.name != 'judge' && format('type=gha,mode=max,scope={0}', matrix.name) || '' }}

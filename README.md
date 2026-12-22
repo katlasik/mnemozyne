@@ -180,9 +180,9 @@ WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 ## AWS setup (once, before the first deploy)
 
 How the test environment runs on AWS: [`docs/architecture.md`](docs/architecture.md); infrastructure changes:
-[ADR 0012](docs/adr/0012-infrastructure-through-github-actions.md). Nothing here is deployed yet: this is what to
-prepare so the workflows find everything they need. Terraform never runs from a laptop and no AWS keys are stored in
-GitHub; the workflows sign in with OIDC.
+[ADR 0012](docs/adr/0012-infrastructure-through-github-actions.md). Steps 1 to 4 prepare what the workflows need
+before anything is applied; step 5 is the first deploy and step 6 the first questions. Terraform never runs from a
+laptop and no AWS keys are stored in GitHub; the workflows sign in with OIDC.
 
 The names below (variables, roles, bucket) are the ones the workflows and Terraform use. Change one only together
 with the code.
@@ -207,8 +207,10 @@ git clone https://github.com/katlasik/mnemozyne && ./mnemozyne/scripts/bootstrap
 `AWS_REGION`, `REPO` and `STATE_BUCKET` can be overridden through the environment. The script skips what already
 exists, so running it again is safe, and it prints the values you need for step 3.
 
-- **`terraform-plan`** is used by pull request runs, so it is read-only (`ReadOnlyAccess`) and cannot read SSM or
-  Secrets Manager secrets. It trusts only `pull_request` tokens of this repository (fork PRs get no AWS access). It
+- **`terraform-plan`** is used by pull request runs and the weekly drift check, so it is read-only (`ReadOnlyAccess`)
+  and cannot read SSM or Secrets Manager secrets. It trusts only this repository's `pull_request` tokens and runs on
+  `main` (fork PRs get no AWS access). If you ran the script before the drift check existed, run it again once so the
+  role also trusts `main` ([ADR 0015](docs/adr/0015-drift-check-with-the-plan-role.md)). It
   may read the state bucket but write only `*.tflock` lock files, never the state itself. An explicit deny keeps PR
   code from reading SecureString values even though `ReadOnlyAccess` would otherwise allow it. **Limit:** it can read
   the Terraform state, so keep secrets out of the state. (If a plan later needs to read a non-secret parameter,
@@ -259,11 +261,51 @@ server's settings (the variables in [Configuration](#configuration-env-vars)) ne
 local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task roles. The one secret, the
 database password, is created and kept by RDS in Secrets Manager; nobody sets it by hand.
 
+### 5. First deploy
+
+After that, every merge to `main` reaches test by itself: the `Terraform` workflow applies `infra/shared`, then
+`infra/envs/test`; `Build images` pushes the four images tagged with the commit's sha; and `Deploy test` waits for both,
+points the services at those images and uploads the frontend. The first time, three of the variables they need only
+exist after an apply, so it takes these steps once:
+
+1. **Merge to `main`.** The Terraform apply creates ECR, the roles `github-build` and `github-test`, and test. Its
+   services point at a tag that is never pushed, so no task runs yet. `Build images` and `Deploy test` skip themselves.
+2. **Give the build and the deploy their roles**, made by `infra/shared` (its outputs `github_build_role_arn` and
+   `github_test_role_arn`):
+
+   ```sh
+   gh variable set AWS_ROLE_GITHUB_BUILD     --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
+   gh variable set AWS_ROLE_GITHUB_TEST      --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
+   ```
+
+3. **Set `TEST_DISTRIBUTION_ID`** as in [step 3](#3-github-repository-settings).
+4. **Build and deploy:** `gh workflow run build.yml --ref main`. When it succeeds, `Deploy test` starts on its own
+   and runs the app and the workers on the new images. The first build takes a while: the `judge` image bakes in
+   Bielik 4.5B.
+
+**Test's URL** is the `url` output of `infra/envs/test`, `https://<id>.cloudfront.net`. It is printed at the end of the
+Terraform apply's log, or run:
+
+```sh
+aws cloudfront get-distribution --id "$(gh variable get TEST_DISTRIBUTION_ID)" \
+  --query 'Distribution.DomainName' --output text
+```
+
+The first game after a while takes longer: Whisper and the judge scale from zero and the judge loads its model before
+it takes a job. They go back to zero when idle.
+
+### 6. First questions
+
+Test starts with no questions, as locally ([Questions](#questions)). Open test's URL, log in as
+`admin@mnemozyne.local` (ask the maintainer for the password) and add them on `/questions`. They are kept in RDS, so
+deploys don't lose them. Logins end with every deploy and every Fargate Spot replacement, because test has no fixed
+`JWT_SECRET` ([ADR 0018](docs/adr/0018-accounts-on-test.md)): just log in again.
+
 ## Claude on GitHub
 
 `.github/workflows/` runs Claude on issues and PRs: `mnemozyne-bot.yml` (it answers new issues from the maintainer and comments
 that mention the bot), `mnemozyne-bot-pr-upkeep.yml` (keeps the bot's PRs up to date and merges them once
-approved), `mnemozyne-bot-cleanup.yml` (removes the bot's state labels from closed issues and PRs) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
+approved, moving its PRs stacked on a merged branch onto `main`), `mnemozyne-bot-cleanup.yml` (removes the bot's state labels from closed issues and PRs) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
 
 Claude acts as a bot account of its own, which can be assigned and @mentioned (the Claude GitHub App can't be
 assigned). Until it is set up, Claude still answers new issues, but mentions start nothing. To set it up once:
