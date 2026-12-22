@@ -10,13 +10,13 @@ locals {
 # Only the VPC link's network interfaces, which may reach the app's port and nothing else
 resource "aws_security_group" "vpc_link" {
   name        = "${local.prefix}-vpc-link"
-  description = "The API's VPC link: out only to the app task"
+  description = "API Gateway VPC link: out only to the app task"
   vpc_id      = aws_vpc.main.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "vpc_link_to_app" {
   security_group_id            = aws_security_group.vpc_link.id
-  description                  = "The app's port"
+  description                  = "The app port"
   ip_protocol                  = "tcp"
   from_port                    = local.app_port
   to_port                      = local.app_port
@@ -25,7 +25,7 @@ resource "aws_vpc_security_group_egress_rule" "vpc_link_to_app" {
 
 resource "aws_vpc_security_group_ingress_rule" "app_from_vpc_link" {
   security_group_id            = aws_security_group.app.id
-  description                  = "Requests from the API's VPC link"
+  description                  = "Requests from the API Gateway VPC link"
   ip_protocol                  = "tcp"
   from_port                    = local.app_port
   to_port                      = local.app_port
