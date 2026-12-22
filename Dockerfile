@@ -36,7 +36,9 @@ ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1
 # the local default OLLAMA_MODEL (backend/src/config.rs), pulled before the binary is copied so pushes where only the
 # code changed reuse its layer (ADR 0017)
 ARG OLLAMA_MODEL=SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0
-RUN ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull "$OLLAMA_MODEL"
+# `ollama serve` makes a new key pair on first start; deleted so the layer holds only the model and keeps its digest
+RUN ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull "$OLLAMA_MODEL" \
+    && rm -f /root/.ollama/id_ed25519 /root/.ollama/id_ed25519.pub
 COPY --from=backend /mnemozyne /usr/local/bin/mnemozyne
 ENV WORKER=judge OLLAMA_MODEL=$OLLAMA_MODEL
 # the worker is the main process and gets the SIGTERM; it takes jobs only once Ollama has loaded the model

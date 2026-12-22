@@ -132,7 +132,8 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
-Images are built for `linux/arm64` and tagged with the commit sha.
+Images are built for `linux/arm64` and tagged with the commit sha. `.github/workflows/build.yml` builds them on
+GitHub's arm64 runners and pushes them to ECR on every merge to `main`, and on demand.
 
 ```mermaid
 flowchart LR

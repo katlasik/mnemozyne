@@ -263,7 +263,7 @@ database password, is created and kept by RDS in Secrets Manager; nobody sets it
 
 `.github/workflows/` runs Claude on issues and PRs: `mnemozyne-bot.yml` (it answers new issues from the maintainer and comments
 that mention the bot), `mnemozyne-bot-pr-upkeep.yml` (keeps the bot's PRs up to date and merges them once
-approved), `mnemozyne-bot-cleanup.yml` (removes the bot's state labels from closed issues and PRs) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
+approved, moving its PRs stacked on a merged branch onto `main`), `mnemozyne-bot-cleanup.yml` (removes the bot's state labels from closed issues and PRs) and `ci.yml` (checks, plus a review of every PR by a separate Claude instance).
 
 Claude acts as a bot account of its own, which can be assigned and @mentioned (the Claude GitHub App can't be
 assigned). Until it is set up, Claude still answers new issues, but mentions start nothing. To set it up once:
