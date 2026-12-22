@@ -32,37 +32,35 @@ permissions:
 
 jobs:
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      # paths-filter lists the PR's files through the API, so no checkout is needed
+      pull-requests: read
     outputs:
-      backend: ${{ steps.diff.outputs.backend }}
-      frontend: ${{ steps.diff.outputs.frontend }}
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
         with:
-          fetch-depth: 0
-
-      - id: diff
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-            echo "frontend=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Three dots: only what the PR changed since it branched off, not what main gained since
-          files=$(git diff --name-only "$BASE...$HEAD")
-          echo "$files"
-          matches() { grep -qE "$1" <<< "$files" && echo true || echo false; }
-          workflow='^\.github/workflows/ci\.yml$'
-          echo "backend=$(matches "^(backend/|\.cargo/|Cargo\.(toml|lock)$)|$workflow")" >> "$GITHUB_OUTPUT"
-          echo "frontend=$(matches "^frontend/|$workflow")" >> "$GITHUB_OUTPUT"
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.cargo/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/ci.yml'
 
   backend:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    # changes runs only on PRs; a push to main checks everything
+    if: >-
+      !cancelled() && (github.event_name == 'push' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -101,7 +99,8 @@ jobs:
 
   frontend:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: >-
+      !cancelled() && (github.event_name == 'push' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
