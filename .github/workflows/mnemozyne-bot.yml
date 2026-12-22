@@ -258,6 +258,10 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Act as the bot account when it is set up; empty means the Claude GitHub App
           github_token: ${{ secrets.BOT_TOKEN }}
+          # Commit as the bot account (its user id), not as claude[bot]: a squash merge lists every other commit
+          # author as a Co-authored-by, and on the bot's own PRs the author is then the PR's author
+          bot_name: mnemozyne-bot
+          bot_id: "371227539"
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 160
