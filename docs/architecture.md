@@ -154,9 +154,11 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 | `infra/shared` | ECR repositories; the `github-build` and `github-test` roles |
 | `infra/envs/test` | Everything else in the diagram above |
 
-Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. The state bucket, the
-OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by `scripts/bootstrap-aws.sh`
-(README, "AWS setup").
+Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. Every Monday (and on
+demand) `drift-check.yml` plans both roots as `terraform-plan` and keeps one issue labelled `drift` open while AWS
+differs from the code, listing the resources that differ ([0015](adr/0015-drift-check-with-the-plan-role.md)). The
+state bucket, the OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by
+`scripts/bootstrap-aws.sh` (README, "AWS setup").
 
 ## Open questions
 
@@ -167,7 +169,5 @@ OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once
   ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)); test runs one, and scaling the app is a separate choice.
 - **Whisper worker size**: measure answer times and move to 2 vCPU if fast enough ([0006](adr/0006-whisper-on-the-server.md)).
 - **Costs**: the estimates in the ADRs are not checked for `eu-north-1`.
-- **Weekly drift check**: decided, not built yet; it runs as `terraform-plan`
-  ([0015](adr/0015-drift-check-with-the-plan-role.md)).
 - **Custom domain**: needs an ACM certificate in `us-east-1`; check that the account's region lock allows it
   ([0011](adr/0011-entry-point-and-frontend.md)).

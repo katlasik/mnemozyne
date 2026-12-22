@@ -1,0 +1,129 @@
+name: Drift check
+
+# Weekly plan of both Terraform roots as the read-only terraform-plan role (ADR 0015). Opens or updates one issue
+# when AWS differs from the code and closes it once both plans are clean. It never changes anything in AWS.
+# Skipped until the repository variables exist.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: drift-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DRIFT_LABEL: drift
+
+jobs:
+  plan:
+    if: vars.AWS_ROLE_TERRAFORM_PLAN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [shared, envs/test]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TERRAFORM_PLAN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          # The wrapper hides plan's exit code, which tells changes (2) from errors (1)
+          terraform_wrapper: false
+      # The full plan goes only to this log; the issue lists just the addresses, since the repository is public
+      - name: Plan
+        working-directory: infra/${{ matrix.root }}
+        env:
+          ROOT: ${{ matrix.root }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_IN_AUTOMATION: 'true'
+        run: |
+          terraform init -input=false -backend-config="bucket=$TF_STATE_BUCKET"
+          code=0
+          # Waits for a running apply instead of failing on its lock
+          terraform plan -input=false -lock-timeout=10m -detailed-exitcode -out=tfplan || code=$?
+          report="$RUNNER_TEMP/drift/${ROOT//\//-}.md"
+          mkdir -p "$(dirname "$report")"
+          : > "$report"
+          case $code in
+            0) echo "No changes in infra/$ROOT" ;;
+            2)
+              {
+                echo "### \`infra/$ROOT\`"
+                echo
+                terraform show -json tfplan | jq -r '
+                  [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+                   | "- `\(.address)`: \(.change.actions | join(", "))"]
+                  | if length == 0 then "- only outputs change" else .[] end'
+                echo
+              } > "$report"
+              echo "::warning::infra/$ROOT differs from AWS"
+              ;;
+            *) exit "$code" ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: drift-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/drift/
+          retention-days: 7
+
+  # Runs only when both plans succeeded, so a failed plan never closes the issue
+  report:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: drift-*
+          merge-multiple: true
+          path: drift
+      - name: Open, update or close the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create "$DRIFT_LABEL" --color D93F0B --force \
+            --description "AWS differs from infra/ (weekly drift check)"
+          issue=$(gh issue list --label "$DRIFT_LABEL" --state open --limit 1 --json number --jq '.[0].number // empty')
+          changes=$(cat drift/*.md)
+          if [ -z "$changes" ]; then
+            echo "Both plans are clean"
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "Both plans are clean again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          {
+            echo "The weekly drift check found resources in AWS that differ from \`infra/\`. A merge would set them back."
+            echo
+            echo "$changes"
+            echo
+            echo "The full plan is in the log of the latest check: $RUN_URL"
+            echo
+            echo "Revert the drift with a PR that touches \`infra/\` (its plan shows what will be set back, the merge"
+            echo "applies it), or change the code to match AWS ([ADR 0015]($REPO_URL/blob/main/docs/adr/0015-drift-check-with-the-plan-role.md))."
+            echo "This issue closes itself once both plans are clean."
+          } > body.md
+          if [ -z "$issue" ]; then
+            gh issue create --title "Drift: AWS differs from infra/" --label "$DRIFT_LABEL" --body-file body.md
+          elif [ "$(gh issue view "$issue" --json body --jq .body | grep '^- ')" != "$(grep '^- ' body.md)" ]; then
+            gh issue edit "$issue" --body-file body.md
+            gh issue comment "$issue" --body "The list of differences changed: $RUN_URL"
+          else
+            gh issue edit "$issue" --body-file body.md
+          fi
