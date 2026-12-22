@@ -1,6 +1,8 @@
 name: CI
 
 # Checks every pull request and every push to main.
+#   changes   which parts a pull request touches: backend and frontend run only when theirs changed (or this
+#             workflow did). Pushes to main always run both. A skipped job counts as passed for required checks.
 #   backend   clippy (warnings are errors) with and without the aws feature, and all tests, with Postgres for the
 #             #[sqlx::test] ones
 #   frontend  type check, tests and production build
@@ -29,7 +31,38 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Three dots: only what the PR changed since it branched off, not what main gained since
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "$files"
+          matches() { grep -qE "$1" <<< "$files" && echo true || echo false; }
+          workflow='^\.github/workflows/ci\.yml$'
+          echo "backend=$(matches "^(backend/|\.cargo/|Cargo\.(toml|lock)$)|$workflow")" >> "$GITHUB_OUTPUT"
+          echo "frontend=$(matches "^frontend/|$workflow")" >> "$GITHUB_OUTPUT"
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -67,6 +100,8 @@ jobs:
       - run: cargo test
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -87,9 +122,11 @@ jobs:
       - run: npm run build
 
   review:
-    needs: [backend, frontend]
-    # Pull requests from forks get no secrets, so only branches of this repo are reviewed.
+    needs: [changes, backend, frontend]
+    # Pull requests from forks get no secrets, so only branches of this repo are reviewed. A check skipped because
+    # its part didn't change doesn't block the review; a failed one does.
     if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') &&
       github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -131,7 +168,8 @@ jobs:
             You are the reviewer of this pull request, not its author. Review it as a careful senior engineer
             who sees it for the first time.
 
-            The build, clippy and all tests already passed, so don't repeat those checks.
+            The build, clippy and all tests of the parts this PR changes already passed, so don't repeat those
+            checks.
 
             1. Read the PR and its whole discussion (`gh pr view <n> --json title,body,comments,reviews`, and
                the inline review comments with exactly
