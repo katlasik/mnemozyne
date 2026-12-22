@@ -67,7 +67,7 @@ resource "aws_vpc_endpoint" "gateway" {
   tags = { Name = "${local.prefix}-${each.key}" }
 }
 
-# The app task. Its only inbound rule, from the API's VPC link, comes with API Gateway.
+# The app task. Its only inbound rule, from the API's VPC link, is in api.tf.
 resource "aws_security_group" "app" {
   name        = "${local.prefix}-app"
   description = "The app task: in only from the API's VPC link"
