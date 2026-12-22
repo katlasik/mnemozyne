@@ -50,7 +50,8 @@ ollama:
     set -euo pipefail
     if curl -sf http://localhost:11434/api/tags > /dev/null; then exit 0; fi
     echo "starting ollama serve (log in ollama.log)"
-    nohup ollama serve > ollama.log 2>&1 &
+    # the server leaves how long the model stays loaded to Ollama; 30 min instead of its default 5
+    OLLAMA_KEEP_ALIVE=30m nohup ollama serve > ollama.log 2>&1 &
     for _ in $(seq 1 20); do
       curl -sf http://localhost:11434/api/tags > /dev/null && exit 0
       sleep 0.5

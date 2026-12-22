@@ -7,6 +7,11 @@ use crate::{
     services::{BoxFuture, Judge},
 };
 
+/// Ollama's context window in tokens. Its default (4096) truncates the speech prompt (~5.4k tokens) to its last ~2k,
+/// dropping most of the instructions and leaving no prefix shared between calls to reuse. Bielik is trained on 8192.
+/// Every call must send the same value: a different one makes Ollama reload the model.
+const OLLAMA_NUM_CTX: u32 = 8192;
+
 pub struct HttpLlm {
     http: reqwest::Client,
     llm: Llm,
@@ -28,8 +33,9 @@ impl HttpLlm {
                     // thinking models would reason before the JSON, which only adds latency here
                     "think": false,
                     "stream": false,
-                    "keep_alive": "30m",
-                    "options": { "temperature": 0 }
+                    // no keep_alive: how long the model stays loaded is Ollama's setting (OLLAMA_KEEP_ALIVE; the
+                    // judge image keeps it loaded for good)
+                    "options": { "temperature": 0, "num_ctx": OLLAMA_NUM_CTX }
                 });
                 let resp = self.post_json(&format!("{url}/api/chat"), None, &body).await?;
                 resp["message"]["content"].as_str().context("missing message content")?.to_string()

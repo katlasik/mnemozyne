@@ -3,9 +3,9 @@
 
 locals {
   workers = ["whisper", "judge"]
-  # Longer than the slowest job; the clock starts only when a worker takes a job, and the judge takes jobs only once
-  # its model is loaded
-  job_visibility_timeout = 300
+  # Longer than the slowest job, a judge call that reads a whole prompt (WORKER_LLM_TIMEOUT in backend/src/main.rs,
+  # 600 s); the clock starts only when a worker takes a job, and the judge takes jobs only once its model is loaded
+  job_visibility_timeout = 660
   # The app gives up on a reply after 120 s, so older jobs are only warm-ups. Long enough for a cold worker to start.
   job_retention = 900
   # Up to 15 s of 16 kHz 16-bit PCM in base64 is about 640 KB, more than SQS's old 256 KiB default

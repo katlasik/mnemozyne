@@ -64,8 +64,12 @@ const MAX_REPORT_BYTES: usize = 8 * 1024 * 1024;
 /// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
 const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
-const HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-const HTTP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
+/// The judge worker's limit for one Ollama call. On the worker's 4 CPU cores Ollama reads a prompt at ~20 tokens/s, so
+/// a first full pass over the speech prompt (~5.4k tokens) takes 4-5 min before the answer is written. Shorter than
+/// the job queue's visibility timeout (infra/envs/test/queues.tf), so a job is never taken twice.
+const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
 /// How often the LLM warm-up is retried while the LLM does not answer.
 const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
@@ -211,7 +215,7 @@ async fn main() -> anyhow::Result<()> {
 
     ensure_piper(&config.piper_url, &config.piper_voice, &config.piper_python).await;
 
-    let http = http_client()?;
+    let http = http_client(HTTP_TIMEOUT)?;
     // with a job queue set, Whisper or the judge run in workers (ADR 0004) and this process only sends them jobs
     let queues = config.queues;
     let dispatcher = match (&queues.env, queues.reply_prefix()) {
@@ -343,7 +347,8 @@ async fn stop_requested() {
 }
 
 /// Worker mode (ADR 0005): answers the jobs on one queue with the services the server uses on one machine. The judge
-/// worker takes jobs only once its model is loaded, so a job's visibility timeout never covers the model loading.
+/// worker takes jobs only once its model is loaded and each prompt has been read once (`warm_up_prompts`), so a job's
+/// visibility timeout never covers the model loading and jobs reuse the prompts' processed beginnings.
 async fn work(config: Config) -> anyhow::Result<()> {
     let queues = config.queues;
     let reply_prefix = queues.reply_prefix().context("the environment (DEPLOY_ENV) is not set")?;
@@ -353,8 +358,9 @@ async fn work(config: Config) -> anyhow::Result<()> {
             (Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix }, queues.whisper_jobs)
         }
         _ => {
-            let judge = HttpLlm::new(http_client()?, config.llm);
+            let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm);
             warm_up_judge(&judge).await;
+            warm_up_prompts(&judge).await;
             (Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix }, queues.judge_jobs)
         }
     };
@@ -383,10 +389,10 @@ fn local_whisper(model: &str, beam: i32) -> anyhow::Result<Whisper> {
 
 /// The client for the LLM and Piper. Hosted LLMs can stall; a hung request would leave the player's answer waiting
 /// forever.
-fn http_client() -> anyhow::Result<reqwest::Client> {
+fn http_client(timeout: Duration) -> anyhow::Result<reqwest::Client> {
     reqwest::Client::builder()
         .connect_timeout(HTTP_CONNECT_TIMEOUT)
-        .timeout(HTTP_TIMEOUT)
+        .timeout(timeout)
         .build()
         .context("cannot build the HTTP client")
 }
@@ -492,10 +498,15 @@ async fn status_handler(State(state): State<Arc<AppState>>) -> Json<ServiceStatu
     Json(ServiceStatus { llm, speech: reachable(&state.piper_url).await })
 }
 
+/// The question the LLM warm-ups ask.
+fn probe_question() -> Question {
+    Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() }
+}
+
 /// Asks the judge a warm-up question until the LLM answers (loading its model on the way).
 /// Only the first failure is logged, so a stopped Ollama does not flood the log.
 async fn warm_up_judge(judge: &dyn Judge) {
-    let probe = Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
+    let probe = probe_question();
     for attempt in 1.. {
         match ask_judge(judge, &probe, "cztery").await {
             Ok(_) => {
@@ -507,6 +518,22 @@ async fn warm_up_judge(judge: &dyn Judge) {
         }
         tokio::time::sleep(LLM_RETRY).await;
     }
+}
+
+/// Has the LLM read the fact and speech prompts once (the judge prompt was read by `warm_up_judge`). Ollama keeps
+/// what it has processed of a prompt and reads only the part after what a new prompt shares with an earlier one;
+/// every prompt begins with its fixed instructions and ends with the text, so later calls process little more than
+/// the text. A failure is only logged: the first real call then reads the whole prompt.
+async fn warm_up_prompts(judge: &dyn Judge) {
+    let probe = probe_question();
+    let started = std::time::Instant::now();
+    if let Err(e) = llm_json::<Sentence>(judge, &fact_prompt(&probe), string_schema("sentence")).await {
+        eprintln!("fact prompt warm-up failed: {e:#}");
+    }
+    if let Err(e) = llm_json::<Speakable>(judge, &speakable_prompt(&probe.question), speakable_schema()).await {
+        eprintln!("speech prompt warm-up failed: {e:#}");
+    }
+    println!("prompts read in {:?}", started.elapsed());
 }
 
 /// 404 when the question is gone (e.g. deleted on the questions page mid-round).
