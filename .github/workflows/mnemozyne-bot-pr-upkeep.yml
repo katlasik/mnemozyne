@@ -7,7 +7,8 @@ name: mnemozyne-bot PR upkeep
 #     and its branch deleted. The bot's PRs stacked on that branch are first moved onto main, because GitHub closes
 #     PRs whose base branch is deleted through the API. If anyone else's PR is stacked on it, the branch is kept, so
 #     that PR stays open and its author decides where it goes.
-# PRs with merge conflicts are left to mnemozyne-bot.yml, whose hourly run has Claude resolve them.
+# PRs with merge conflicts are left to mnemozyne-bot.yml, whose whose scheduled sweep (half-hourly in office hours, hourly
+# otherwise) run has Claude resolve them.
 #
 # With the bot account set up (secret BOT_TOKEN), updates and merges are done as the bot. That matters for updates:
 # a push made with the workflow's own token doesn't start CI, so without BOT_TOKEN behind PRs are left alone
