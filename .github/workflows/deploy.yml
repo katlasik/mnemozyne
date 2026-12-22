@@ -2,8 +2,8 @@ name: Deploy test
 
 # Deploys each merge to main to test (ADR 0009, architecture.md "Build and deploy"): once the commit's images are in
 # ECR and the Terraform apply of the same commit has finished, it points the services at the commit's images and
-# uploads the frontend. Skipped until the AWS_ROLE_GITHUB_TEST and TEST_DISTRIBUTION_ID variables exist (README, "AWS
-# setup"). workflow_dispatch deploys the head of main again.
+# uploads the frontend. Skipped until the AWS_ROLE_GITHUB_TEST variable exists (README, "AWS setup").
+# workflow_dispatch deploys the head of main again.
 on:
   workflow_run:
     workflows: [Build images]
@@ -27,10 +27,10 @@ env:
   # The services; each one's task definition family is <cluster>-<service>, and a container's image mnemozyne/<name>
   SERVICES: app whisper judge
   REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
-  # infra/envs/test/frontend.tf: the bucket's name, the distribution (its distribution_id output), the assets prefix
+  # infra/envs/test/frontend.tf: the bucket's name, the parameter holding the distribution's id, the assets prefix
   # and the stale tag
   FRONTEND_BUCKET: mnemozyne-test-frontend-${{ vars.AWS_ACCOUNT_ID }}
-  DISTRIBUTION_ID: ${{ vars.TEST_DISTRIBUTION_ID }}
+  DISTRIBUTION_ID_PARAMETER: /mnemozyne-test/distribution-id
   ASSETS_PREFIX: assets/
   STALE_TAG: stale=true
   # Hashed assets never change; everything else (index.html, the files from frontend/public) is checked on every load
@@ -41,7 +41,7 @@ jobs:
   deploy:
     # github-test trusts only runs on main (infra/shared/github_roles.tf), and a failed build has no images to deploy
     if: >-
-      vars.AWS_ROLE_GITHUB_TEST != '' && vars.TEST_DISTRIBUTION_ID != '' && github.ref == 'refs/heads/main' &&
+      vars.AWS_ROLE_GITHUB_TEST != '' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -97,6 +97,12 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_GITHUB_TEST }}
           aws-region: ${{ vars.AWS_REGION }}
+      # Before anything changes, so a missing parameter (no apply of infra/envs/test yet) stops the deploy cleanly
+      - name: Read the distribution's id
+        if: steps.head.outputs.current == 'true'
+        run: |
+          id=$(aws ssm get-parameter --name "$DISTRIBUTION_ID_PARAMETER" --query Parameter.Value --output text)
+          echo "DISTRIBUTION_ID=$id" >> "$GITHUB_ENV"
       - name: Check that the commit's images exist
         if: steps.head.outputs.current == 'true'
         run: |
