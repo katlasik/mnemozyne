@@ -248,6 +248,13 @@ gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::$AWS_ACCOUNT_ID:r
 gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-apply"
 ```
 
+The deploy workflow also needs the CloudFront distribution's id. Set it once the first apply of `infra/envs/test`
+has run on `main` (its `distribution_id` output, also shown in the CloudFront console):
+
+```sh
+gh variable set TEST_DISTRIBUTION_ID      --body <distribution id>
+```
+
 Then, in the repository settings on GitHub (or with `gh api`), set up **branch protection on `main`**: require a
 pull request and a code owner review. This needs `.github/CODEOWNERS` (assigning `infra/`, `.github/workflows/`,
 `docs/adr/` and itself to the maintainer). Admin bypass stays on, because GitHub doesn't let you approve your own PR.

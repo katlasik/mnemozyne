@@ -101,6 +101,12 @@ resource "aws_iam_role_policy" "github_test" {
         Resource = "*"
       },
       {
+        # describe-task-definition --include TAGS reads the tags with it
+        Effect   = "Allow"
+        Action   = ["ecs:ListTagsForResource"]
+        Resource = "arn:aws:ecs:${local.region}:${local.account_id}:task-definition/${local.test_prefix}-*"
+      },
+      {
         # Registering a task definition with tags also tags it
         Effect    = "Allow"
         Action    = ["ecs:TagResource"]

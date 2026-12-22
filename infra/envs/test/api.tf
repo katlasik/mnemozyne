@@ -1,5 +1,5 @@
 # The API (ADR 0011): an HTTP API that reaches the app task through a VPC link and the address Cloud Map holds for it.
-# CloudFront sends /api/* here (step 6); the API's own URL works too and bypasses CloudFront.
+# CloudFront sends /api/* here (frontend.tf); the API's own URL works too and bypasses CloudFront.
 
 locals {
   # ADR 0011: what the public can cost is capped by these and by max_workers (scaling.tf)
