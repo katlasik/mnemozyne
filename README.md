@@ -216,8 +216,9 @@ exists, so running it again is safe, and it prints the values you need for step 
   through Lambda, to read Lambda environment variables: without them its plans would want to add the variables on
   every run and differ from the apply's plan. If you ran the script before this exception existed, run it again once.
   **Limit:** it can read
-  the Terraform state, so keep secrets out of the state. (If a plan later needs to read a non-secret parameter,
-  loosen the deny for that path in a reviewed change.)
+  the Terraform state, so keep secrets out of the state. The deny on SSM has one exception, test's
+  `/mnemozyne-test/distribution-id` (not a secret), so plans can refresh it; if you ran the script before it existed,
+  run it again once. Further non-secret parameters get the same exception in a reviewed change.
 - **`terraform-apply`** creates and changes everything, so it trusts only runs on `main`. It has
   `AdministratorAccess`, broad on purpose for the first apply: Terraform has to create IAM roles, a VPC, ECS,
   API Gateway, CloudFront and more. It is safe only because of that trust policy; narrowing it can come later as a
@@ -247,16 +248,11 @@ export AWS_ACCOUNT_ID=<account id>
 gh variable set AWS_REGION                --body eu-north-1
 gh variable set AWS_ACCOUNT_ID            --body "$AWS_ACCOUNT_ID"
 gh variable set TF_STATE_BUCKET           --body mnemozyne-tfstate
-gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-plan"
-gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/terraform-apply"
+gh variable set AWS_ROLE_TERRAFORM_PLAN   --body "arn:aws:iam::${AWS_ACCOUNT_ID}:role/terraform-plan"
+gh variable set AWS_ROLE_TERRAFORM_APPLY  --body "arn:aws:iam::${AWS_ACCOUNT_ID}:role/terraform-apply"
 ```
 
-The deploy workflow also needs the CloudFront distribution's id. Set it once the first apply of `infra/envs/test`
-has run on `main` (its `distribution_id` output, also shown in the CloudFront console):
-
-```sh
-gh variable set TEST_DISTRIBUTION_ID      --body <distribution id>
-```
+The braces around `AWS_ACCOUNT_ID` matter in zsh, which would otherwise read `:r` as a modifier and drop it.
 
 Then, in the repository settings on GitHub (or with `gh api`), set up **branch protection on `main`**: require a
 pull request and a code owner review. This needs `.github/CODEOWNERS` (assigning `infra/`, `.github/workflows/`,
@@ -275,7 +271,7 @@ database password, is created and kept by RDS in Secrets Manager; nobody sets it
 
 After that, every merge to `main` reaches test by itself: the `Terraform` workflow applies `infra/shared`, then
 `infra/envs/test`; `Build images` pushes the four images tagged with the commit's sha; and `Deploy test` waits for both,
-points the services at those images and uploads the frontend. The first time, three of the variables they need only
+points the services at those images and uploads the frontend. The first time, two of the variables they need only
 exist after an apply, so it takes these steps once:
 
 1. **Merge to `main`.** The Terraform apply creates ECR, the roles `github-build` and `github-test`, and test. Its
@@ -284,12 +280,11 @@ exist after an apply, so it takes these steps once:
    `github_test_role_arn`):
 
    ```sh
-   gh variable set AWS_ROLE_GITHUB_BUILD     --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
-   gh variable set AWS_ROLE_GITHUB_TEST      --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
+   gh variable set AWS_ROLE_GITHUB_BUILD     --body "arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-build"
+   gh variable set AWS_ROLE_GITHUB_TEST      --body "arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-test"
    ```
 
-3. **Set `TEST_DISTRIBUTION_ID`** as in [step 3](#3-github-repository-settings).
-4. **Build and deploy:** `gh workflow run build.yml --ref main`. When it succeeds, `Deploy test` starts on its own
+3. **Build and deploy:** `gh workflow run build.yml --ref main`. When it succeeds, `Deploy test` starts on its own
    and runs the app and the workers on the new images. The first build takes a while: the `judge` image bakes in
    Bielik 4.5B.
 
@@ -297,7 +292,8 @@ exist after an apply, so it takes these steps once:
 Terraform apply's log, or run:
 
 ```sh
-aws cloudfront get-distribution --id "$(gh variable get TEST_DISTRIBUTION_ID)" \
+aws cloudfront get-distribution \
+  --id "$(aws ssm get-parameter --name /mnemozyne-test/distribution-id --query Parameter.Value --output text)" \
   --query 'Distribution.DomainName' --output text
 ```
 

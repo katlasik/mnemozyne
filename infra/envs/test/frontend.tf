@@ -192,7 +192,16 @@ resource "aws_cloudfront_distribution" "main" {
   }
 }
 
-# What the deploy (.github/workflows/deploy.yml) needs here; the role itself and its ECS permissions are in infra/shared
+# The deploy (.github/workflows/deploy.yml) reads the distribution's id here for its invalidations, so no repository
+# variable has to be set by hand and a recreated distribution needs no step. Not a secret: the plan role may read
+# exactly this parameter (scripts/bootstrap-aws.sh), as the name there must match.
+resource "aws_ssm_parameter" "distribution_id" {
+  name  = "/${local.prefix}/distribution-id"
+  type  = "String"
+  value = aws_cloudfront_distribution.main.id
+}
+
+# What the deploy needs here; the role itself and its ECS permissions are in infra/shared
 data "aws_iam_role" "github_test" {
   name = "github-test"
 }
@@ -219,6 +228,11 @@ resource "aws_iam_role_policy" "github_test_frontend" {
         Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
         Resource = aws_cloudfront_distribution.main.arn
       },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = aws_ssm_parameter.distribution_id.arn
+      },
     ]
   })
 }
@@ -231,9 +245,4 @@ output "url" {
 output "frontend_bucket" {
   description = "Where the deploy uploads the built frontend"
   value       = aws_s3_bucket.frontend.id
-}
-
-output "distribution_id" {
-  description = "Set as the TEST_DISTRIBUTION_ID repository variable, for the deploy's invalidations"
-  value       = aws_cloudfront_distribution.main.id
 }
