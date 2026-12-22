@@ -4,8 +4,11 @@ name: mnemozyne-bot PR upkeep
 # asking Claude anything. PRs opened by anyone else are never updated or merged. Without BOT_USER it does nothing:
 #   - a PR behind main gets main merged in (GitHub's "Update branch"), so it's tested against the current main
 #   - a ready PR that the maintainer approved, with the required checks passed and no conflicts, is squash-merged
-#     and its branch deleted
-# PRs with merge conflicts are left to mnemozyne-bot.yml, whose hourly run has Claude resolve them.
+#     and its branch deleted. The bot's PRs stacked on that branch are first moved onto main, because GitHub closes
+#     PRs whose base branch is deleted through the API. If anyone else's PR is stacked on it, the branch is kept, so
+#     that PR stays open and its author decides where it goes.
+# PRs with merge conflicts are left to mnemozyne-bot.yml, whose whose scheduled sweep (half-hourly in office hours, hourly
+# otherwise) run has Claude resolve them.
 #
 # With the bot account set up (secret BOT_TOKEN), updates and merges are done as the bot. That matters for updates:
 # a push made with the workflow's own token doesn't start CI, so without BOT_TOKEN behind PRs are left alone
@@ -46,6 +49,26 @@ jobs:
             echo "No bot account (variable BOT_USER), so no PR is the bot's: nothing to do"
             exit 0
           fi
+          main=main
+          # Deletes the branch of a merged PR, after moving the bot's PRs based on it onto main. Keeps the branch
+          # if any other PR is still based on it (someone else's, or one that couldn't be moved).
+          delete_merged_branch() {
+            local branch=$1 keep=false m author
+            while read -r m author; do
+              [ -n "$m" ] || continue
+              if [ "$author" = "$BOT_USER" ] && gh pr edit "$m" --repo "$GITHUB_REPOSITORY" --base "$main"; then
+                echo "#$m: moved from $branch onto $main"
+              else
+                echo "#$m (by $author) is still based on $branch, so the branch is kept"
+                keep=true
+              fi
+            done <<< "$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --base "$branch" --limit 100 \
+              --json number,author --jq '.[] | "\(.number) \(.author.login)"')"
+            if [ "$keep" = "false" ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" --silent \
+                && echo "$branch: deleted" || echo "$branch: not deleted (already gone?)"
+            fi
+          }
           prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --author "$BOT_USER" \
             --json number,isDraft --jq '.[] | select(.isDraft | not) | .number')
           for n in $prs; do
@@ -63,7 +86,12 @@ jobs:
               CLEAN)
                 # CLEAN: no conflicts and every required check and review rule satisfied
                 if [ "$decision" = "APPROVED" ]; then
-                  gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --squash --delete-branch && echo "#$n: merged"
+                  head=$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
+                  # Not --delete-branch: GitHub would close the PRs stacked on the branch instead of moving them
+                  if gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --squash; then
+                    echo "#$n: merged"
+                    delete_merged_branch "$head"
+                  fi
                 fi
                 ;;
               DIRTY)
