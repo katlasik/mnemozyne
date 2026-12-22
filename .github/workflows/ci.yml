@@ -2,7 +2,8 @@ name: CI
 
 # Checks every pull request and every push to main.
 #   changes   which parts a pull request touches: backend and frontend run only when theirs changed (or this
-#             workflow did). Pushes to main always run both. A skipped job counts as passed for required checks.
+#             workflow did). Pushes to main, and PRs whose changes job failed, run both. A skipped job counts
+#             as passed for required checks.
 #   backend   clippy (warnings are errors) with and without the aws feature, and all tests, with Postgres for the
 #             #[sqlx::test] ones
 #   frontend  type check, tests and production build
@@ -58,9 +59,9 @@ jobs:
 
   backend:
     needs: changes
-    # changes runs only on PRs; a push to main checks everything
+    # changes runs only on PRs, so a push to main checks everything; so does a PR whose changes job failed
     if: >-
-      !cancelled() && (github.event_name == 'push' || needs.changes.outputs.backend == 'true')
+      !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -100,7 +101,7 @@ jobs:
   frontend:
     needs: changes
     if: >-
-      !cancelled() && (github.event_name == 'push' || needs.changes.outputs.frontend == 'true')
+      !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
