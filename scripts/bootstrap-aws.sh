@@ -53,7 +53,8 @@ create_role() {
 }
 
 # terraform-plan: pull request runs and the weekly drift check on main (ADR 0015); read-only (but it can read the
-# state), only this repository's pull_request and main tokens
+# state), only this repository's pull_request and main tokens. It may decrypt only through Lambda, so it sees Lambda
+# environment variables (not secrets; they are in the state anyway) and plans them like the apply role does.
 cat > "$work/plan-trust.json" <<JSON
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow",
  "Principal":{"Federated":"$OIDC_ARN"},
@@ -68,8 +69,12 @@ cat > "$work/plan-policy.json" <<JSON
  {"Effect":"Allow","Action":["s3:PutObject","s3:DeleteObject"],
   "Resource":"arn:aws:s3:::$STATE_BUCKET/*.tflock"},
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$STATE_BUCKET"},
- {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","ssm:GetParameterHistory","kms:Decrypt","secretsmanager:GetSecretValue","secretsmanager:BatchGetSecretValue"],
-  "Resource":"*"}]}
+ {"Effect":"Allow","Action":"kms:Decrypt","Resource":"*",
+  "Condition":{"StringEquals":{"kms:ViaService":"lambda.$AWS_REGION.amazonaws.com"}}},
+ {"Effect":"Deny","Action":["ssm:GetParameter","ssm:GetParameters","ssm:GetParametersByPath","ssm:GetParameterHistory","secretsmanager:GetSecretValue","secretsmanager:BatchGetSecretValue"],
+  "Resource":"*"},
+ {"Effect":"Deny","Action":"kms:Decrypt","Resource":"*",
+  "Condition":{"StringNotEquals":{"kms:ViaService":"lambda.$AWS_REGION.amazonaws.com"}}}]}
 JSON
 create_role terraform-plan "$work/plan-trust.json"
 aws iam attach-role-policy --role-name terraform-plan --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess
