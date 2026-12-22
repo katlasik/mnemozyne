@@ -27,7 +27,8 @@ resource "aws_db_instance" "main" {
   multi_az               = false
   port                   = local.postgres_port
 
-  backup_retention_period    = 7
+  # The account's free plan allows at most 1 day of automated backups (ADR 0019)
+  backup_retention_period    = 1
   auto_minor_version_upgrade = true
 
   # The questions are added by hand and live only here: keep a snapshot if the instance is ever deleted, and make

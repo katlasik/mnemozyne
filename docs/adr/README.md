@@ -19,7 +19,7 @@ the git history.
 | [0007](0007-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted (amended by [0017](0017-judge-model-bielik-in-the-image.md)) |
 | [0008](0008-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
 | [0009](0009-test-environment.md) | One environment, test: always on, deployed on every merge | Accepted (amended by [0014](0014-fargate-spot.md), [0017](0017-judge-model-bielik-in-the-image.md)) |
-| [0010](0010-test-database-on-rds.md) | Test's database is RDS PostgreSQL; the app starts with no questions | Accepted |
+| [0010](0010-test-database-on-rds.md) | Test's database is RDS PostgreSQL; the app starts with no questions | Accepted (amended by [0019](0019-one-day-of-rds-backups.md)) |
 | [0011](0011-entry-point-and-frontend.md) | Entry point: CloudFront for the frontend, API Gateway for the API; no password | Accepted (amended by [0018](0018-accounts-on-test.md)) |
 | [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md)) |
 | [0013](0013-judge-model-qwen4-from-s3.md) | Judge with qwen4, kept in S3 instead of the image | Superseded by [0017](0017-judge-model-bielik-in-the-image.md) |
@@ -28,3 +28,4 @@ the git history.
 | [0016](0016-question-reports-in-postgres.md) | Keep players' reports about questions in Postgres | Accepted |
 | [0017](0017-judge-model-bielik-in-the-image.md) | Judge with Bielik 4.5B, baked into the judge image | Accepted |
 | [0018](0018-accounts-on-test.md) | Accounts on test: open registration, secure cookie, logins end on restart | Accepted |
+| [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
