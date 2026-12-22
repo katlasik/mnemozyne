@@ -180,9 +180,9 @@ WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
 ## AWS setup (once, before the first deploy)
 
 How the test environment runs on AWS: [`docs/architecture.md`](docs/architecture.md); infrastructure changes:
-[ADR 0012](docs/adr/0012-infrastructure-through-github-actions.md). Nothing here is deployed yet: this is what to
-prepare so the workflows find everything they need. Terraform never runs from a laptop and no AWS keys are stored in
-GitHub; the workflows sign in with OIDC.
+[ADR 0012](docs/adr/0012-infrastructure-through-github-actions.md). Steps 1 to 4 prepare what the workflows need
+before anything is applied; step 5 is the first deploy and step 6 the first questions. Terraform never runs from a
+laptop and no AWS keys are stored in GitHub; the workflows sign in with OIDC.
 
 The names below (variables, roles, bucket) are the ones the workflows and Terraform use. Change one only together
 with the code.
@@ -260,6 +260,46 @@ Test is public, so there is no password to set up ([ADR 0011](docs/adr/0011-entr
 server's settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS: the judge is a
 local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task roles. The one secret, the
 database password, is created and kept by RDS in Secrets Manager; nobody sets it by hand.
+
+### 5. First deploy
+
+After that, every merge to `main` reaches test by itself: the `Terraform` workflow applies `infra/shared`, then
+`infra/envs/test`; `Build images` pushes the four images tagged with the commit's sha; and `Deploy test` waits for both,
+points the services at those images and uploads the frontend. The first time, three of the variables they need only
+exist after an apply, so it takes these steps once:
+
+1. **Merge to `main`.** The Terraform apply creates ECR, the roles `github-build` and `github-test`, and test. Its
+   services point at a tag that is never pushed, so no task runs yet. `Build images` and `Deploy test` skip themselves.
+2. **Give the build and the deploy their roles**, made by `infra/shared` (its outputs `github_build_role_arn` and
+   `github_test_role_arn`):
+
+   ```sh
+   gh variable set AWS_ROLE_GITHUB_BUILD     --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-build"
+   gh variable set AWS_ROLE_GITHUB_TEST      --body "arn:aws:iam::$AWS_ACCOUNT_ID:role/github-test"
+   ```
+
+3. **Set `TEST_DISTRIBUTION_ID`** as in [step 3](#3-github-repository-settings).
+4. **Build and deploy:** `gh workflow run build.yml --ref main`. When it succeeds, `Deploy test` starts on its own
+   and runs the app and the workers on the new images. The first build takes a while: the `judge` image bakes in
+   Bielik 4.5B.
+
+**Test's URL** is the `url` output of `infra/envs/test`, `https://<id>.cloudfront.net`. It is printed at the end of the
+Terraform apply's log, or run:
+
+```sh
+aws cloudfront get-distribution --id "$(gh variable get TEST_DISTRIBUTION_ID)" \
+  --query 'Distribution.DomainName' --output text
+```
+
+The first game after a while takes longer: Whisper and the judge scale from zero and the judge loads its model before
+it takes a job. They go back to zero when idle.
+
+### 6. First questions
+
+Test starts with no questions, as locally ([Questions](#questions)). Open test's URL, log in as
+`admin@mnemozyne.local` (ask the maintainer for the password) and add them on `/questions`. They are kept in RDS, so
+deploys don't lose them. Logins end with every deploy and every Fargate Spot replacement, because test has no fixed
+`JWT_SECRET` ([ADR 0018](docs/adr/0018-accounts-on-test.md)): just log in again.
 
 ## Claude on GitHub
 
