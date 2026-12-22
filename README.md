@@ -212,7 +212,10 @@ exists, so running it again is safe, and it prints the values you need for step 
   `main` (fork PRs get no AWS access). If you ran the script before the drift check existed, run it again once so the
   role also trusts `main` ([ADR 0015](docs/adr/0015-drift-check-with-the-plan-role.md)). It
   may read the state bucket but write only `*.tflock` lock files, never the state itself. An explicit deny keeps PR
-  code from reading SecureString values even though `ReadOnlyAccess` would otherwise allow it. **Limit:** it can read
+  code from reading SecureString values even though `ReadOnlyAccess` would otherwise allow it. It may decrypt only
+  through Lambda, to read Lambda environment variables: without them its plans would want to add the variables on
+  every run and differ from the apply's plan. If you ran the script before this exception existed, run it again once.
+  **Limit:** it can read
   the Terraform state, so keep secrets out of the state. (If a plan later needs to read a non-secret parameter,
   loosen the deny for that path in a reviewed change.)
 - **`terraform-apply`** creates and changes everything, so it trusts only runs on `main`. It has

@@ -91,6 +91,8 @@ resource "aws_lambda_function" "cleanup" {
   source_code_hash = data.archive_file.cleanup.output_base64sha256
   timeout          = local.cleanup_timeout
 
+  # Not secret. terraform-plan reads them by decrypting through Lambda (scripts/bootstrap-aws.sh); without that,
+  # PR plans would want to add them every time and the apply would refuse the merged plan.
   environment {
     variables = {
       CLUSTER         = aws_ecs_cluster.main.name
