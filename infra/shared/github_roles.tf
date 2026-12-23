@@ -1,6 +1,7 @@
-# Roles the build and deploy workflows sign in as with GitHub OIDC (ADR 0012). The OIDC provider and the Terraform
-# roles come from scripts/bootstrap-aws.sh. Both roles trust only runs on main (pushes and workflow_dispatch), and
-# the jobs using them must not set a GitHub environment: that changes the token's sub claim to environment:<name>.
+# Roles the workflows sign in as with GitHub OIDC (ADR 0012). The OIDC provider and the Terraform roles come from
+# scripts/bootstrap-aws.sh. The build and deploy roles trust only runs on main (pushes and workflow_dispatch), and the
+# jobs using them must not set a GitHub environment: that changes the token's sub claim to environment:<name>. The
+# bot's read-only role trusts only its environment (ADR 0021).
 
 locals {
   # Start of the OIDC token's sub claim: GitHub's immutable subject (owner and repository ids after the names), the
@@ -9,8 +10,10 @@ locals {
   github_oidc_host  = "token.actions.githubusercontent.com"
   account_id        = data.aws_caller_identity.current.account_id
   region            = data.aws_region.current.region
-  # Prefix of the test environment's names (infra/envs/test): its ECS cluster, services and roles
+  # Prefix of the test environment's names (infra/envs/test): its ECS cluster, services, queues, alarms and roles
   test_prefix = "mnemozyne-test"
+  # The GitHub environment the bot's job runs in on main; the maintainer limits it to the main branch (ADR 0021)
+  bot_environment = "bot-aws-read"
 }
 
 data "aws_caller_identity" "current" {}
@@ -135,6 +138,100 @@ resource "aws_iam_role_policy" "github_test" {
   })
 }
 
+data "aws_iam_policy_document" "github_bot" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [data.aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.github_oidc_host}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.github_oidc_host}:sub"
+      values   = ["${local.github_sub_prefix}:environment:${local.bot_environment}"]
+    }
+  }
+}
+
+# Lets the bot read test's logs, services, queues and alarms while debugging (ADR 0021). Read only: no secrets,
+# parameters, buckets or tables, and no write action.
+resource "aws_iam_role" "github_bot_read" {
+  name               = "github-bot-read"
+  assume_role_policy = data.aws_iam_policy_document.github_bot.json
+}
+
+resource "aws_iam_role_policy" "github_bot_read" {
+  name = "read-test"
+  role = aws_iam_role.github_bot_read.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # Test's task logs and the cleanup Lambda's (/aws/lambda/mnemozyne-test-cleanup)
+        Effect = "Allow"
+        Action = [
+          "logs:DescribeLogStreams",
+          "logs:FilterLogEvents",
+          "logs:GetLogEvents",
+          "logs:StartQuery",
+        ]
+        Resource = [
+          "arn:aws:logs:${local.region}:${local.account_id}:log-group:/ecs/${local.test_prefix}/*",
+          "arn:aws:logs:${local.region}:${local.account_id}:log-group:/aws/lambda/${local.test_prefix}-*",
+        ]
+      },
+      {
+        # Don't support resource-level permissions
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:GetMetricData",
+          "logs:DescribeLogGroups",
+          "logs:GetQueryResults",
+          "logs:StopQuery",
+          "sqs:ListQueues",
+        ]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeServices"]
+        Resource = "arn:aws:ecs:${local.region}:${local.account_id}:service/${local.test_prefix}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeTasks"]
+        Resource = "arn:aws:ecs:${local.region}:${local.account_id}:task/${local.test_prefix}/*"
+      },
+      {
+        Effect    = "Allow"
+        Action    = ["ecs:ListTasks"]
+        Resource  = "*"
+        Condition = { ArnEquals = { "ecs:cluster" = "arn:aws:ecs:${local.region}:${local.account_id}:cluster/${local.test_prefix}" } }
+      },
+      {
+        # The job queues, their dead-letter queue and the app tasks' reply queues
+        Effect   = "Allow"
+        Action   = ["sqs:GetQueueAttributes"]
+        Resource = "arn:aws:sqs:${local.region}:${local.account_id}:${local.test_prefix}-*"
+      },
+      {
+        # The scaling alarms
+        Effect   = "Allow"
+        Action   = ["cloudwatch:DescribeAlarms"]
+        Resource = "arn:aws:cloudwatch:${local.region}:${local.account_id}:alarm:${local.test_prefix}-*"
+      },
+    ]
+  })
+}
+
 output "github_build_role_arn" {
   description = "Set as the AWS_ROLE_GITHUB_BUILD repository variable"
   value       = aws_iam_role.github_build.arn
@@ -143,4 +240,9 @@ output "github_build_role_arn" {
 output "github_test_role_arn" {
   description = "Set as the AWS_ROLE_GITHUB_TEST repository variable"
   value       = aws_iam_role.github_test.arn
+}
+
+output "github_bot_read_role_arn" {
+  description = "Set as the AWS_ROLE_GITHUB_BOT_READ repository variable"
+  value       = aws_iam_role.github_bot_read.arn
 }
