@@ -24,48 +24,23 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 7. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
 8. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
 9. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
-10. W przypadku nazw własnych literę "c" w nazwie najczęściej wymawiamy jako "k".
-11. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
+10. Słowo ze słownika wymowy (<pronunciation_dictionary>) zapisz zawsze tak, jak podaje "pronunciation" — ten zapis ma pierwszeństwo przed regułami powyżej. Dotyczy to też odmienionych form: zapisz rdzeń dokładnie tak jak w "pronunciation", litera po literze, bez żadnej własnej zmiany (l zostaje l, nie zamieniaj go na ł), i dopisz tylko tę polską końcówkę odmiany, która stoi w tekście (popcornu → popkornu, popcornem → popkornem). Każde wystąpienie słowa w tekście zamień osobno, także formę podstawową. Takie słowo też wpisz do "names".
 </instructions>
 
 <pronunciation_dictionary>
-    <entry>
-        <word>popcorn</word>
-        <pronunciation>popkorn</pronunciation>
-    </entry>
-    <entry>
-        <word>The Beatles</word>
-        <pronunciation>de biitls</pronunciation>
-    </entry>
-    <entry>
-        <word>Montmartre</word>
-        <pronunciation>monmatr</pronunciation>
-    </entry>
-    <entry>
-        <word>carmen</word>
-        <pronunciation>karmen</pronunciation>
-    </entry>
-    <entry>
-        <word>Marshall</word>
-        <pronunciation>Marszal</pronunciation>
-    </entry>
-    <entry>
-        <word>Marshalla</word>
-        <pronunciation>Marszala</pronunciation>
-    </entry>
-    <entry>
-        <word>Dracula</word>
-        <pronunciation>Drakula</pronunciation>
-    </entry>
-    <entry>
-        <word>Rosemary</word>
-        <pronunciation>Rozmary</pronunciation>
-    </entry>
+<entry><word>popcorn</word><pronunciation>popkorn</pronunciation></entry>
+<entry><word>The Beatles</word><pronunciation>de biitls</pronunciation></entry>
+<entry><word>Montmartre</word><pronunciation>monmatr</pronunciation></entry>
+<entry><word>carmen</word><pronunciation>karmen</pronunciation></entry>
+<entry><word>Marshall</word><pronunciation>Marszal</pronunciation></entry>
+<entry><word>Marshalla</word><pronunciation>Marszala</pronunciation></entry>
+<entry><word>Dracula</word><pronunciation>Drakula</pronunciation></entry>
+<entry><word>Rosemary</word><pronunciation>Rozmary</pronunciation></entry>
 </pronunciation_dictionary>
 
 <json>
-    <description>Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian). Potem "text": cały przepisany tekst, w którym nazwy mają zapis z "spoken":</description>
-    <format>{"names": [{"word": "Australii", "spoken": "Australii"}, {"word": "Canberra", "spoken": "Kanberra"}], "text": "Stolica Australii to Kanberra?"}</format>
+Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian). Potem "text": cały przepisany tekst, w którym nazwy mają zapis z "spoken":
+{"names": [{"word": "Australii", "spoken": "Australii"}, {"word": "Canberra", "spoken": "Kanberra"}], "text": "Stolica Australii to Kanberra?"}
 </json>
 
 <examples>
