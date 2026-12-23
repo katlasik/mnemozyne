@@ -334,6 +334,20 @@ The workflows tell the bot's PRs from everyone else's by their author (`BOT_USER
 PRs opened by the bot are updated, merged once approved or have their conflicts resolved automatically. Without
 `BOT_USER`, none are.
 
+To let the bot read test's logs, ECS services, queues and alarms while it debugs
+([ADR 0021](docs/adr/0021-bot-reads-test-logs.md)), once the Terraform apply has made the `github-bot-read` role
+(output `github_bot_read_role_arn` of `infra/shared`), create the environment its runs on `main` use, limited to
+`main`, and set the role's variable:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/bot-aws-read' \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/bot-aws-read/deployment-branch-policies' -f name=main -f type=branch
+gh variable set AWS_ROLE_GITHUB_BOT_READ --body "arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-bot-read"
+```
+
+Without the variable the bot runs as before, with no AWS access.
+
 ## Branch names
 
 Every branch, whether a person, the bot or Claude working locally makes it, is named `<type>/<description>`, with

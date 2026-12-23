@@ -160,6 +160,9 @@ jobs:
       group: mnemozyne-bot-${{ matrix.target.number }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # Runs on main (comments, the sweep, dispatches) get read-only AWS access to test (ADR 0021): the role trusts only
+    # this environment, which is limited to main. Runs started by a PR review run the PR's workflow, so they get none.
+    environment: ${{ github.ref == 'refs/heads/main' && 'bot-aws-read' || '' }}
     # Claude's own limit is on its step, so the steps below still get time to record a failed run.
     timeout-minutes: 125
     # The hooks in .claude/settings.json run the tests before `git push` and everything CI runs before
@@ -251,6 +254,13 @@ jobs:
           echo "existing branch: ${name:-none}"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
+      # Right before Claude, so nothing else in the job holds the credentials; skipped until the role's variable is set
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: github.ref == 'refs/heads/main' && vars.AWS_ROLE_GITHUB_BOT_READ != ''
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_GITHUB_BOT_READ }}
+          aws-region: ${{ vars.AWS_REGION }}
+
       - id: claude
         uses: anthropics/claude-code-action@v1
         timeout-minutes: 120
@@ -265,7 +275,7 @@ jobs:
           exclude_comments_by_actor: "*[bot]"
           claude_args: >-
             --max-turns 160
-            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(.github/scripts/review-threads.sh:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*)"
+            --allowedTools "Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(.github/scripts/review-threads.sh:*),Bash(gh pr create:*),Bash(gh pr ready:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git checkout:*),Bash(git switch:*),Bash(git fetch:*),Bash(git pull:*),Bash(cargo:*),Bash(npm:*),Bash(npx:*),Bash(just:*),Bash(aws logs filter-log-events:*),Bash(aws logs get-log-events:*),Bash(aws logs describe-log-streams:*),Bash(aws logs describe-log-groups:*),Bash(aws logs start-query:*),Bash(aws logs get-query-results:*),Bash(aws logs stop-query:*),Bash(aws ecs describe-services:*),Bash(aws ecs list-tasks:*),Bash(aws ecs describe-tasks:*),Bash(aws sqs list-queues:*),Bash(aws sqs get-queue-attributes:*),Bash(aws cloudwatch describe-alarms:*),Bash(aws cloudwatch get-metric-data:*)"
           prompt: |
             REPO: ${{ github.repository }}
             NUMBER: ${{ matrix.target.number }}
