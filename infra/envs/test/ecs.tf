@@ -1,5 +1,5 @@
 # Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API and Piper) and the Whisper and
-# judge workers, which scale between 0 and max_workers on their job queues (scaling.tf, ADR 0004).
+# judge workers, which scale between min_workers and max_workers on their job queues (scaling.tf, ADR 0004, 0020).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
@@ -206,8 +206,8 @@ resource "aws_ecs_service" "worker" {
   name            = each.key
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.worker[each.key].arn
-  # Started by the scaling alarms (scaling.tf)
-  desired_count = 0
+  # ADR 0020: always running; the scaling alarms add tasks above this (scaling.tf)
+  desired_count = local.min_workers
 
   capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
