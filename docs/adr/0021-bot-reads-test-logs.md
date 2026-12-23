@@ -40,4 +40,4 @@ repository is public, and logs contain players' answers and network addresses.
 - The IAM role is the limit: a prompt injection through a log line can read test's logs and metrics, nothing else.
 - Every bot run on `main` shows up as a deployment to `bot-aws-read` in the repository's environments.
 - One-time setup after the apply: create the environment with a `main`-only branch rule and set the repository
-  variable `AWS_ROLE_GITHUB_BOT_READ` (README, "AWS setup"). Until the variable is set, the bot runs without AWS access.
+  variable `AWS_ROLE_GITHUB_BOT_READ` (README, "Claude on GitHub"). Until the variable is set, the bot runs without AWS access.
