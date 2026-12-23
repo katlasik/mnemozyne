@@ -13,7 +13,7 @@ the git history.
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted |
 | [0003](0003-ecs-fargate-in-eu-north-1.md) | Run on ECS Fargate (ARM) in eu-north-1, with Whisper and the judge scaling to zero | Accepted |
-| [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS, with the audio inline and a reply queue per app task | Accepted |
+| [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS, with the audio inline and a reply queue per app task | Accepted (amended by [0020](0020-workers-always-on.md)) |
 | [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md)) |
 | [0006](0006-whisper-on-the-server.md) | Run Whisper on the server: large-v3-turbo on a 4 vCPU worker | Accepted |
 | [0007](0007-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted (amended by [0017](0017-judge-model-bielik-in-the-image.md)) |
@@ -29,3 +29,4 @@ the git history.
 | [0017](0017-judge-model-bielik-in-the-image.md) | Judge with Bielik 4.5B, baked into the judge image | Accepted |
 | [0018](0018-accounts-on-test.md) | Accounts on test: open registration, secure cookie, logins end on restart | Accepted |
 | [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
+| [0020](0020-workers-always-on.md) | Keep one Whisper and one judge task running all the time | Accepted |

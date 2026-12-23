@@ -59,8 +59,8 @@ flowchart LR
 
   A -- jobs --> QW[[whisper-jobs]]
   A -- jobs --> QJ[[judge-jobs]]
-  QW --> W["Whisper worker<br/>0..N"]
-  QJ --> J["judge worker<br/>Ollama + Bielik, 0..N"]
+  QW --> W["Whisper worker<br/>1..N"]
+  QJ --> J["judge worker<br/>Ollama + Bielik, 1..N"]
   W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
   R --> A
@@ -81,9 +81,9 @@ flowchart LR
 | **SQS job queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
-| **Whisper worker** | ECS service, 0..N tasks of 4 vCPU / 8 GB, model in the image | [0006](adr/0006-whisper-on-the-server.md) |
-| **Judge worker** | ECS service, 0..N tasks of 4 vCPU / 16 GB: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md) |
-| **CloudWatch alarms** | Scale each worker from 0 when jobs wait, back to 0 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **Whisper worker** | ECS service, 1..N tasks of 4 vCPU / 8 GB, one always running, model in the image | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md) |
+| **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md) |
+| **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
