@@ -67,7 +67,7 @@ impl Preparer {
             waiting.drain(..).partition(|prep| round.contains(prep));
         *waiting = rest;
         for prep in round.into_iter().rev() {
-            // known but not waiting: being prepared now
+            // known but no longer waiting: being prepared now, so not queued again
             if moved.contains(&prep) || known.insert(prep.clone()) {
                 waiting.push_front(prep);
             }
