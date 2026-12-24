@@ -53,7 +53,8 @@ export interface GameDetails {
 
 /**
  * A failed request, with its HTTP status (0: the server could not be reached) and the `error` code from
- * the response body when the server sent one (409: `email_taken` or `name_taken`; 401: `wrong_password`).
+ * the response body when the server sent one (409: `email_taken` or `name_taken`; 401: `wrong_password`;
+ * 400: `weak_password`).
  */
 export class HttpError extends Error {
   constructor(

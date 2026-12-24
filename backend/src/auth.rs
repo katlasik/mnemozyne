@@ -31,7 +31,7 @@ const TOKEN_LIFETIME_SECS: i64 = 2 * 60 * 60;
 const MAX_NAME_CHARS: usize = 50;
 /// The longest address SMTP allows.
 const MAX_EMAIL_CHARS: usize = 254;
-const MIN_PASSWORD_CHARS: usize = 6;
+const MIN_PASSWORD_CHARS: usize = 8;
 /// Bytes of the secret generated when JWT_SECRET is unset.
 const GENERATED_SECRET_LEN: usize = 32;
 
@@ -274,6 +274,19 @@ fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME_CHARS).contains(&name.chars().count())
 }
 
+/// A new password has at least `MIN_PASSWORD_CHARS` characters (not bytes), at least one letter (any alphabet, so
+/// `ą` counts) and at least one digit 0–9. Stored passwords that predate the rule keep working.
+fn valid_password(password: &str) -> bool {
+    password.chars().count() >= MIN_PASSWORD_CHARS
+        && password.chars().any(char::is_alphabetic)
+        && password.chars().any(|c| c.is_ascii_digit())
+}
+
+/// 400 `{"error": "weak_password"}` for a new password that breaks `valid_password`.
+fn weak_password() -> Response {
+    error_code(StatusCode::BAD_REQUEST, "weak_password")
+}
+
 /// `201 {name}` with the login cookie for a new account, or 409 `{"error": "email_taken" | "name_taken"}`
 /// when another account has the e-mail or the name.
 fn created_user(created: Result<i64, NewUserError>, state: &AppState, name: String) -> Response {
@@ -288,12 +301,16 @@ fn created_user(created: Result<i64, NewUserError>, state: &AppState, name: Stri
     }
 }
 
-/// 400 for an implausible e-mail, an empty or too long name or a short password; 409 as in `created_user`.
+/// 400 for an implausible e-mail or an empty or too long name, 400 `{"error": "weak_password"}` for a password
+/// that breaks `valid_password`; 409 as in `created_user`.
 async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration>) -> Result<Response, StatusCode> {
     let email = r.email.trim().to_string();
     let name = r.name.trim().to_string();
-    if !plausible_email(&email) || !valid_name(&name) || r.password.chars().count() < MIN_PASSWORD_CHARS {
+    if !plausible_email(&email) || !valid_name(&name) {
         return Err(StatusCode::BAD_REQUEST);
+    }
+    if !valid_password(&r.password) {
+        return Ok(weak_password());
     }
     let hash = blocking(move || hash_password(&r.password)).await?.map_err(|e| {
         eprintln!("{e:#}");
@@ -358,14 +375,15 @@ async fn rename(
     }
 }
 
-/// `204`; 400 for a short new password, 401 `{"error": "wrong_password"}` when the current one is wrong.
+/// `204`; 400 `{"error": "weak_password"}` for a new password that breaks `valid_password`,
+/// 401 `{"error": "wrong_password"}` when the current one is wrong.
 async fn change_password(
     State(state): State<Arc<AppState>>,
     AuthUser(user_id): AuthUser,
     Json(p): Json<PasswordChange>,
 ) -> Result<Response, StatusCode> {
-    if p.new_password.chars().count() < MIN_PASSWORD_CHARS {
-        return Err(StatusCode::BAD_REQUEST);
+    if !valid_password(&p.new_password) {
+        return Ok(weak_password());
     }
     let stored = db::password_hash(&state.db, user_id).await.map_err(internal_error)?;
     let stored = stored.ok_or(StatusCode::UNAUTHORIZED)?;
@@ -500,6 +518,18 @@ mod tests {
         assert_eq!(hash, dummy_hash());
         let (user, hash) = login_target(Some(UserLogin { id: 7, name: "Ala".into(), password_hash: "h".into() }));
         assert_eq!((user, hash.as_str()), (Some((7, "Ala".to_string())), "h"));
+    }
+
+    #[test]
+    fn a_password_has_eight_characters_with_a_letter_and_a_digit() {
+        assert!(valid_password("sekret12"));
+        assert!(valid_password("ąęśćżźół1"));
+        assert!(valid_password("12345678ż"));
+        assert!(!valid_password("sekret1"));
+        assert!(!valid_password("ąęś123"), "eight bytes but six characters");
+        assert!(!valid_password("sekretne"));
+        assert!(!valid_password("12345678"));
+        assert!(!valid_password("!@#$%^&*1"));
     }
 
     #[test]

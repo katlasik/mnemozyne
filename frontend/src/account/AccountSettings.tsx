@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { changePassword, deleteAccount, fetchMe, HttpError, renameAccount, type Account } from "./api";
-import { MAX_NAME_CHARS, MIN_PASSWORD_CHARS, nameErrorKey, type ErrorKey } from "./LoginPage";
+import { MAX_NAME_CHARS, nameErrorKey, PasswordRule, type ErrorKey } from "./LoginPage";
 import { useSession } from "./session";
 
 type SettingsErrorKey = ErrorKey | "profile.settings.password.wrong" | "profile.settings.delete.mismatch";
@@ -26,7 +26,7 @@ export function renameErrorKey(err: unknown, name: string): ErrorKey {
 export function passwordErrorKey(err: unknown): SettingsErrorKey {
   if (err instanceof HttpError) {
     if (err.status === 401 && err.code === "wrong_password") return "profile.settings.password.wrong";
-    if (err.status === 400) return "login.errors.shortPassword";
+    if (err.status === 400 && err.code === "weak_password") return "login.errors.weakPassword";
   }
   return "login.errors.failed";
 }
@@ -215,7 +215,8 @@ function PasswordCard({ expired }: CardProps) {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          {error && <p className="warning">{t(error, { min: MIN_PASSWORD_CHARS })}</p>}
+          <PasswordRule password={password} />
+          {error && <p className="warning">{t(error)}</p>}
           <FormButtons busy={busy} submit={t("login.save")} onCancel={() => setEditing(false)} />
         </form>
       ) : (

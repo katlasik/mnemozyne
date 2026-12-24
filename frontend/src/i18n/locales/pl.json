@@ -158,6 +158,7 @@
     "toRegister": "Nie masz konta? <switch>Załóż konto</switch>",
     "toLogin": "Masz już konto? <switch>Zaloguj się</switch>",
     "pickNameNote": "Tę nazwę zobaczą inni gracze.",
+    "passwordRule": "Co najmniej {{min}} znaków, w tym litera i cyfra.",
     "save": "Zapisz",
     "errors": {
       "wrongCredentials": "Zły e-mail lub hasło.",
@@ -166,7 +167,7 @@
       "badEmail": "Podaj poprawny adres e-mail.",
       "emptyName": "Podaj nazwę gracza.",
       "longName": "Nazwa gracza może mieć najwyżej {{max}} znaków.",
-      "shortPassword": "Hasło musi mieć co najmniej {{min}} znaków.",
+      "weakPassword": "To hasło jest za słabe.",
       "failed": "Nie udało się połączyć z serwerem."
     }
   },

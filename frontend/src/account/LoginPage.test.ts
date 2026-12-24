@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "./api";
-import { authErrorKey, plausibleEmail } from "./LoginPage";
+import { authErrorKey, plausibleEmail, strongPassword } from "./LoginPage";
 
-const valid = { email: "ola@example.com", name: "Ola", password: "sekret1" };
+const valid = { email: "ola@example.com", name: "Ola", password: "sekret12" };
 
 describe("authErrorKey", () => {
   it("tells a wrong e-mail or password from a taken e-mail or player name", () => {
@@ -16,15 +16,22 @@ describe("authErrorKey", () => {
     expect(authErrorKey(new HttpError(400), { ...valid, name: "   " })).toBe("login.errors.emptyName");
     expect(authErrorKey(new HttpError(400), { ...valid, name: "a".repeat(51) })).toBe("login.errors.longName");
     expect(authErrorKey(new HttpError(400), { ...valid, email: "ola@example" })).toBe("login.errors.badEmail");
-    expect(authErrorKey(new HttpError(400), { ...valid, name: "ż".repeat(50), password: "12345" })).toBe(
-      "login.errors.shortPassword",
-    );
+    expect(authErrorKey(new HttpError(400, "weak_password"), valid)).toBe("login.errors.weakPassword");
   });
 
   it("falls back to a general message", () => {
     expect(authErrorKey(new HttpError(0), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(500), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(400), valid)).toBe("login.errors.failed");
+  });
+});
+
+describe("strongPassword", () => {
+  it("needs eight characters with a letter of any alphabet and a digit", () => {
+    for (const good of ["sekret12", "ąęśćżźół1", "12345678ż"]) expect(strongPassword(good), good).toBe(true);
+    for (const weak of ["", "sekret1", "ąęś123", "sekretne", "12345678", "!@#$%^&*1"]) {
+      expect(strongPassword(weak), weak).toBe(false);
+    }
   });
 });
 
