@@ -22,7 +22,7 @@ impl HttpLlm {
         Self { http, llm }
     }
 
-    async fn chat(&self, prompt: &str, schema: serde_json::Value) -> anyhow::Result<String> {
+    async fn chat(&self, prompt: &str, schema: serde_json::Value, max_tokens: u32) -> anyhow::Result<String> {
         let messages = serde_json::json!([{ "role": "user", "content": prompt }]);
         let content = match &self.llm {
             Llm::Ollama { url, model } => {
@@ -35,11 +35,15 @@ impl HttpLlm {
                     "stream": false,
                     // no keep_alive: how long the model stays loaded is Ollama's setting (OLLAMA_KEEP_ALIVE; the
                     // judge image keeps it loaded for good)
-                    "options": { "temperature": 0, "num_ctx": OLLAMA_NUM_CTX }
+                    "options": { "temperature": 0, "num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens }
                 });
                 let resp = self.post_json(&format!("{url}/api/chat"), None, &body).await?;
+                if resp["done_reason"] == "length" {
+                    bail!("reply cut off at {max_tokens} tokens");
+                }
                 resp["message"]["content"].as_str().context("missing message content")?.to_string()
             }
+            // no reply limit: reasoning models count their reasoning in it, and a hosted model doesn't hold our worker
             Llm::Api { url, key, model, reasoning_effort } => {
                 let mut body = serde_json::json!({
                     "model": model,
@@ -81,8 +85,9 @@ impl HttpLlm {
 }
 
 impl Judge for HttpLlm {
-    fn complete(&self, prompt: String, schema: serde_json::Value) -> BoxFuture<'_, anyhow::Result<String>> {
-        Box::pin(async move { self.chat(&prompt, schema).await })
+    fn complete(&self, prompt: String, schema: serde_json::Value, max_tokens: u32)
+        -> BoxFuture<'_, anyhow::Result<String>> {
+        Box::pin(async move { self.chat(&prompt, schema, max_tokens).await })
     }
 
     fn model(&self) -> &str {
