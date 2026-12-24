@@ -131,13 +131,18 @@ impl Dispatcher {
 
     /// Sends `task` to the queue `jobs` and waits for the worker's reply.
     pub async fn run(&self, jobs: &str, task: Task) -> anyhow::Result<String> {
+        self.run_for(jobs, task, self.timeout).await
+    }
+
+    /// `run`, waiting up to `timeout` instead of the dispatcher's own.
+    pub async fn run_for(&self, jobs: &str, task: Task, timeout: Duration) -> anyhow::Result<String> {
         let id = format!("{:032x}", rand::random::<u128>());
         let (sender, reply) = oneshot::channel();
         self.lock().insert(id.clone(), sender);
         let job = Job { id: id.clone(), reply_to: self.replies.clone(), task };
         let body = serde_json::to_string(&job).context("cannot encode the job")?;
         let outcome = match self.queue.send(jobs, body).await {
-            Ok(()) => tokio::time::timeout(self.timeout, reply).await,
+            Ok(()) => tokio::time::timeout(timeout, reply).await,
             Err(e) => {
                 self.lock().remove(&id);
                 return Err(e.context(format!("cannot send a job to {jobs}")));
@@ -148,7 +153,7 @@ impl Dispatcher {
             Ok(Ok(Outcome::Text(text))) => Ok(text),
             Ok(Ok(Outcome::Error(e))) => Err(anyhow!("the worker failed: {e}")),
             Ok(Err(_)) => bail!("the reply was lost"),
-            Err(_) => bail!("no reply from {jobs} within {:?}", self.timeout),
+            Err(_) => bail!("no reply from {jobs} within {timeout:?}"),
         }
     }
 }
@@ -172,11 +177,19 @@ pub struct QueuedJudge {
     pub jobs: String,
     /// The model the workers run (the server's OLLAMA_MODEL, set to the workers' own): it keys the text cache.
     pub model: String,
+    /// How long to wait for a reply; `None`: the dispatcher's timeout.
+    pub timeout: Option<Duration>,
 }
 
 impl Judge for QueuedJudge {
     fn complete(&self, prompt: String, schema: serde_json::Value) -> BoxFuture<'_, anyhow::Result<String>> {
-        Box::pin(async move { self.dispatcher.run(&self.jobs, Task::Complete { prompt, schema }).await })
+        let task = Task::Complete { prompt, schema };
+        Box::pin(async move {
+            match self.timeout {
+                Some(timeout) => self.dispatcher.run_for(&self.jobs, task, timeout).await,
+                None => self.dispatcher.run(&self.jobs, task).await,
+            }
+        })
     }
 
     fn model(&self) -> &str {
@@ -437,7 +450,7 @@ mod tests {
     async fn queued_judge_and_stt_get_the_workers_answers() {
         let worker = Worker { stt: Some(Box::new(CountingStt)), ..echo_worker() };
         let dispatcher = start(worker, JOB_TIMEOUT);
-        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into() };
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
         let verdict = judge.complete("ok?".into(), serde_json::json!({}));
         let (verdict, transcript) = tokio::join!(verdict, stt.transcribe(vec![0.1; 3], "hint".into()));
@@ -448,7 +461,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_job_comes_back_as_an_error() {
         let dispatcher = start(echo_worker(), JOB_TIMEOUT);
-        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into() };
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
         let failed = judge.complete(String::new(), serde_json::json!({})).await.unwrap_err();
         assert!(failed.to_string().contains("empty prompt"));
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
@@ -459,13 +472,28 @@ mod tests {
     async fn no_worker_means_a_timeout_and_a_late_reply_is_dropped() {
         let queue = Arc::new(MemoryQueue::default());
         let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
-        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into() };
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
         let failed = judge.complete("p".into(), serde_json::json!({})).await.unwrap_err();
         assert!(failed.to_string().contains("no reply"));
         let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
         assert_eq!(job.reply_to, REPLIES);
         dispatcher.hand_over(Reply { id: job.id, outcome: Outcome::Text("late".into()) });
         assert!(dispatcher.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_judge_with_its_own_timeout_waits_longer_than_the_dispatcher() {
+        let queue = Arc::new(MemoryQueue::default());
+        let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
+        let timeout = Some(Duration::from_secs(5));
+        let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout };
+        let late_reply = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
+            dispatcher.hand_over(Reply { id: job.id, outcome: Outcome::Text("late".into()) });
+        };
+        let (reply, ()) = tokio::join!(judge.complete("p".into(), serde_json::json!({})), late_reply);
+        assert_eq!(reply.unwrap(), "late");
     }
 
     #[tokio::test]

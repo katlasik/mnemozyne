@@ -26,6 +26,9 @@ with its correct answer and that sentence's spoken form. So it can be made befor
 - **Verdicts go first.** The background task sends one LLM call at a time, and none while a verdict or explanation waits
   for the LLM. A verdict then has at most the one call in hand ahead of it. A second, low-priority SQS queue would give
   no more than that: a worker can't drop the job it is running either.
+- **A background job is never given up while a worker still has it.** The app waits 45 min for its reply, longer
+  than a judge worker takes to read the prompts at start and then do one job. A job given up after the game's 120 s
+  would stay in the queue, and the next one would pile up behind it, ahead of later verdicts.
 - **`/api/tts` never waits for the LLM.** It speaks the cached spoken form, or the text as written when there is none
   yet, and queues the rewrite for the next time. Speech is then a cache read plus Piper.
 

@@ -79,6 +79,12 @@ const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// for the LLM before that, so the player gets the app's answer instead of the gateway's 504: an answer must be judged
 /// within ANSWER_DEADLINE of the request. Speech never waits for the LLM (`tts_handler`).
 const ANSWER_DEADLINE: Duration = Duration::from_secs(27);
+/// How long the app waits for the judge worker's reply to a background job (`prepare`): longer than a worker takes
+/// to read the prompts at start and then do one job, so a background job is never given up while the worker still
+/// has it. Each one given up would stay in the queue, ahead of later verdicts.
+const BACKGROUND_JOB_TIMEOUT: Duration = Duration::from_secs(45 * 60);
+const _: () =
+    assert!(BACKGROUND_JOB_TIMEOUT.as_secs() > WORKER_WARM_UP_TIMEOUT.as_secs() + WORKER_LLM_TIMEOUT.as_secs());
 /// How often the LLM warm-up is retried while the LLM does not answer.
 const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
@@ -259,13 +265,19 @@ async fn main() -> anyhow::Result<()> {
         }
         _ => (Box::new(local_whisper(&config.whisper_model, config.whisper_beam)?), config.whisper_model),
     };
-    let (judge, queued_judge): (Box<dyn Judge>, _) = match (queues.judge_jobs, &dispatcher) {
+    // the background judge prepares speech (`prepare`); on one machine it is the game's judge
+    let (judge, background_judge): (Box<dyn Judge>, Option<Box<dyn Judge>>) = match (queues.judge_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
             let model = config.llm.model().to_string();
-            (Box::new(QueuedJudge { dispatcher: dispatcher.clone(), jobs, model }), true)
+            let queued = |timeout| {
+                let (dispatcher, jobs, model) = (dispatcher.clone(), jobs.clone(), model.clone());
+                QueuedJudge { dispatcher, jobs, model, timeout }
+            };
+            (Box::new(queued(None)), Some(Box::new(queued(Some(BACKGROUND_JOB_TIMEOUT)))))
         }
-        _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), false),
+        _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), None),
     };
+    let queued_judge = background_judge.is_some();
     let state = Arc::new(AppState {
         db,
         judge,
@@ -283,7 +295,10 @@ async fn main() -> anyhow::Result<()> {
     });
     {
         let state = state.clone();
-        tokio::spawn(async move { state.preparer.run(state.judge.as_ref(), state.text_cache.as_ref()).await });
+        tokio::spawn(async move {
+            let judge = background_judge.as_deref().unwrap_or(state.judge.as_ref());
+            state.preparer.run(judge, state.text_cache.as_ref()).await
+        });
     }
 
     let app = Router::new()
