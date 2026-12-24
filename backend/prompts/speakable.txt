@@ -39,8 +39,7 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 </pronunciation_dictionary>
 
 <json>
-Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian). Potem "text": cały przepisany tekst, w którym nazwy mają zapis z "spoken":
-{"names": [{"word": "Australii", "spoken": "Australii"}, {"word": "Canberra", "spoken": "Kanberra"}], "text": "Stolica Australii to Kanberra?"}
+Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian). Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
 </json>
 
 <examples>
@@ -67,6 +66,10 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 <example>
 <input>Ile lat minęło od 44 r. p.n.e. do 2004 roku, a ile od lat 80.?</input>
 <reply>{"names": [], "text": "Ile lat minęło od czterdziestego czwartego roku przed naszą erą do dwa tysiące czwartego roku, a ile od lat osiemdziesiątych?"}</reply>
+</example>
+<example>
+<input>Nie wiem, spróbuj jeszcze raz.</input>
+<reply>{"names": [], "text": "Nie wiem, spróbuj jeszcze raz."}</reply>
 </example>
 <example>
 <input>Co oznacza litera D w nazwie witaminy D?</input>
