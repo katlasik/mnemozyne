@@ -32,7 +32,7 @@ jobs:
         include:
           # the oldest supported Ubuntu, so the AppImage runs on older glibc versions too
           - { os: ubuntu-22.04, bundle: appimage, artifact: '*.AppImage' }
-          - { os: macos-14, bundle: dmg, artifact: '*.dmg' }
+          - { os: macos-15, bundle: dmg, artifact: '*.dmg' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
