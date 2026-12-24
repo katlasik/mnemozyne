@@ -10,7 +10,7 @@ import { useSession } from "./session";
 
 /** The server's limits on registration (it answers 400 when they are broken). */
 export const MAX_NAME_CHARS = 50;
-export const MIN_PASSWORD_CHARS = 8;
+const MIN_PASSWORD_CHARS = 8;
 export const MAX_EMAIL_CHARS = 254;
 
 export type Mode = "login" | "register";

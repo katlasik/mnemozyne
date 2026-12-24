@@ -416,7 +416,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .login-form label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; font-weight: 700; }
 .login-form h2,
 .login-form .warning,
-.login-form .password-rule,
 .login-form .switch-mode { margin: 0; }
 .login-form .buttons { display: flex; align-items: center; gap: 12px; }
 /* a button that reads as a link inside a sentence */
