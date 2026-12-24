@@ -31,6 +31,7 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 use tower_http::{
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeader,
@@ -66,10 +67,18 @@ const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
-/// The judge worker's limit for one Ollama call. On the worker's 4 CPU cores Ollama reads a prompt at ~20 tokens/s, so
-/// a first full pass over the speech prompt (~5.4k tokens) takes 4-5 min before the answer is written. Shorter than
-/// the job queue's visibility timeout (infra/envs/test/queues.tf), so a job is never taken twice.
+/// The judge worker's limit for one Ollama call during a job. Shorter than the job queue's visibility timeout
+/// (infra/envs/test/queues.tf), so a job is never taken twice.
 const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
+/// The judge worker's limit for one Ollama call while it reads the prompts at start (`warm_up_prompts`), before it
+/// takes jobs. On the worker's 4 CPU cores Ollama slows down as a prompt grows: the speech prompt (~5.2k tokens) takes
+/// about 11 min, longer than WORKER_LLM_TIMEOUT, and a prompt cut off by a timeout is not kept for later calls.
+const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// API Gateway cuts every request at 30 s, however long the app would wait (a hard limit). A request stops waiting
+/// for the LLM before that, so the player gets the app's answer instead of the gateway's 504: an answer must be judged
+/// within ANSWER_DEADLINE of the request, and speech rewritten within SPEECH_REWRITE_DEADLINE, which leaves Piper time.
+const ANSWER_DEADLINE: Duration = Duration::from_secs(27);
+const SPEECH_REWRITE_DEADLINE: Duration = Duration::from_secs(25);
 /// How often the LLM warm-up is retried while the LLM does not answer.
 const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
@@ -358,9 +367,9 @@ async fn work(config: Config) -> anyhow::Result<()> {
             (Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix }, queues.whisper_jobs)
         }
         _ => {
-            let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm);
+            let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
             warm_up_judge(&judge).await;
-            warm_up_prompts(&judge).await;
+            warm_up_prompts(&HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm)).await;
             (Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix }, queues.judge_jobs)
         }
     };
@@ -550,7 +559,8 @@ fn whisper_prompt(q: &Question) -> String {
 
 /// Speech for `text` as WAV, synthesized by the local Piper server. 503 when Piper is not running
 /// (the line is then not spoken). The LLM first rewrites the text into the
-/// words to say (Piper spells "XX" letter by letter); without the LLM the text is spoken as it is.
+/// words to say (Piper spells "XX" letter by letter); without the LLM, or when it has not answered within
+/// SPEECH_REWRITE_DEADLINE, the text is spoken as it is.
 async fn tts_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TtsRequest>,
@@ -561,10 +571,22 @@ async fn tts_handler(
     if req.text.chars().count() > MAX_TTS_CHARS {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let text = speakable(&state, &req.text).await.unwrap_or_else(|e| {
-        eprintln!("cannot prepare text for speech: {e:#}");
-        req.text.clone()
-    });
+    let deadline = Instant::now() + SPEECH_REWRITE_DEADLINE;
+    let rewrite = {
+        let (state, text) = (state.clone(), req.text.clone());
+        async move { speakable(&state, &text).await }
+    };
+    let text = match in_background_until(deadline, rewrite).await {
+        Some(Ok(text)) => text,
+        Some(Err(e)) => {
+            eprintln!("cannot prepare text for speech: {e:#}");
+            req.text.clone()
+        }
+        None => {
+            eprintln!("speech not rewritten within {SPEECH_REWRITE_DEADLINE:?}, spoken as written");
+            req.text.clone()
+        }
+    };
     // one line per spoken text, to tell a bad rewrite from bad pronunciation
     println!("[tts] {:?} -> {:?}", req.text, text);
     let body = serde_json::json!({ "text": text, "voice": state.piper_voice });
@@ -597,8 +619,9 @@ async fn judge_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<JudgeRequest>,
 ) -> Result<Json<JudgeResponse>, StatusCode> {
+    let deadline = Instant::now() + ANSWER_DEADLINE;
     let q = find_question(&state, &req.id).await?;
-    Ok(Json(judge(&state, &q, &req.answer).await?))
+    Ok(Json(judge(&state, &q, &req.answer, deadline).await?))
 }
 
 /// Spoken answer: body is mono f32 little-endian PCM at 16 kHz. With `?game=<id>` and a logged-in
@@ -610,6 +633,7 @@ async fn answer_handler(
     user: Option<auth::AuthUser>,
     body: Bytes,
 ) -> Result<Json<AnswerResponse>, StatusCode> {
+    let deadline = Instant::now() + ANSWER_DEADLINE;
     let q = find_question(&state, &id).await?;
     let audio = stt::decode_f32le(&body);
     if audio.len() > MAX_AUDIO_SECS * stt::SAMPLE_RATE {
@@ -622,7 +646,7 @@ async fn answer_handler(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    let verdict = judge(&state, &q, &transcript).await?;
+    let verdict = judge(&state, &q, &transcript, deadline).await?;
     // one line per answer, to spot transcription errors
     println!(
         "[{}] {} | heard: {:?} | expected: {} | {secs:.1} s, rms {rms:.3}",
@@ -681,29 +705,64 @@ fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
     Ok(())
 }
 
-/// The judge is the LLM only — if it is unreachable the answer cannot be judged (503).
-async fn judge(state: &AppState, q: &Question, answer: &str) -> Result<JudgeResponse, StatusCode> {
+/// The judge is the LLM only — if it is unreachable or gives no verdict by `deadline` the answer cannot be judged
+/// (503).
+async fn judge(
+    state: &Arc<AppState>,
+    q: &Question,
+    answer: &str,
+    deadline: Instant,
+) -> Result<JudgeResponse, StatusCode> {
     let grade = if answer.trim().is_empty() {
         Grade::Wrong
     } else {
-        ask_judge(state.judge.as_ref(), q, answer).await.map_err(|e| {
-            eprintln!("LLM unavailable: {e:#}");
-            StatusCode::SERVICE_UNAVAILABLE
-        })?
+        let verdict = {
+            let (state, q, answer) = (state.clone(), q.clone(), answer.to_string());
+            async move { ask_judge(state.judge.as_ref(), &q, &answer).await }
+        };
+        match in_background_until(deadline, verdict).await {
+            Some(Ok(grade)) => grade,
+            Some(Err(e)) => {
+                eprintln!("LLM unavailable: {e:#}");
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            None => {
+                eprintln!("no verdict within {ANSWER_DEADLINE:?} of the request");
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+        }
     };
-    // the verdict stands even if the explanation fails — the player still hears the correct answer
+    // the verdict stands without the explanation — the player still hears the correct answer
     let explanation = if grade == Grade::Correct || answer.trim().is_empty() {
         None
     } else {
-        match explain_mistake(state, q).await {
-            Ok(fact) => Some(explanation(&fact, grade)).filter(|t| !t.is_empty()),
-            Err(e) => {
+        let fact = {
+            let (state, q) = (state.clone(), q.clone());
+            async move { explain_mistake(&state, &q).await }
+        };
+        match in_background_until(deadline, fact).await {
+            Some(Ok(fact)) => Some(explanation(&fact, grade)).filter(|t| !t.is_empty()),
+            Some(Err(e)) => {
                 eprintln!("explanation failed: {e:#}");
+                None
+            }
+            None => {
+                eprintln!("no explanation within {ANSWER_DEADLINE:?} of the request, left out");
                 None
             }
         }
     };
     Ok(JudgeResponse { correct: grade == Grade::Correct, expected: q.answer.clone(), explanation })
+}
+
+/// Runs `work` as its own task and waits for it until `deadline`; `None` past it (or if the task panicked). The task
+/// goes on after that, so a late LLM reply still reaches the text cache for the next request, and a job's wait for its
+/// reply ends normally.
+async fn in_background_until<T: Send + 'static>(
+    deadline: Instant,
+    work: impl std::future::Future<Output = T> + Send + 'static,
+) -> Option<T> {
+    tokio::time::timeout_at(deadline, tokio::spawn(work)).await.ok()?.ok()
 }
 
 /// The judge's grade. "Too general" is a wrong answer that is a broader term containing the correct one
@@ -995,6 +1054,20 @@ mod tests {
         fn model(&self) -> &str {
             "canned"
         }
+    }
+
+    #[tokio::test]
+    async fn background_work_is_waited_for_only_until_the_deadline() {
+        let deadline = Instant::now() + Duration::from_millis(100);
+        assert_eq!(in_background_until(deadline, async { 7 }).await, Some(7));
+        let (done, finished) = tokio::sync::oneshot::channel();
+        let slow = async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let _ = done.send(());
+        };
+        assert_eq!(in_background_until(deadline, slow).await, None);
+        // the work goes on past the deadline
+        assert!(finished.await.is_ok());
     }
 
     #[tokio::test]

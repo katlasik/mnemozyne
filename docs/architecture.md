@@ -95,10 +95,13 @@ flowchart LR
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that.
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache, or from the judge worker on a
-   miss (then stores it), and has Piper turn it into audio.
+   miss (then stores it), and has Piper turn it into audio. If the worker hasn't replied within 25 s, the line is
+   spoken as written. The worker's reply still goes into the cache, for the next time the line is read.
 4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
    [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
    reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
+   Both have to arrive within 27 s of the request, before API Gateway's 30 s. Without a verdict the app answers 503.
+   Without the sentence, the player gets the verdict and the correct answer alone.
 
 ### Network
 
