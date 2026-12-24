@@ -173,7 +173,9 @@
     },
     "registered": "Wysłaliśmy link na adres {{email}}. Otwórz go, żeby aktywować konto, a potem się zaloguj.",
     "resent": "Jeśli konto {{email}} czeka na aktywację, wysłaliśmy nowy link. Kolejny możesz zamówić po kilku minutach.",
-    "resend": "Wyślij link ponownie"
+    "resend": "Wyślij link ponownie",
+    "forgot": "Nie pamiętasz hasła?",
+    "resetSent": "Jeśli istnieje konto {{email}}, wysłaliśmy na ten adres link do ustawienia nowego hasła. Kolejny możesz zamówić po kilku minutach."
   },
   "confirm": {
     "title": "Aktywacja konta",
@@ -182,6 +184,13 @@
     "invalidLink": "Ten link jest nieprawidłowy albo wygasł. <login>Zaloguj się</login>, a wyślemy nowy.",
     "alreadyConfirmed": "Konto jest już aktywne. <login>Zaloguj się</login>.",
     "failed": "Nie udało się połączyć z serwerem. Odśwież stronę, aby spróbować ponownie."
+  },
+  "reset": {
+    "title": "Nowe hasło",
+    "heading": "Nowe hasło",
+    "password": "Nowe hasło",
+    "submit": "Ustaw hasło",
+    "invalidLink": "Ten link jest nieprawidłowy, wygasł albo został już użyty. <login>Poproś o nowy</login> na stronie logowania."
   },
   "profile": {
     "title": "Profil",

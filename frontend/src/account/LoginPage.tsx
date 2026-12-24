@@ -6,7 +6,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { Header } from "../Header";
-import { HttpError, login, register, resendConfirmation, type Registration } from "./api";
+import { forgotPassword, HttpError, login, register, resendConfirmation, type Registration } from "./api";
 import { useSession } from "./session";
 
 /** The server's limits on registration (it answers 400 when they are broken). */
@@ -28,7 +28,7 @@ export type ErrorKey =
   | "login.errors.failed";
 
 /** What the page says once a mail with a confirmation link went out (or may have). */
-type Notice = "login.registered" | "login.resent";
+type Notice = "login.registered" | "login.resent" | "login.resetSent";
 
 /**
  * The server's format check of an e-mail (trimmed): at most `MAX_EMAIL_CHARS`, exactly one `@` with something
@@ -109,7 +109,8 @@ export function LoginPage() {
   const [error, setError] = useState<ErrorKey | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const registering = mode === "register";
-  const canResend = notice !== null || error === "login.errors.notConfirmed";
+  const canResend =
+    notice === "login.registered" || notice === "login.resent" || error === "login.errors.notConfirmed";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -141,6 +142,24 @@ export function LoginPage() {
     try {
       await resendConfirmation(email.trim());
       setNotice("login.resent");
+    } catch (err) {
+      console.error(err);
+      setError("login.errors.failed");
+    }
+    setBusy(false);
+  }
+
+  async function forgot() {
+    setError(null);
+    setNotice(null);
+    if (!plausibleEmail(email.trim())) {
+      setError("login.errors.badEmail");
+      return;
+    }
+    setBusy(true);
+    try {
+      await forgotPassword(email.trim());
+      setNotice("login.resetSent");
     } catch (err) {
       console.error(err);
       setError("login.errors.failed");
@@ -188,7 +207,15 @@ export function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        {registering && <PasswordRule password={password} />}
+        {registering ? (
+          <PasswordRule password={password} />
+        ) : (
+          <p className="muted switch-mode">
+            <button className="link" type="button" disabled={busy} onClick={() => void forgot()}>
+              {t("login.forgot")}
+            </button>
+          </p>
+        )}
         {notice && <p className="notice">{t(notice, { email: email.trim() })}</p>}
         {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS })}</p>}
         <div className="buttons">

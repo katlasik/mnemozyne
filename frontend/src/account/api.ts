@@ -112,6 +112,11 @@ export const confirmEmail = (token: string) => request<User>("POST", "/api/auth/
 /** Mails a new confirmation link if the account waits for one and the last mail is a few minutes old. */
 export const resendConfirmation = (email: string) =>
   request<null>("POST", "/api/auth/resend-confirmation", { email });
+/** Mails a link that sets a new password, if the account exists and the last mail is a few minutes old. */
+export const forgotPassword = (email: string) => request<null>("POST", "/api/auth/forgot-password", { email });
+/** Sets a new password with the token from the mailed link and logs the player in; a link works once. */
+export const resetPassword = (token: string, password: string) =>
+  request<User>("POST", "/api/auth/reset-password", { token, password });
 export const logout = () => request<null>("POST", "/api/auth/logout");
 
 export const renameAccount = (name: string) => request<User>("PATCH", "/api/account/name", { name });
