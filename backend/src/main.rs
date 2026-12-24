@@ -7,6 +7,7 @@ mod db;
 mod dynamo;
 mod jobs;
 mod llm;
+mod mail;
 mod prepare;
 mod services;
 #[cfg(feature = "aws")]
@@ -41,7 +42,7 @@ use tower_http::{
 use config::{Config, Mode};
 use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
-use services::{Judge, SpeechToText, TextCache};
+use services::{Judge, Mailer, SpeechToText, TextCache};
 use stt::{Transcriber, Whisper};
 
 /// ECS kills a task 30 s after asking it to stop; requests still running after this are given up, which leaves time
@@ -140,6 +141,10 @@ struct AppState {
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
+    /// Sends confirmation mails.
+    mailer: Box<dyn Mailer>,
+    /// Where players open the app (PUBLIC_URL); links in mails start with it.
+    public_url: String,
     /// Set once the LLM answered the warm-up question (`warm_up_judge`), or at once when judging is queued.
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
@@ -288,6 +293,8 @@ async fn main() -> anyhow::Result<()> {
         stt,
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         cookie_secure: config.cookie_secure,
+        mailer: Box::new(mail::LogMailer),
+        public_url: config.public_url,
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
         warm_up,
