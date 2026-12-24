@@ -12,6 +12,11 @@ describe("authErrorKey", () => {
     expect(authErrorKey(new HttpError(409, "name_taken"), valid)).toBe("login.errors.nameTaken");
   });
 
+  it("asks to confirm the address when the password was right but the account is unconfirmed", () => {
+    expect(authErrorKey(new HttpError(403, "email_not_confirmed"), valid)).toBe("login.errors.notConfirmed");
+    expect(authErrorKey(new HttpError(403), valid)).toBe("login.errors.failed");
+  });
+
   it("names the broken limit on a rejected registration", () => {
     expect(authErrorKey(new HttpError(400), { ...valid, name: "   " })).toBe("login.errors.emptyName");
     expect(authErrorKey(new HttpError(400), { ...valid, name: "a".repeat(51) })).toBe("login.errors.longName");

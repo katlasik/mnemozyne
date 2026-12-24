@@ -168,8 +168,20 @@
       "emptyName": "Podaj nazwę gracza.",
       "longName": "Nazwa gracza może mieć najwyżej {{max}} znaków.",
       "weakPassword": "To hasło jest za słabe.",
+      "notConfirmed": "Konto nie jest jeszcze aktywne. Otwórz link, który wysłaliśmy na Twój adres e-mail.",
       "failed": "Nie udało się połączyć z serwerem."
-    }
+    },
+    "registered": "Wysłaliśmy link na adres {{email}}. Otwórz go, żeby aktywować konto, a potem się zaloguj.",
+    "resent": "Jeśli konto {{email}} czeka na aktywację, wysłaliśmy nowy link. Kolejny możesz zamówić po kilku minutach.",
+    "resend": "Wyślij link ponownie"
+  },
+  "confirm": {
+    "title": "Aktywacja konta",
+    "heading": "Aktywacja konta",
+    "working": "Aktywujemy konto…",
+    "invalidLink": "Ten link jest nieprawidłowy albo wygasł. <login>Zaloguj się</login>, a wyślemy nowy.",
+    "alreadyConfirmed": "Konto jest już aktywne. <login>Zaloguj się</login>.",
+    "failed": "Nie udało się połączyć z serwerem. Odśwież stronę, aby spróbować ponownie."
   },
   "profile": {
     "title": "Profil",

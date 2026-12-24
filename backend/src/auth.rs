@@ -340,12 +340,12 @@ fn send_confirmation(state: &Arc<AppState>, to: &Recipient) -> Result<(), Status
     Ok(())
 }
 
-/// `201` once the account exists and its confirmation mail is on its way (the player is not logged in yet), or
+/// `204` once the account exists and its confirmation mail is on its way (the player is not logged in yet), or
 /// 409 `{"error": "email_taken" | "name_taken"}` when another account has the e-mail or the name.
 fn created_user(created: Result<i64, NewUserError>, state: &Arc<AppState>, email: String, name: String) -> Response {
     match created {
         Ok(id) => match send_confirmation(state, &Recipient { id, name, email }) {
-            Ok(()) => StatusCode::CREATED.into_response(),
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
             Err(status) => status.into_response(),
         },
         Err(NewUserError::EmailTaken) => error_code(StatusCode::CONFLICT, "email_taken"),

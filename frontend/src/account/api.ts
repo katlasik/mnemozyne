@@ -53,8 +53,8 @@ export interface GameDetails {
 
 /**
  * A failed request, with its HTTP status (0: the server could not be reached) and the `error` code from
- * the response body when the server sent one (409: `email_taken` or `name_taken`; 401: `wrong_password`;
- * 400: `weak_password`).
+ * the response body when the server sent one (409: `email_taken`, `name_taken` or `already_confirmed`;
+ * 401: `wrong_password`; 403: `email_not_confirmed`; 400: `weak_password` or `invalid_link`).
  */
 export class HttpError extends Error {
   constructor(
@@ -105,7 +105,13 @@ export async function fetchMe(signal?: AbortSignal): Promise<Account | null> {
 }
 
 export const login = (credentials: Credentials) => request<User>("POST", "/api/auth/login", credentials);
-export const register = (registration: Registration) => request<User>("POST", "/api/auth/register", registration);
+/** Creates an unconfirmed account and mails it a confirmation link; the player is not logged in yet. */
+export const register = (registration: Registration) => request<null>("POST", "/api/auth/register", registration);
+/** Confirms the address with the token from the mailed link and logs the player in; works once per account. */
+export const confirmEmail = (token: string) => request<User>("POST", "/api/auth/confirm", { token });
+/** Mails a new confirmation link if the account waits for one and the last mail is a few minutes old. */
+export const resendConfirmation = (email: string) =>
+  request<null>("POST", "/api/auth/resend-confirmation", { email });
 export const logout = () => request<null>("POST", "/api/auth/logout");
 
 export const renameAccount = (name: string) => request<User>("PATCH", "/api/account/name", { name });
