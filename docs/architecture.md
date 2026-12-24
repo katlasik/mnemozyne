@@ -110,8 +110,8 @@ flowchart LR
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
    app has the judge worker write them one at a time, never while a verdict waits, and stores them in the DynamoDB
    cache ([0022](adr/0022-speech-text-prepared-before-the-game.md)). It prepares them question by question, the
-   newest round first, and the game starts once its first 3 questions are prepared
-   ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)).
+   newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
+   once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has Piper turn it into
    audio. It never waits for the judge worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.
@@ -164,7 +164,9 @@ flowchart LR
 ```
 
 Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). The app applies database migrations when
-it starts; the questions in RDS are kept.
+it starts; the questions in RDS are kept. A service whose images have the same digests as the ones it runs keeps
+running: images are built with fixed file times, so a commit that doesn't change the backend doesn't restart the
+judge, which reads its prompts for about 10 minutes after a start.
 
 ## Infrastructure as code
 

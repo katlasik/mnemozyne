@@ -15,7 +15,10 @@ pub trait SpeechToText: Send + Sync {
 /// The LLM: judges answers, rewrites lines for speech and writes explanations (ADR 0002, 0007).
 pub trait Judge: Send + Sync {
     /// One chat turn with `prompt` whose reply is constrained to the JSON `schema`; returns the reply as it came.
-    fn complete(&self, prompt: String, schema: serde_json::Value) -> BoxFuture<'_, anyhow::Result<String>>;
+    /// A reply longer than `max_tokens` is an error, so a model stuck repeating itself can't hold the judge worker
+    /// for minutes.
+    fn complete(&self, prompt: String, schema: serde_json::Value, max_tokens: u32)
+        -> BoxFuture<'_, anyhow::Result<String>>;
 
     /// The model's name, for logs.
     fn model(&self) -> &str;

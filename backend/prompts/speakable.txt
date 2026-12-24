@@ -52,14 +52,6 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 <reply>{"names": [{"word": "Zygmunt", "spoken": "Zygmunt"}, {"word": "August", "spoken": "August"}], "text": "Zygmunt drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
 </example>
 <example>
-<input>Od 1918 do 1939 roku minęło 21 lat.</input>
-<reply>{"names": [], "text": "Od tysiąc dziewięćset osiemnastego do tysiąc dziewięćset trzydziestego dziewiątego roku minęło dwadzieścia jeden lat."}</reply>
-</example>
-<example>
-<input>W 1364 roku Kazimierz Wielki założył Akademię Krakowską.</input>
-<reply>{"names": [{"word": "Kazimierz", "spoken": "Kazimierz"}, {"word": "Wielki", "spoken": "Wielki"}, {"word": "Akademię", "spoken": "Akademię"}, {"word": "Krakowską", "spoken": "Krakowską"}], "text": "W tysiąc trzysta sześćdziesiątym czwartym roku Kazimierz Wielki założył Akademię Krakowską."}</reply>
-</example>
-<example>
 <input>I wojna światowa (1914–1918) zaczęła się 28 lipca 1914 r., a II wojna 1 września 1939.</input>
 <reply>{"names": [], "text": "Pierwsza wojna światowa (od tysiąc dziewięćset czternastego do tysiąc dziewięćset osiemnastego) zaczęła się dwudziestego ósmego lipca tysiąc dziewięćset czternastego roku, a druga wojna pierwszego września tysiąc dziewięćset trzydziestego dziewiątego."}</reply>
 </example>
@@ -84,10 +76,6 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 <reply>{"names": [{"word": "Kate", "spoken": "Kejt"}, {"word": "Winslet", "spoken": "Łinslet"}, {"word": "James", "spoken": "Dżejms"}, {"word": "Cameron", "spoken": "Kameron"}, {"word": "Tomem", "spoken": "Tomem"}, {"word": "Hanksem", "spoken": "Henksem"}, {"word": "Wall-E", "spoken": "Łol-i"}], "text": "Czy Kejt Łinslet i Dżejms Kameron pracowali kiedyś z Tomem Henksem przy filmie Łol-i?"}</reply>
 </example>
 <example>
-<input>Obrazy Picassa wiszą obok portretu Adama Mickiewicza, a w tle grają symfonie Haydna.</input>
-<reply>{"names": [{"word": "Picassa", "spoken": "Pikassa"}, {"word": "Adama", "spoken": "Adama"}, {"word": "Mickiewicza", "spoken": "Mickiewicza"}, {"word": "Haydna", "spoken": "Hajdna"}], "text": "Obrazy Pikassa wiszą obok portretu Adama Mickiewicza, a w tle grają symfonie Hajdna."}</reply>
-</example>
-<example>
 <input>Utwory Mozarta i Shakespeare'a znamy wszyscy.</input>
 <reply>{"names": [{"word": "Mozarta", "spoken": "Mocarta"}, {"word": "Shakespeare'a", "spoken": "Szekspira"}], "text": "Utwory Mocarta i Szekspira znamy wszyscy."}</reply>
 </example>
@@ -98,10 +86,6 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 <example>
 <input>Kiedy powstało PKP, a kiedy NATO?</input>
 <reply>{"names": [{"word": "PKP", "spoken": "pe-ka-pe"}, {"word": "NATO", "spoken": "NATO"}], "text": "Kiedy powstało pe-ka-pe, a kiedy NATO?"}</reply>
-</example>
-<example>
-<input>Czym zarządza GDDKiA?</input>
-<reply>{"names": [{"word": "GDDKiA", "spoken": "gie-de-de-ka-i-a"}], "text": "Czym zarządza gie-de-de-ka-i-a?"}</reply>
 </example>
 </examples>
 
