@@ -34,3 +34,4 @@ the git history.
 | [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted |
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
 | [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
+| [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |

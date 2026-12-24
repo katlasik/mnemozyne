@@ -183,7 +183,7 @@ mod tests {
     struct ScriptedJudge(Mutex<Vec<String>>);
 
     impl Judge for ScriptedJudge {
-        fn complete(&self, prompt: String, _: serde_json::Value) -> BoxFuture<'_, anyhow::Result<String>> {
+        fn complete(&self, prompt: String, _: serde_json::Value, _: u32) -> BoxFuture<'_, anyhow::Result<String>> {
             let reply = if prompt.contains("<input>") {
                 r#"{"names": [], "text": "mówione"}"#
             } else {
@@ -272,7 +272,7 @@ mod tests {
     async fn a_question_the_llm_cannot_prepare_is_ready() {
         struct FailingJudge;
         impl Judge for FailingJudge {
-            fn complete(&self, _: String, _: serde_json::Value) -> BoxFuture<'_, anyhow::Result<String>> {
+            fn complete(&self, _: String, _: serde_json::Value, _: u32) -> BoxFuture<'_, anyhow::Result<String>> {
                 Box::pin(async { anyhow::bail!("no reply") })
             }
 

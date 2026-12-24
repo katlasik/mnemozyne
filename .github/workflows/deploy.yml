@@ -110,13 +110,39 @@ jobs:
             aws ecr describe-images --repository-name "mnemozyne/$image" --image-ids imageTag="$SHA" >/dev/null
           done
       # A new revision per service: the latest one (Terraform's settings and tags, but managed=deploy) with every
-      # container on the commit's image
+      # container on the commit's image. A service that already runs the latest revision, whose images have the same
+      # digests as the commit's, keeps running: build.yml fixes file times, so an image whose content didn't change
+      # keeps its digest. So a commit that doesn't change the backend doesn't restart the judge, which would then read
+      # its prompts for ~10 minutes (#68).
       - name: Deploy the services
         if: steps.head.outputs.current == 'true'
         run: |
+          # The digest of mnemozyne/<name>:<tag>; empty when there is no such image (the placeholder tag)
+          digest() {
+            aws ecr describe-images --repository-name "$1" --image-ids imageTag="$2" \
+              --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true
+          }
+          # Whether every container of the task definition in current.json runs the same image as the commit's
+          same_images() {
+            local image repository tag old
+            for image in $(jq -r '.taskDefinition.containerDefinitions[].image' current.json); do
+              repository=${image#*/}
+              repository=${repository%:*}
+              tag=${image##*:}
+              old=$(digest "$repository" "$tag")
+              if [ -z "$old" ] || [ "$old" != "$(digest "$repository" "$SHA")" ]; then return 1; fi
+            done
+          }
           for service in $SERVICES; do
             family="$CLUSTER-$service"
             aws ecs describe-task-definition --task-definition "$family" --include TAGS > current.json
+            latest=$(jq -r .taskDefinition.taskDefinitionArn current.json)
+            running=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
+              --query 'services[0].taskDefinition' --output text)
+            if [ "$running" = "$latest" ] && same_images; then
+              echo "$service: unchanged, keeps $running"
+              continue
+            fi
             jq --arg registry "$REGISTRY" --arg sha "$SHA" '
               .tags as $tags
               | .taskDefinition

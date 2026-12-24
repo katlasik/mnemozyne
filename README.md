@@ -384,7 +384,7 @@ The `answer` is the reference answer given to the judge — players may phrase i
   (out of range → `400`); with `tags`, only questions carrying any of them.
   Picking a round also starts preparing its spoken texts in the background (ADR 0022)
 - `GET /api/questions/ready?ids=a,b` — `{ "ready" }`: how many of the questions, from the first, have their spoken
-  texts prepared (up to 100 ids, more → `400`). The game starts once its first 3 are (ADR 0023)
+  texts prepared (up to 100 ids, more → `400`). The game starts once its first one is (ADR 0025)
 - `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
 - `GET /api/status` — `{ "llm", "speech" }`: whether the LLM has loaded its model (it answered the warm-up
   question, retried every 5 s) and whether Piper answers. The start screen keeps the game buttons disabled until
