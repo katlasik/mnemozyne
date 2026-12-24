@@ -9,6 +9,8 @@ const DEFAULT_OLLAMA_MODEL: &str = "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0";
 /// Matches docker-compose.yml.
 const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne";
 const DEFAULT_STATIC_DIR: &str = "frontend/dist";
+/// Where the frontend runs in development (`npm run dev`).
+const DEFAULT_PUBLIC_URL: &str = "http://localhost:5173";
 /// Where `uv tool install piper-tts` puts the interpreter, relative to `$HOME`.
 const PIPER_PYTHON_IN_HOME: &str = ".local/share/uv/tools/piper-tts/bin/python";
 
@@ -115,6 +117,9 @@ struct RawConfig {
     #[env("COOKIE_SECURE")]
     #[default(false)]
     cookie_secure: bool,
+    #[env("PUBLIC_URL")]
+    #[default(DEFAULT_PUBLIC_URL.to_string())]
+    public_url: String,
     #[env("WORKER")]
     worker: Option<String>,
     #[env("WHISPER_JOBS_URL")]
@@ -148,6 +153,8 @@ pub struct Config {
     pub jwt_secret: Option<Secret<String>>,
     /// Mark the login cookie `Secure`, so it is only sent over HTTPS. Off by default for local http development.
     pub cookie_secure: bool,
+    /// Where players open the app, with no trailing slash; links in mails start with it.
+    pub public_url: String,
     pub mode: Mode,
     pub queues: Queues,
     /// ECS's task metadata endpoint; `None` outside ECS.
@@ -226,6 +233,7 @@ impl Config {
             text_cache_table,
             jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
             cookie_secure: raw.cookie_secure,
+            public_url: raw.public_url.trim_end_matches('/').to_string(),
             mode,
             queues,
             task_metadata_url: non_empty(raw.task_metadata_url),
@@ -245,6 +253,7 @@ mod tests {
         assert_eq!(c.whisper_beam, 5);
         assert_eq!(c.bind, "127.0.0.1:3000");
         assert!(!c.cookie_secure);
+        assert_eq!(c.public_url, DEFAULT_PUBLIC_URL);
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
         assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
     }
@@ -303,6 +312,12 @@ mod tests {
     #[env_vars(COOKIE_SECURE = "true")]
     fn cookie_secure_can_be_turned_on() {
         assert!(Config::load().unwrap().cookie_secure);
+    }
+
+    #[test]
+    #[env_vars(PUBLIC_URL = "https://test.example.com/")]
+    fn public_url_loses_its_trailing_slash() {
+        assert_eq!(Config::load().unwrap().public_url, "https://test.example.com");
     }
 
     fn load_built(aws: bool) -> anyhow::Result<Config> {

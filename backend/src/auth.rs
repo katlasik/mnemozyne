@@ -1,5 +1,5 @@
 //! Accounts and saved games: JWT in a cookie, password hashing, the user extractor and the
-//! `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes.
+//! e-mail confirmation, `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes.
 
 use std::{sync::Arc, sync::OnceLock};
 
@@ -20,8 +20,10 @@ use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
-    db::{self, Account, GameDetail, GameSummary, NewUserError, UserLogin},
-    internal_error, AppState,
+    db::{self, Account, GameDetail, GameSummary, NewUserError, Recipient, UserLogin},
+    internal_error,
+    mail::{self, Mail},
+    AppState,
 };
 
 /// Name of the cookie that carries the JWT.
@@ -32,6 +34,10 @@ const MAX_NAME_CHARS: usize = 50;
 /// The longest address SMTP allows.
 const MAX_EMAIL_CHARS: usize = 254;
 const MIN_PASSWORD_CHARS: usize = 8;
+/// How long the link in a confirmation mail works.
+const CONFIRMATION_LIFETIME_SECS: i64 = 24 * 60 * 60;
+/// The shortest time between two mails to one account, so nobody can flood a mailbox through the app.
+const MAIL_GAP_SECS: i64 = 5 * 60;
 /// Bytes of the secret generated when JWT_SECRET is unset.
 const GENERATED_SECRET_LEN: usize = 32;
 
@@ -40,6 +46,8 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
+        .route("/api/auth/confirm", post(confirm))
+        .route("/api/auth/resend-confirmation", post(resend_confirmation))
         .route("/api/me", get(me))
         .route("/api/account", delete(delete_account))
         .route("/api/account/name", patch(rename))
@@ -62,6 +70,14 @@ struct Claims {
     /// The user's id.
     uid: i64,
     /// Expiry, seconds since the Unix epoch.
+    exp: i64,
+}
+
+/// The token in a confirmation link. Its field differs from `Claims`, so it can't be used as a login token.
+#[derive(Serialize, Deserialize)]
+struct ConfirmationClaims {
+    /// The id of the user whose address it confirms.
+    confirm: i64,
     exp: i64,
 }
 
@@ -197,6 +213,16 @@ struct Credentials {
 }
 
 #[derive(Deserialize)]
+struct ConfirmationLink {
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct EmailOnly {
+    email: String,
+}
+
+#[derive(Deserialize)]
 struct NewName {
     name: String,
 }
@@ -287,12 +313,39 @@ fn weak_password() -> Response {
     error_code(StatusCode::BAD_REQUEST, "weak_password")
 }
 
-/// `201 {name}` with the login cookie for a new account, or 409 `{"error": "email_taken" | "name_taken"}`
-/// when another account has the e-mail or the name.
-fn created_user(created: Result<i64, NewUserError>, state: &AppState, name: String) -> Response {
+/// Sends `mail` without making the request wait for it; a failure is only logged (the player can ask again).
+fn send_in_background(state: &Arc<AppState>, mail: Mail) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        let to = mail.to.clone();
+        if let Err(e) = state.mailer.send(mail).await {
+            eprintln!("cannot send mail to {to}: {e:#}");
+        }
+    });
+}
+
+/// The confirmation mail for `to`, with a link that works for `CONFIRMATION_LIFETIME_SECS` from `now`.
+fn confirmation_mail(state: &AppState, to: &Recipient, now: i64) -> anyhow::Result<Mail> {
+    let token = state.jwt.sign(&ConfirmationClaims { confirm: to.id, exp: now + CONFIRMATION_LIFETIME_SECS })?;
+    Ok(mail::confirm_email(&to.email, &to.name, &format!("{}/confirm?token={token}", state.public_url)))
+}
+
+/// Signs and sends the confirmation mail to `to`.
+fn send_confirmation(state: &Arc<AppState>, to: &Recipient) -> Result<(), StatusCode> {
+    let mail = confirmation_mail(state, to, chrono::Utc::now().timestamp()).map_err(|e| {
+        eprintln!("{e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    send_in_background(state, mail);
+    Ok(())
+}
+
+/// `201` once the account exists and its confirmation mail is on its way (the player is not logged in yet), or
+/// 409 `{"error": "email_taken" | "name_taken"}` when another account has the e-mail or the name.
+fn created_user(created: Result<i64, NewUserError>, state: &Arc<AppState>, email: String, name: String) -> Response {
     match created {
-        Ok(id) => match logged_in(StatusCode::CREATED, state, id, name) {
-            Ok(response) => response.into_response(),
+        Ok(id) => match send_confirmation(state, &Recipient { id, name, email }) {
+            Ok(()) => StatusCode::CREATED.into_response(),
             Err(status) => status.into_response(),
         },
         Err(NewUserError::EmailTaken) => error_code(StatusCode::CONFLICT, "email_taken"),
@@ -316,27 +369,58 @@ async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration
         eprintln!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state, name))
+    Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state, email, name))
 }
 
 /// The user to log in if the password matches, and the hash to check it against. An unknown e-mail checks the
 /// dummy hash, so it takes as long as a wrong password and never matches.
-fn login_target(user: Option<UserLogin>) -> (Option<(i64, String)>, String) {
+fn login_target(user: Option<UserLogin>) -> (Option<UserLogin>, String) {
     match user {
-        Some(UserLogin { id, name, password_hash }) => (Some((id, name)), password_hash),
+        Some(user) => {
+            let hash = user.password_hash.clone();
+            (Some(user), hash)
+        }
         None => (None, dummy_hash().to_string()),
     }
 }
 
-/// The same 401 for an unknown e-mail and a wrong password.
-async fn login(State(state): State<Arc<AppState>>, Json(c): Json<Credentials>) -> Result<impl IntoResponse, StatusCode> {
+/// `200 {name}` with the login cookie; the same 401 for an unknown e-mail and a wrong password, and 403
+/// `{"error": "email_not_confirmed"}` for the right password of an account whose address isn't confirmed yet.
+async fn login(State(state): State<Arc<AppState>>, Json(c): Json<Credentials>) -> Result<Response, StatusCode> {
     let user = db::find_user_by_email(&state.db, c.email.trim()).await.map_err(internal_error)?;
     let (user, hash) = login_target(user);
     let password_ok = blocking(move || verify_password(&c.password, &hash)).await?;
     match user {
-        Some((id, name)) if password_ok => logged_in(StatusCode::OK, &state, id, name),
+        Some(user) if password_ok && !user.confirmed => Ok(error_code(StatusCode::FORBIDDEN, "email_not_confirmed")),
+        Some(user) if password_ok => Ok(logged_in(StatusCode::OK, &state, user.id, user.name)?.into_response()),
         _ => Err(StatusCode::UNAUTHORIZED),
     }
+}
+
+/// `200 {name}` with the login cookie when the link's token confirms the address; 400 `{"error": "invalid_link"}`
+/// for a token that is broken or expired, 409 `{"error": "already_confirmed"}` when the address already was
+/// confirmed (a link logs in only once).
+async fn confirm(State(state): State<Arc<AppState>>, Json(l): Json<ConfirmationLink>) -> Result<Response, StatusCode> {
+    let Some(claims) = state.jwt.check::<ConfirmationClaims>(&l.token) else {
+        return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
+    };
+    match db::confirm_email(&state.db, claims.confirm).await.map_err(internal_error)? {
+        Some(name) => Ok(logged_in(StatusCode::OK, &state, claims.confirm, name)?.into_response()),
+        None => Ok(error_code(StatusCode::CONFLICT, "already_confirmed")),
+    }
+}
+
+/// Always `204`, so it doesn't tell which e-mails have accounts. Mails a new confirmation link only to an
+/// unconfirmed account that got no mail in the last `MAIL_GAP_SECS`.
+async fn resend_confirmation(
+    State(state): State<Arc<AppState>>,
+    Json(e): Json<EmailOnly>,
+) -> Result<StatusCode, StatusCode> {
+    let to = db::claim_confirmation_mail(&state.db, e.email.trim(), MAIL_GAP_SECS).await.map_err(internal_error)?;
+    if let Some(to) = to {
+        send_confirmation(&state, &to)?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn logout(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -516,8 +600,9 @@ mod tests {
         let (user, hash) = login_target(None);
         assert!(user.is_none());
         assert_eq!(hash, dummy_hash());
-        let (user, hash) = login_target(Some(UserLogin { id: 7, name: "Ala".into(), password_hash: "h".into() }));
-        assert_eq!((user, hash.as_str()), (Some((7, "Ala".to_string())), "h"));
+        let ala = UserLogin { id: 7, name: "Ala".into(), password_hash: "h".into(), confirmed: true };
+        let (user, hash) = login_target(Some(ala));
+        assert_eq!((user.map(|u| u.id), hash.as_str()), (Some(7), "h"));
     }
 
     #[test]
@@ -554,6 +639,16 @@ mod tests {
         assert_eq!(jwt.verify(&other), None);
         assert_eq!(jwt.check::<OtherClaims>(&other).map(|c| c.email).as_deref(), Some("ala@example.com"));
         assert!(jwt.check::<OtherClaims>(&jwt.issue(42).unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_confirmation_token_never_passes_as_a_login_token_or_the_reverse() {
+        let jwt = jwt("secret");
+        let exp = chrono::Utc::now().timestamp() + 60;
+        let confirmation = jwt.sign(&ConfirmationClaims { confirm: 42, exp }).unwrap();
+        assert_eq!(jwt.verify(&confirmation), None);
+        assert_eq!(jwt.check::<ConfirmationClaims>(&confirmation).map(|c| c.confirm), Some(42));
+        assert!(jwt.check::<ConfirmationClaims>(&jwt.issue(42).unwrap()).is_none());
     }
 
     #[test]
