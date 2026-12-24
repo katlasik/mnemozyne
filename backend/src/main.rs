@@ -141,7 +141,7 @@ struct AppState {
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
-    /// Sends confirmation mails.
+    /// Sends confirmation and password reset mails.
     mailer: Box<dyn Mailer>,
     /// Where players open the app (PUBLIC_URL); links in mails start with it.
     public_url: String,
