@@ -519,6 +519,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .settings-row .value { font-weight: 700; overflow-wrap: anywhere; }
 .settings-form { display: flex; flex-direction: column; gap: 10px; }
 .settings-form label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; font-weight: 700; }
+.password-rule { margin: 0; font-size: 0.85rem; }
+.password-rule.met { color: var(--good); }
 .settings-form .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* ---------- statistics ---------- */

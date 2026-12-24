@@ -1,4 +1,4 @@
-# 0024. A game starts when its first question is prepared
+# 0025. A game starts when its first question is prepared
 
 - Status: Accepted
 - Date: 2026-12-24

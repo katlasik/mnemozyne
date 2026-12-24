@@ -35,7 +35,7 @@ export const RULES_MS = 5000;
 /** How many questions are synthesized while the rules are shown; each takes the server a second or two. */
 export const PREFETCH_AT_START = 2;
 /** A game starts once this many of its first questions are prepared on the server; the rest are prepared meanwhile
- * (ADR 0024). */
+ * (ADR 0025). */
 export const READY_TO_START = 1;
 /** How often the server is asked how far the round is prepared while the game waits for it. */
 const READY_POLL_MS = 2000;

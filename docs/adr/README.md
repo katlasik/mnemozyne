@@ -14,7 +14,7 @@ the git history.
 | [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted |
 | [0003](0003-ecs-fargate-in-eu-north-1.md) | Run on ECS Fargate (ARM) in eu-north-1, with Whisper and the judge scaling to zero | Accepted |
 | [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS, with the audio inline and a reply queue per app task | Accepted (amended by [0020](0020-workers-always-on.md)) |
-| [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md)) |
+| [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md), [0024](0024-standalone-desktop-build.md)) |
 | [0006](0006-whisper-on-the-server.md) | Run Whisper on the server: large-v3-turbo on a 4 vCPU worker | Accepted |
 | [0007](0007-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted (amended by [0017](0017-judge-model-bielik-in-the-image.md)) |
 | [0008](0008-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
@@ -33,4 +33,5 @@ the git history.
 | [0021](0021-bot-reads-test-logs.md) | The bot reads test's logs through a read-only OIDC role | Accepted |
 | [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted |
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
-| [0024](0024-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
+| [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
+| [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |

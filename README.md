@@ -8,6 +8,10 @@ text-to-speech engine. Wrong answers are listed at the end.
 
 Everything runs on your machine — no audio or text leaves it.
 
+A desktop app for macOS (Apple Silicon) and Linux that needs nothing else installed is being built in
+[#76](https://github.com/katlasik/mnemozyne/issues/76) ([ADR 0024](docs/adr/0024-standalone-desktop-build.md)). It will
+need about 4–7 GB of RAM and download 3.5–5.5 GB of models on first start.
+
 ## Layout
 
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
@@ -379,7 +383,7 @@ The `answer` is the reference answer given to the judge — players may phrase i
   (out of range → `400`); with `tags`, only questions carrying any of them.
   Picking a round also starts preparing its spoken texts in the background (ADR 0022)
 - `GET /api/questions/ready?ids=a,b` — `{ "ready" }`: how many of the questions, from the first, have their spoken
-  texts prepared (up to 100 ids, more → `400`). The game starts once its first one is (ADR 0024)
+  texts prepared (up to 100 ids, more → `400`). The game starts once its first one is (ADR 0025)
 - `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
 - `GET /api/status` — `{ "llm", "speech" }`: whether the LLM has loaded its model (it answered the warm-up
   question, retried every 5 s) and whether Piper answers. The start screen keeps the game buttons disabled until
