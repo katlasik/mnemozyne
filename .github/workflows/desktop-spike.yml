@@ -73,7 +73,8 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then launcher="xvfb-run -a"; fi
           $launcher ./target/release/mnemozyne-desktop > "$RUNNER_TEMP/smoke.log" 2>&1 &
           sleep "$SMOKE_SECONDS"
-          kill $! || true
+          # on Linux $! is xvfb-run, which leaves the app running, so stop the app by its path
+          pkill -f '^\./target/release/mnemozyne-desktop' || true
           grep -a "llama.cpp:\|piper:" "$RUNNER_TEMP/smoke.log"
           grep -q "llama.cpp: ok" "$RUNNER_TEMP/smoke.log" && grep -q "piper: ok" "$RUNNER_TEMP/smoke.log"
 
