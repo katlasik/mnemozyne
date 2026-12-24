@@ -7,8 +7,11 @@ import {
   firstLines,
   loadDebug,
   PREFETCH_AT_START,
+  QUICK_GAME_SIZES,
+  QUICK_ROUND,
   questionStarted,
   rereadLines,
+  roundCovers,
   rulesItems,
   saveDebug,
   unansweredQuestion,
@@ -98,6 +101,20 @@ describe("firstLines", () => {
   it("copes with a game shorter than the prefetch", () => {
     expect(firstLines(questions.slice(0, 1))).toEqual(["A?"]);
     expect(firstLines([])).toEqual([]);
+  });
+});
+
+describe("roundCovers", () => {
+  it("lets every quick game play the round picked when the page opens", () => {
+    for (const count of QUICK_GAME_SIZES) expect(roundCovers(QUICK_ROUND, { count, tags: [] })).toBe(true);
+  });
+
+  it("needs the same tags in any order and at least as many questions", () => {
+    const ahead = { count: 10, tags: ["sport", "historia"] };
+    expect(roundCovers(ahead, { count: 10, tags: ["historia", "sport"] })).toBe(true);
+    expect(roundCovers(ahead, { count: 11, tags: ["historia", "sport"] })).toBe(false);
+    expect(roundCovers(ahead, { count: 5, tags: ["sport"] })).toBe(false);
+    expect(roundCovers(ahead, { count: 5, tags: [] })).toBe(false);
   });
 });
 

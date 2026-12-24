@@ -90,7 +90,8 @@ flowchart LR
 ### What happens in a game
 
 1. **Loading the page**: CloudFront serves `index.html` and the hashed assets from S3 (assets from its cache after the
-   first visit).
+   first visit). The start screen picks the next round right away, so its spoken texts are prepared while the
+   player chooses a game.
 2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the

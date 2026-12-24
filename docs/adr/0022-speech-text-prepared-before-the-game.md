@@ -17,6 +17,9 @@ with its correct answer and that sentence's spoken form. So it can be made befor
 
 ## Decision
 
+- **The round is picked when the page opens**, not when the player clicks Start: the start screen picks one big
+  enough for every quick game (which plays its first questions), and the end screen picks the next one for "play
+  again". A custom game with other settings picks its round at Start.
 - **When a round is picked** (`GET /api/questions`), the app queues the round's texts: every question's spoken form
   first, then each correction (the correct-answer sentence and its spoken forms). A background task in the app works
   through the queue and leaves the results in the text cache.

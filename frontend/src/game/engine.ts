@@ -23,6 +23,11 @@ import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
 export const QUICK_GAME_SIZES = [10, 20, 30] as const;
 /** The settings before the first game: the smallest quick game, all questions. */
 const DEFAULT_SETTINGS: GameSettings = { count: QUICK_GAME_SIZES[0], tags: [] };
+/**
+ * The round picked as soon as the start screen opens: big enough for every quick game, which plays its first
+ * questions. The server prepares a round's spoken texts when it is picked, so they are ready when the game starts.
+ */
+export const QUICK_ROUND: GameSettings = { count: Math.max(...QUICK_GAME_SIZES), tags: [] };
 export const ANSWER_MS = 3000;
 /** How long the rules are shown before the first question (unless closed earlier). */
 export const RULES_MS = 5000;
@@ -165,6 +170,12 @@ export function rereadLines({ question, result }: AnswerRecord): string[] {
   return result ? [question, result.expected] : [question];
 }
 
+/** A round picked for `ahead` can be played with `settings`: the same tags, and at least as many questions. */
+export function roundCovers(ahead: GameSettings, settings: GameSettings): boolean {
+  const sorted = (tags: string[]) => [...tags].sort().join("\n");
+  return ahead.count >= settings.count && sorted(ahead.tags) === sorted(settings.tags);
+}
+
 /** The texts to synthesize before the game starts: the first questions, in the order they are read. */
 export function firstLines(questions: readonly PublicQuestion[]): string[] {
   return questions.slice(0, PREFETCH_AT_START).map((q) => q.question);
@@ -225,6 +236,8 @@ export class Game {
   private rereads = 0;
   /** The saved game the answers go to; null: the player is logged out or saving failed. */
   private gameId: number | null = null;
+  /** The next round, picked before the player starts it (`pickAhead`). */
+  private nextRound: { settings: GameSettings; questions: Promise<PublicQuestion[]> } | null = null;
 
   constructor(private readonly view: GameView) {
     const supported = browserSupported();
@@ -410,6 +423,31 @@ export class Game {
   // --- game ---
 
   /**
+   * Picks the next round for `settings` now, so the server prepares its spoken texts while the player is still on
+   * the start or end screen. Does nothing when the round already picked can be played with `settings`.
+   */
+  pickAhead(settings: GameSettings) {
+    if (this.nextRound && roundCovers(this.nextRound.settings, settings)) return;
+    const questions = fetchQuestions(settings);
+    questions.catch(console.error); // takeRound asks again
+    this.nextRound = { settings, questions };
+  }
+
+  /** The round picked ahead when it can be played with `settings`, otherwise a new one. */
+  private async takeRound(settings: GameSettings): Promise<PublicQuestion[]> {
+    const ahead = this.nextRound;
+    this.nextRound = null;
+    if (ahead && roundCovers(ahead.settings, settings)) {
+      try {
+        return (await ahead.questions).slice(0, settings.count);
+      } catch {
+        // picking it failed: try once more
+      }
+    }
+    return fetchQuestions(settings);
+  }
+
+  /**
    * Must be called directly from the click handler (unlocks audio playback). When `loggedIn`, the game
    * and its answers are saved; if that fails, it is played unsaved. With fewer questions available than
    * `settings.count`, it plays all of them.
@@ -432,7 +470,7 @@ export class Game {
 
     let questions: PublicQuestion[];
     try {
-      questions = await fetchQuestions(settings);
+      questions = await this.takeRound(settings);
       if (questions.length === 0) throw new Error("no questions match the settings");
     } catch (e) {
       console.error(e);
@@ -482,6 +520,7 @@ export class Game {
     }
     this.setPaused(false); // a pause during the last verdict shouldn't silence the results
     this.set({ playing: false, screen: "end" });
+    this.pickAhead(settings); // for "play again"
     if (this.gameId !== null) finishGame(this.gameId).catch(console.error); // a stopped game stays unfinished
     void speech.speak(speechT("gameOver", { score: this.state.score, total: questions.length }));
   }
@@ -553,6 +592,7 @@ export class Game {
   backToStart() {
     if (this.state.playing || this.state.starting) return;
     this.set({ screen: "start", error: null });
+    this.pickAhead(QUICK_ROUND);
   }
 
   /** Plays a new game with the same settings. */
