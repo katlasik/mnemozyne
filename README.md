@@ -376,7 +376,8 @@ The `answer` is the reference answer given to the judge — players may phrase i
 ## API
 
 - `GET /api/questions?count=N&tags=a,b` — shuffled round (without answers); `count` 1–100, default 40
-  (out of range → `400`); with `tags`, only questions carrying any of them
+  (out of range → `400`); with `tags`, only questions carrying any of them.
+  Picking a round also starts preparing its spoken texts in the background (ADR 0022)
 - `GET /api/tags` — `[{ "tag", "count" }]`, the tags in use, sorted
 - `GET /api/status` — `{ "llm", "speech" }`: whether the LLM has loaded its model (it answered the warm-up
   question, retried every 5 s) and whether Piper answers. The start screen keeps the game buttons disabled until
@@ -393,7 +394,8 @@ The `answer` is the reference answer given to the judge — players may phrase i
   (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
-- `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running)
+- `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running). It says the text's spoken
+  form from the text cache, or the text as written when it isn't prepared yet (ADR 0022)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a
   logged-in player's report about their last answer to the database (`401` without a login, `400` for a blank note,
   `413` for a note over 1000 characters, a transcript or explanation over 2000, or a recording over 15 seconds)
