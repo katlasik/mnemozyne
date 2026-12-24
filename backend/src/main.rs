@@ -84,8 +84,8 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 /// (infra/envs/test/queues.tf), so a job is never taken twice.
 const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
 /// The judge worker's limit for one Ollama call while it reads the prompts at start (`warm_up_prompts`), before it
-/// takes jobs. On the worker's 4 CPU cores Ollama slows down as a prompt grows: the speech prompt (~5.2k tokens) takes
-/// about 11 min, longer than WORKER_LLM_TIMEOUT, and a prompt cut off by a timeout is not kept for later calls.
+/// takes jobs. On the worker's 4 CPU cores Ollama slows down as a prompt grows: the speech prompt (~4.7k tokens) takes
+/// about 10 min, longer than WORKER_LLM_TIMEOUT, and a prompt cut off by a timeout is not kept for later calls.
 const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// API Gateway cuts every request at 30 s, however long the app would wait (a hard limit). A request stops waiting
 /// for the LLM before that, so the player gets the app's answer instead of the gateway's 504: an answer must be judged
