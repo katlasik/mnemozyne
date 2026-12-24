@@ -39,6 +39,19 @@ flowchart LR
 Postgres and Piper run in `docker-compose.yml`; Ollama and the server run natively so they can use the GPU. The
 server serves the built frontend, or the Vite dev server runs next to it with hot reload (README).
 
+## As a desktop app (planned)
+
+```mermaid
+flowchart LR
+  W["Window (Tauri webview)"] --> S["Server in the app process<br/>Whisper, llama.cpp, Piper inside<br/>serves the embedded frontend"]
+  S --> D[("Embedded Postgres<br/>in the data directory")]
+```
+
+Being built in [#76](https://github.com/katlasik/mnemozyne/issues/76): one download for macOS arm64 or Linux x86_64,
+nothing else to install. A Tauri window loads the server, which runs in the same process on `127.0.0.1`. The LLM runs
+on llama.cpp and Piper on onnxruntime inside it, Postgres is embedded, the models are downloaded on first start, and
+one local player plays without an account ([0024](adr/0024-standalone-desktop-build.md)).
+
 ## On AWS: the test environment
 
 Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)), on Fargate Spot
@@ -174,6 +187,8 @@ test's logs, ECS services, queues and alarms while debugging, and change nothing
 
 ## Open questions
 
+- **Desktop model size**: Bielik Q4_K_M or Q8, after measuring how long a game takes to start on a laptop CPU
+  ([0024](adr/0024-standalone-desktop-build.md)).
 - **Judge worker size**: starts at 4 vCPU / 16 GB; measure answer times and cold starts ([0017](adr/0017-judge-model-bielik-in-the-image.md)).
 - **Logins across restarts**: a persistent `JWT_SECRET` in Secrets Manager, and who may edit questions
   ([0018](adr/0018-accounts-on-test.md)).

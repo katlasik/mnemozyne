@@ -8,6 +8,10 @@ text-to-speech engine. Wrong answers are listed at the end.
 
 Everything runs on your machine — no audio or text leaves it.
 
+A desktop app for macOS (Apple Silicon) and Linux that needs nothing else installed is being built in
+[#76](https://github.com/katlasik/mnemozyne/issues/76) ([ADR 0024](docs/adr/0024-standalone-desktop-build.md)). It will
+need about 4–7 GB of RAM and download 3.5–5.5 GB of models on first start.
+
 ## Layout
 
 - `backend/`: the Rust server (axum, sqlx, Whisper), with its `migrations/`
