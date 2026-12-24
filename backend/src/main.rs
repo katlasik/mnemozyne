@@ -21,8 +21,6 @@ use std::{
     time::Duration,
 };
 
-use tokio::time::Instant;
-
 use anyhow::Context;
 use axum::{
     body::Bytes,
@@ -33,6 +31,7 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 use tower_http::{
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeader,
@@ -560,7 +559,8 @@ fn whisper_prompt(q: &Question) -> String {
 
 /// Speech for `text` as WAV, synthesized by the local Piper server. 503 when Piper is not running
 /// (the line is then not spoken). The LLM first rewrites the text into the
-/// words to say (Piper spells "XX" letter by letter); without the LLM the text is spoken as it is.
+/// words to say (Piper spells "XX" letter by letter); without the LLM, or when it has not answered within
+/// SPEECH_REWRITE_DEADLINE, the text is spoken as it is.
 async fn tts_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TtsRequest>,
