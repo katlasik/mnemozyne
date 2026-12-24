@@ -1,0 +1,18 @@
+# Spike for the desktop app (ADR 0024, issue #76): a Tauri v2 window that checks the microphone works in
+# the webview. Kept out of the workspace so the server build and CI don't need the WebKitGTK libraries.
+[package]
+name = "mnemozyne-desktop"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = [] }
+
+# WebKitGTK turns media streams off and denies permission requests unless the app allows them
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3"
+
+[workspace]
