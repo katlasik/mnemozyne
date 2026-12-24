@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { changePassword, deleteAccount, HttpError, register } from "./api";
 
-const registration = { email: "ola@example.com", name: "Ola", password: "sekret1" };
+const registration = { email: "ola@example.com", name: "Ola", password: "sekret12" };
 
 afterEach(() => {
   vi.unstubAllGlobals();

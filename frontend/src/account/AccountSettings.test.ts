@@ -23,9 +23,10 @@ describe("renameErrorKey", () => {
 });
 
 describe("passwordErrorKey", () => {
-  it("tells a wrong current password from a short new one", () => {
+  it("tells a wrong current password from a weak new one", () => {
     expect(passwordErrorKey(new HttpError(401, "wrong_password"))).toBe("profile.settings.password.wrong");
-    expect(passwordErrorKey(new HttpError(400))).toBe("login.errors.shortPassword");
+    expect(passwordErrorKey(new HttpError(400, "weak_password"))).toBe("login.errors.weakPassword");
+    expect(passwordErrorKey(new HttpError(400))).toBe("login.errors.failed");
     expect(passwordErrorKey(new HttpError(500))).toBe("login.errors.failed");
   });
 });

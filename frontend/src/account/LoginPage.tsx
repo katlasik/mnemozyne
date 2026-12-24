@@ -10,7 +10,7 @@ import { useSession } from "./session";
 
 /** The server's limits on registration (it answers 400 when they are broken). */
 export const MAX_NAME_CHARS = 50;
-export const MIN_PASSWORD_CHARS = 6;
+const MIN_PASSWORD_CHARS = 8;
 export const MAX_EMAIL_CHARS = 254;
 
 export type Mode = "login" | "register";
@@ -22,7 +22,7 @@ export type ErrorKey =
   | "login.errors.badEmail"
   | "login.errors.emptyName"
   | "login.errors.longName"
-  | "login.errors.shortPassword"
+  | "login.errors.weakPassword"
   | "login.errors.failed";
 
 /**
@@ -40,6 +40,24 @@ export function plausibleEmail(email: string): boolean {
   );
 }
 
+/**
+ * The server's rule for a new password: at least `MIN_PASSWORD_CHARS` characters, a letter of any alphabet (so `ą`
+ * counts) and a digit 0–9.
+ */
+export function strongPassword(password: string): boolean {
+  return [...password].length >= MIN_PASSWORD_CHARS && /\p{Alphabetic}/u.test(password) && /[0-9]/.test(password);
+}
+
+/** The password rule under a new-password field; it turns green once the typed password follows it. */
+export function PasswordRule({ password }: { password: string }) {
+  const { t } = useTranslation();
+  return (
+    <p className={strongPassword(password) ? "password-rule met" : "password-rule muted"}>
+      {t("login.passwordRule", { min: MIN_PASSWORD_CHARS })}
+    </p>
+  );
+}
+
 /** The message for a 400 about the player name, if the name is what breaks the limits. */
 export function nameErrorKey(name: string): ErrorKey | null {
   const trimmed = name.trim();
@@ -49,15 +67,15 @@ export function nameErrorKey(name: string): ErrorKey | null {
 }
 
 /** Maps a failed login or registration to a message; for a 400 it tells which limit the input breaks. */
-export function authErrorKey(err: unknown, { email, name, password }: Registration): ErrorKey {
+export function authErrorKey(err: unknown, { email, name }: Registration): ErrorKey {
   if (err instanceof HttpError) {
     if (err.status === 401) return "login.errors.wrongCredentials";
     if (err.status === 409) return err.code === "email_taken" ? "login.errors.emailTaken" : "login.errors.nameTaken";
     if (err.status === 400) {
+      if (err.code === "weak_password") return "login.errors.weakPassword";
       const nameError = nameErrorKey(name);
       if (nameError) return nameError;
       if (!plausibleEmail(email.trim())) return "login.errors.badEmail";
-      if ([...password].length < MIN_PASSWORD_CHARS) return "login.errors.shortPassword";
     }
   }
   return "login.errors.failed";
@@ -139,7 +157,8 @@ export function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS, min: MIN_PASSWORD_CHARS })}</p>}
+        {registering && <PasswordRule password={password} />}
+        {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS })}</p>}
         <div className="buttons">
           <button className="primary" type="submit" disabled={busy}>
             {t(SUBMIT_LABELS[mode])}
