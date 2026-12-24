@@ -29,6 +29,18 @@ export async function fetchQuestions(settings: GameSettings): Promise<PublicQues
   return res.json();
 }
 
+export function readyUrl(ids: readonly string[]): string {
+  return `/api/questions/ready?${new URLSearchParams({ ids: ids.join(",") })}`;
+}
+
+/** How many of the questions `ids`, from the first, have their spoken texts prepared on the server. */
+export async function fetchReady(ids: readonly string[]): Promise<number> {
+  const res = await fetch(readyUrl(ids));
+  if (!res.ok) throw new Error(`ready failed: ${res.status}`);
+  const { ready } = await res.json();
+  return ready;
+}
+
 /** A tag in use, with how many questions carry it. */
 export interface TagCount {
   tag: string;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { answerUrl, questionsUrl } from "./api";
+import { answerUrl, questionsUrl, readyUrl } from "./api";
+
+describe("readyUrl", () => {
+  it("sends the ids comma-separated, in order", () => {
+    expect(readyUrl(["b1", "a2"])).toBe("/api/questions/ready?ids=b1%2Ca2");
+  });
+});
 
 describe("questionsUrl", () => {
   it("asks for all questions when no tag is chosen", () => {

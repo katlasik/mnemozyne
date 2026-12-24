@@ -9,6 +9,7 @@ import { speechT } from "../i18n";
 import {
   createGame,
   fetchQuestions,
+  fetchReady,
   finishGame,
   sendReport,
   submitAnswer,
@@ -33,6 +34,10 @@ export const ANSWER_MS = 3000;
 export const RULES_MS = 5000;
 /** How many questions are synthesized while the rules are shown; each takes the server a second or two. */
 export const PREFETCH_AT_START = 2;
+/** A game starts once this many of its first questions are prepared on the server; the rest are prepared meanwhile. */
+export const READY_TO_START = 3;
+/** How often the server is asked how far the round is prepared while the game waits for it. */
+const READY_POLL_MS = 2000;
 const RECORD_TAIL_MS = 400;
 const AFTER_VERDICT_MS = 600;
 
@@ -134,6 +139,8 @@ export interface GameState {
   verdict: Verdict;
   error: GameError;
   starting: boolean;
+  /** After Start, while the first questions are being prepared: how many are, of how many the game waits for. */
+  preparing: { ready: number; needed: number } | null;
   /** Voice and tone volume, 0..1; remembered between visits. */
   volume: number;
   /** Dev only: shows what Whisper heard and keeps the question readable while paused. */
@@ -174,6 +181,11 @@ export function rereadLines({ question, result }: AnswerRecord): string[] {
 export function roundCovers(ahead: GameSettings, settings: GameSettings): boolean {
   const sorted = (tags: string[]) => [...tags].sort().join("\n");
   return ahead.count >= settings.count && sorted(ahead.tags) === sorted(settings.tags);
+}
+
+/** The questions a game of `questions` waits for before it starts: the first READY_TO_START, or all in a short one. */
+export function questionsToPrepare<T>(questions: readonly T[]): T[] {
+  return questions.slice(0, READY_TO_START);
 }
 
 /** The texts to synthesize before the game starts: the first questions, in the order they are read. */
@@ -256,6 +268,7 @@ export class Game {
       verdict: null,
       error: supported ? null : "unsupported",
       starting: false,
+      preparing: null,
       volume: loadVolume(),
       debug: loadDebug(),
       lastAnswer: null,
@@ -409,8 +422,8 @@ export class Game {
 
   /** Ends any running game (e.g. the page is left) and releases the microphone. */
   stop() {
+    this.stopped = true; // also ends waiting for the round (`waitUntilPrepared`)
     if (this.state.playing) {
-      this.stopped = true;
       this.dismissRules(); // no timer left to start the game later
       this.onAbort();
       this.onResume?.();
@@ -448,6 +461,28 @@ export class Game {
   }
 
   /**
+   * Waits until the round's first questions are prepared on the server, showing how many are. False: the game was
+   * stopped meanwhile. If the server can't say, the game starts anyway: its questions are then spoken as written.
+   */
+  private async waitUntilPrepared(questions: readonly PublicQuestion[]): Promise<boolean> {
+    const ids = questionsToPrepare(questions).map((q) => q.id);
+    for (;;) {
+      let ready = ids.length;
+      try {
+        ready = await fetchReady(ids);
+      } catch (e) {
+        console.error(e);
+      }
+      if (this.stopped || ready >= ids.length) {
+        this.set({ preparing: null });
+        return !this.stopped;
+      }
+      this.set({ preparing: { ready, needed: ids.length } });
+      await sleep(READY_POLL_MS);
+    }
+  }
+
+  /**
    * Must be called directly from the click handler (unlocks audio playback). When `loggedIn`, the game
    * and its answers are saved; if that fails, it is played unsaved. With fewer questions available than
    * `settings.count`, it plays all of them.
@@ -475,6 +510,10 @@ export class Game {
     } catch (e) {
       console.error(e);
       this.set({ starting: false, error: "loadQuestions" });
+      return;
+    }
+    if (!(await this.waitUntilPrepared(questions))) {
+      this.set({ starting: false });
       return;
     }
     // the first questions are synthesized while the game is created and the rules are shown
