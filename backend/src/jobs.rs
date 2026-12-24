@@ -406,6 +406,9 @@ mod tests {
         }
     }
 
+    /// The reply limit the tests' judge jobs carry.
+    const MAX_TOKENS: u32 = 64;
+
     /// Echoes the prompt, or fails when it is empty.
     struct EchoJudge;
 
@@ -452,9 +455,9 @@ mod tests {
 
     #[test]
     fn messages_have_a_stable_json_shape() {
-        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: 64 };
+        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
         let job = Job { id: "7".into(), reply_to: "r".into(), task };
-        let task = serde_json::json!({ "kind": "complete", "prompt": "p", "schema": {}, "max_tokens": 64 });
+        let task = serde_json::json!({ "kind": "complete", "prompt": "p", "schema": {}, "max_tokens": MAX_TOKENS });
         assert_eq!(serde_json::to_value(&job).unwrap(), serde_json::json!({ "id": "7", "reply_to": "r", "task": task }));
         let reply = Reply { id: "7".into(), outcome: Outcome::Text("t".into()) };
         assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "id": "7", "outcome": { "text": "t" } }));
@@ -474,7 +477,7 @@ mod tests {
         let dispatcher = start(worker, JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
-        let verdict = judge.complete("ok?".into(), serde_json::json!({}), 64);
+        let verdict = judge.complete("ok?".into(), serde_json::json!({}), MAX_TOKENS);
         let (verdict, transcript) = tokio::join!(verdict, stt.transcribe(vec![0.1; 3], "hint".into()));
         assert_eq!(verdict.unwrap(), "ok?");
         assert_eq!(transcript.unwrap(), "3 hint");
@@ -484,7 +487,7 @@ mod tests {
     async fn a_failed_job_comes_back_as_an_error() {
         let dispatcher = start(echo_worker(), JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
-        let failed = judge.complete(String::new(), serde_json::json!({}), 64).await.unwrap_err();
+        let failed = judge.complete(String::new(), serde_json::json!({}), MAX_TOKENS).await.unwrap_err();
         assert!(failed.to_string().contains("empty prompt"));
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
         assert!(stt.transcribe(vec![], String::new()).await.unwrap_err().to_string().contains("does not transcribe"));
@@ -495,7 +498,7 @@ mod tests {
         let queue = Arc::new(MemoryQueue::default());
         let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
-        let failed = judge.complete("p".into(), serde_json::json!({}), 64).await.unwrap_err();
+        let failed = judge.complete("p".into(), serde_json::json!({}), MAX_TOKENS).await.unwrap_err();
         assert!(failed.to_string().contains("no reply"));
         let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
         assert_eq!(job.reply_to, REPLIES);
@@ -514,14 +517,14 @@ mod tests {
             let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
             dispatcher.hand_over(Reply { id: job.id, outcome: Outcome::Text("late".into()) });
         };
-        let (reply, ()) = tokio::join!(judge.complete("p".into(), serde_json::json!({}), 64), late_reply);
+        let (reply, ()) = tokio::join!(judge.complete("p".into(), serde_json::json!({}), MAX_TOKENS), late_reply);
         assert_eq!(reply.unwrap(), "late");
     }
 
     #[tokio::test]
     async fn a_worker_replies_only_to_the_environments_queues() {
         let queue = MemoryQueue::default();
-        let task = || Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: 64 };
+        let task = || Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
         for reply_to in [REPLIES, "memory/mnemozyne-prod-replies-1", "memory/other"] {
             let job = Job { id: "1".into(), reply_to: reply_to.into(), task: task() };
             queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
@@ -543,7 +546,7 @@ mod tests {
     #[tokio::test]
     async fn a_stopping_worker_takes_no_more_jobs() {
         let queue = MemoryQueue::default();
-        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: 64 };
+        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
         let job = Job { id: "1".into(), reply_to: REPLIES.into(), task };
         queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
         echo_worker().serve(&queue, JOBS, &AtomicBool::new(true)).await;

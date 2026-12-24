@@ -1184,9 +1184,15 @@ mod tests {
     #[tokio::test]
     async fn llm_json_reads_the_judges_reply_and_rejects_one_that_does_not_match() {
         let schema = string_schema("sentence");
-        let reply = llm_json::<Sentence>(&CannedJudge(r#"{"sentence": "To Canberra."}"#), "", schema.clone(), 64).await;
+        let (good, bad) = (CannedJudge(r#"{"sentence": "To Canberra."}"#), CannedJudge(r#"{"text": "To Canberra."}"#));
+        let reply = llm_json::<Sentence>(&good, "", schema.clone(), FACT_MAX_TOKENS).await;
         assert_eq!(reply.unwrap().sentence, "To Canberra.");
-        assert!(llm_json::<Sentence>(&CannedJudge(r#"{"text": "To Canberra."}"#), "", schema, 64).await.is_err());
+        assert!(llm_json::<Sentence>(&bad, "", schema, FACT_MAX_TOKENS).await.is_err());
+    }
+
+    /// `cached_llm_json` for a correct-answer sentence.
+    async fn cached_sentence(judge: &dyn Judge, cache: &dyn TextCache, prompt: &str) -> anyhow::Result<Sentence> {
+        cached_llm_json(judge, cache, prompt, string_schema("sentence"), FACT_MAX_TOKENS).await
     }
 
     /// Answers with a fixed reply and counts the calls.
@@ -1208,11 +1214,11 @@ mod tests {
         let judge = CountingJudge(r#"{"sentence": "To Canberra."}"#, Default::default());
         let cache = cache::MemoryCache::default();
         for _ in 0..2 {
-            let reply = cached_llm_json::<Sentence>(&judge, &cache, "p", string_schema("sentence"), 64).await.unwrap();
+            let reply = cached_sentence(&judge, &cache, "p").await.unwrap();
             assert_eq!(reply.sentence, "To Canberra.");
         }
         assert_eq!(judge.1.load(Ordering::Relaxed), 1);
-        cached_llm_json::<Sentence>(&judge, &cache, "other", string_schema("sentence"), 64).await.unwrap();
+        cached_sentence(&judge, &cache, "other").await.unwrap();
         assert_eq!(judge.1.load(Ordering::Relaxed), 2);
     }
 
@@ -1220,7 +1226,7 @@ mod tests {
     async fn cached_llm_json_keeps_no_reply_that_misses_the_schema() {
         let judge = CountingJudge(r#"{"text": "To Canberra."}"#, Default::default());
         let cache = cache::MemoryCache::default();
-        assert!(cached_llm_json::<Sentence>(&judge, &cache, "p", string_schema("sentence"), 64).await.is_err());
+        assert!(cached_sentence(&judge, &cache, "p").await.is_err());
         let key = cache::key("counting", "p", &string_schema("sentence"));
         assert_eq!(cache.get(&key).await.unwrap(), None);
     }
@@ -1231,7 +1237,7 @@ mod tests {
         let cache = cache::MemoryCache::default();
         let key = cache::key("counting", "p", &string_schema("sentence"));
         cache.put(&key, "{}".into()).await.unwrap();
-        let reply = cached_llm_json::<Sentence>(&judge, &cache, "p", string_schema("sentence"), 64).await.unwrap();
+        let reply = cached_sentence(&judge, &cache, "p").await.unwrap();
         assert_eq!(reply.sentence, "To Canberra.");
         assert_eq!(cache.get(&key).await.unwrap().as_deref(), Some(r#"{"sentence": "To Canberra."}"#));
     }
