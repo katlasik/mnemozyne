@@ -19,6 +19,17 @@ llama-cpp-2 = { version = "0.1.161", features = ["metal"] }
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 llama-cpp-2 = "0.1.161"
 
+# Piper voices in the process: onnxruntime with espeak-ng phonemes (ADR 0024)
+[dependencies.piper-rs]
+version = "0.2"
+
+# the onnxruntime session piper-rs runs the voice in; the version piper-rs pins
+[dependencies.ort]
+version = "=2.0.0-rc.12"
+
+[dependencies.serde_json]
+version = "1"
+
 # WebKitGTK turns media streams off and denies permission requests unless the app allows them
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3"
