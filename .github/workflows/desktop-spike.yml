@@ -1,0 +1,84 @@
+name: Desktop spike
+
+# Builds the desktop spike (desktop/, ADR 0024) for Linux x86_64 and macOS arm64 whenever a pull request changes it,
+# and on demand. It checks that Tauri, llama.cpp and Piper (onnxruntime, espeak-ng) build and link on both
+# platforms, starts the app once to see llama.cpp and a Polish Piper voice work, and uploads the AppImage and the
+# dmg so the microphone can be tried by hand (runners have no microphone).
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-spike.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-spike-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # the voice the server's Piper container uses (piper/Dockerfile)
+  VOICE_URL: https://huggingface.co/rhasspy/piper-voices/resolve/main/pl/pl_PL/mc_speech/medium/pl_PL-mc_speech-medium.onnx
+  # how long the app runs in the smoke test before it is stopped
+  SMOKE_SECONDS: 30
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the oldest supported Ubuntu, so the AppImage runs on older glibc versions too
+          - { os: ubuntu-22.04, bundle: appimage, artifact: '*.AppImage' }
+          - { os: macos-14, bundle: dmg, artifact: '*.dmg' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+
+      # WebKitGTK for the window, cmake and libclang for llama.cpp and espeak-ng, patchelf for the AppImage, xvfb
+      # for the smoke test, and espeak-ng-data for the Piper check
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+          libayatana-appindicator3-dev librsvg2-dev patchelf cmake clang libclang-dev xvfb espeak-ng-data
+          && echo "ESPEAK_DATA_PARENT=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+
+      - if: runner.os == 'macOS'
+        run: brew install espeak-ng && echo "ESPEAK_DATA_PARENT=$(brew --prefix)/share" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundle }}
+
+      - name: Smoke test
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/voice.onnx" "$VOICE_URL"
+          curl -sSfL -o "$RUNNER_TEMP/voice.onnx.json" "$VOICE_URL.json"
+          export PIPER_ESPEAKNG_DATA_DIRECTORY="$ESPEAK_DATA_PARENT" MNEMOZYNE_PIPER_VOICE="$RUNNER_TEMP/voice.onnx"
+          launcher=""
+          if [ "$RUNNER_OS" = Linux ]; then launcher="xvfb-run -a"; fi
+          $launcher ./target/release/mnemozyne-desktop > "$RUNNER_TEMP/smoke.log" 2>&1 &
+          sleep "$SMOKE_SECONDS"
+          kill $! || true
+          grep -a "llama.cpp:\|piper:" "$RUNNER_TEMP/smoke.log"
+          grep -q "llama.cpp: ok" "$RUNNER_TEMP/smoke.log" && grep -q "piper: ok" "$RUNNER_TEMP/smoke.log"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mnemozyne-desktop-${{ runner.os }}
+          path: desktop/target/release/bundle/${{ matrix.bundle }}/${{ matrix.artifact }}
+          if-no-files-found: error
