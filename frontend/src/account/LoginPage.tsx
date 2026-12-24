@@ -27,7 +27,7 @@ export type ErrorKey =
   | "login.errors.notConfirmed"
   | "login.errors.failed";
 
-/** What the page says once a mail with a confirmation link went out (or may have). */
+/** What the page says once a mail with a confirmation or password reset link went out (or may have). */
 type Notice = "login.registered" | "login.resent" | "login.resetSent";
 
 /**
@@ -136,20 +136,8 @@ export function LoginPage() {
     }
   }
 
-  async function resend() {
-    setBusy(true);
-    setError(null);
-    try {
-      await resendConfirmation(email.trim());
-      setNotice("login.resent");
-    } catch (err) {
-      console.error(err);
-      setError("login.errors.failed");
-    }
-    setBusy(false);
-  }
-
-  async function forgot() {
+  /** Asks the server to mail a link to the typed address, then shows `sent`. */
+  async function mailLink(send: (email: string) => Promise<null>, sent: Notice) {
     setError(null);
     setNotice(null);
     if (!plausibleEmail(email.trim())) {
@@ -158,8 +146,8 @@ export function LoginPage() {
     }
     setBusy(true);
     try {
-      await forgotPassword(email.trim());
-      setNotice("login.resetSent");
+      await send(email.trim());
+      setNotice(sent);
     } catch (err) {
       console.error(err);
       setError("login.errors.failed");
@@ -211,7 +199,7 @@ export function LoginPage() {
           <PasswordRule password={password} />
         ) : (
           <p className="muted switch-mode">
-            <button className="link" type="button" disabled={busy} onClick={() => void forgot()}>
+            <button className="link" type="button" disabled={busy} onClick={() => void mailLink(forgotPassword, "login.resetSent")}>
               {t("login.forgot")}
             </button>
           </p>
@@ -223,7 +211,7 @@ export function LoginPage() {
             {t(SUBMIT_LABELS[mode])}
           </button>
           {canResend && (
-            <button className="secondary" type="button" disabled={busy} onClick={() => void resend()}>
+            <button className="secondary" type="button" disabled={busy} onClick={() => void mailLink(resendConfirmation, "login.resent")}>
               {t("login.resend")}
             </button>
           )}
