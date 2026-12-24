@@ -151,7 +151,9 @@ flowchart LR
 ```
 
 Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). The app applies database migrations when
-it starts; the questions in RDS are kept.
+it starts; the questions in RDS are kept. A service whose images have the same digests as the ones it runs keeps
+running: images are built with fixed file times, so a commit that doesn't change the backend doesn't restart the
+judge, which reads its prompts for about 10 minutes after a start.
 
 ## Infrastructure as code
 
