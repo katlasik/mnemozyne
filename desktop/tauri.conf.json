@@ -23,7 +23,8 @@
     "targets": ["appimage", "dmg"],
     "icon": ["icons/icon.png"],
     "macOS": {
-      "infoPlist": "Info.plist"
+      "infoPlist": "Info.plist",
+      "minimumSystemVersion": "11.0"
     }
   }
 }
