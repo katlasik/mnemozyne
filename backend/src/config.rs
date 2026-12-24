@@ -13,7 +13,7 @@ const DEFAULT_STATIC_DIR: &str = "frontend/dist";
 const PIPER_PYTHON_IN_HOME: &str = ".local/share/uv/tools/piper-tts/bin/python";
 
 /// The LLM that judges answers and prepares text for speech.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Llm {
     /// A local Ollama server (OLLAMA_URL, OLLAMA_MODEL): the default, keeps everything on the machine.
     Ollama { url: String, model: String },

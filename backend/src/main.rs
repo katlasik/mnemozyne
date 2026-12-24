@@ -66,10 +66,13 @@ const MAX_EXPLANATION_CHARS: usize = 300;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
-/// The judge worker's limit for one Ollama call. On the worker's 4 CPU cores Ollama reads a prompt at ~20 tokens/s, so
-/// a first full pass over the speech prompt (~5.4k tokens) takes 4-5 min before the answer is written. Shorter than
-/// the job queue's visibility timeout (infra/envs/test/queues.tf), so a job is never taken twice.
+/// The judge worker's limit for one Ollama call during a job. Shorter than the job queue's visibility timeout
+/// (infra/envs/test/queues.tf), so a job is never taken twice.
 const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
+/// The judge worker's limit for one Ollama call while it reads the prompts at start (`warm_up_prompts`), before it
+/// takes jobs. On the worker's 4 CPU cores Ollama slows down as a prompt grows: the speech prompt (~5.2k tokens) takes
+/// about 11 min, longer than WORKER_LLM_TIMEOUT, and a prompt cut off by a timeout is not kept for later calls.
+const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How often the LLM warm-up is retried while the LLM does not answer.
 const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
@@ -358,9 +361,9 @@ async fn work(config: Config) -> anyhow::Result<()> {
             (Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix }, queues.whisper_jobs)
         }
         _ => {
-            let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm);
+            let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
             warm_up_judge(&judge).await;
-            warm_up_prompts(&judge).await;
+            warm_up_prompts(&HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm)).await;
             (Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix }, queues.judge_jobs)
         }
     };
