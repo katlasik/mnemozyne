@@ -96,7 +96,9 @@ flowchart LR
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
    app has the judge worker write them one at a time, never while a verdict waits, and stores them in the DynamoDB
-   cache ([0022](adr/0022-speech-text-prepared-before-the-game.md)).
+   cache ([0022](adr/0022-speech-text-prepared-before-the-game.md)). It prepares them question by question, the
+   newest round first, and the game starts once its first 3 questions are prepared
+   ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has Piper turn it into
    audio. It never waits for the judge worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.

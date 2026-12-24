@@ -1,7 +1,8 @@
-//! Speech text prepared before it is needed (ADR 0022). A round's spoken texts depend only on its questions: the
+//! Speech text prepared before it is needed (ADR 0022, 0023). A round's spoken texts depend only on its questions: the
 //! spoken form of each question, the sentence stating its correct answer and that sentence's spoken form. They are
-//! made in the background as soon as the round is picked, one LLM call at a time and never while a verdict is
-//! waiting, and kept in the text cache. /api/tts then only reads the cache and never waits for the LLM.
+//! made in the background as soon as the round is picked, question by question in the round's order, one LLM call at
+//! a time and never while a verdict is waiting, and kept in the text cache. /api/tts then only reads the cache and
+//! never waits for the LLM, and a game starts once its first questions are prepared (`Preparer::ready`).
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -17,7 +18,7 @@ use crate::{
 };
 
 /// Most texts waiting to be prepared; more are dropped (and spoken as written), so arbitrary /api/tts input can't
-/// grow the queue forever. A few full rounds.
+/// grow the queue forever. A few full rounds; a new round drops the oldest ones' texts.
 const MAX_PENDING: usize = 1000;
 
 /// Something to prepare.
@@ -25,8 +26,9 @@ const MAX_PENDING: usize = 1000;
 pub enum Prep {
     /// The spoken form of a text.
     Speech(String),
-    /// What is said after a wrong answer to the question: the sentence with its correct answer, as text and spoken.
-    Correction(Question),
+    /// Everything said about the question: its spoken form, then what is said after a wrong answer (the sentence with
+    /// its correct answer, as text and spoken).
+    Question(Question),
 }
 
 /// The queue of texts to prepare and the verdicts in flight; `run` works through the queue.
@@ -54,10 +56,36 @@ impl Default for Preparer {
 }
 
 impl Preparer {
-    /// Queues a round: every question's spoken form first (each is said before it is answered), then the corrections.
+    /// Queues a round's questions in their order, ahead of everything waiting: the newest round is the one a player
+    /// is about to start, and earlier ones may have been abandoned (a reload, back to the start screen). When the queue
+    /// is full, the texts queued last of the oldest rounds are dropped.
     pub fn round(&self, questions: &[Question]) {
-        let speech = questions.iter().map(|q| Prep::Speech(q.question.clone()));
-        self.add(speech.chain(questions.iter().cloned().map(Prep::Correction)));
+        let mut queue = self.lock();
+        let (waiting, known) = &mut *queue;
+        let round: Vec<Prep> = questions.iter().cloned().map(Prep::Question).collect();
+        let (moved, rest): (VecDeque<Prep>, VecDeque<Prep>) =
+            waiting.drain(..).partition(|prep| round.contains(prep));
+        *waiting = rest;
+        for prep in round.into_iter().rev() {
+            // known but no longer waiting: being prepared now, so not queued again
+            if moved.contains(&prep) || known.insert(prep.clone()) {
+                waiting.push_front(prep);
+            }
+        }
+        while known.len() > MAX_PENDING {
+            let Some(dropped) = waiting.pop_back() else { break };
+            known.remove(&dropped);
+        }
+        drop(queue);
+        self.added.notify_one();
+    }
+
+    /// How many of the questions `ids`, from the first, have nothing left to prepare: their texts are in the cache,
+    /// or the LLM could not make them and they are spoken as written.
+    pub fn ready(&self, ids: &[String]) -> usize {
+        let queue = self.lock();
+        let pending = |id: &String| queue.1.iter().any(|prep| matches!(prep, Prep::Question(q) if &q.id == id));
+        ids.iter().take_while(|id| !pending(id)).count()
     }
 
     /// Queues what isn't already waiting or being prepared.
@@ -116,7 +144,9 @@ impl Preparer {
                 no_verdicts(verdicts).await;
                 speakable(judge, cache, text).await?;
             }
-            Prep::Correction(q) => {
+            Prep::Question(q) => {
+                no_verdicts(verdicts).await;
+                speakable(judge, cache, &q.question).await?;
                 no_verdicts(verdicts).await;
                 let fact = explain_mistake(judge, cache, q).await?;
                 // the frontend says the explanation, or the expected answer when there is none
@@ -195,6 +225,72 @@ mod tests {
         }
         // question, fact, and the two spoken forms of the fact
         assert_eq!(judge.0.lock().unwrap().len(), 4);
+    }
+
+    fn question(id: &str) -> Question {
+        Question { id: id.into(), question: format!("Pytanie {id}?"), answer: id.into() }
+    }
+
+    fn waiting_ids(preparer: &Preparer) -> Vec<String> {
+        let queue = preparer.lock();
+        queue.0.iter().map(|prep| if let Prep::Question(q) = prep { q.id.clone() } else { String::new() }).collect()
+    }
+
+    #[test]
+    fn a_new_round_goes_ahead_of_earlier_ones() {
+        let preparer = Preparer::default();
+        preparer.round(&[question("a"), question("b")]);
+        preparer.round(&[question("c"), question("b")]);
+        assert_eq!(waiting_ids(&preparer), ["c", "b", "a"]);
+    }
+
+    #[test]
+    fn a_full_queue_drops_the_oldest_rounds_texts() {
+        let preparer = Preparer::default();
+        let old: Vec<Question> = (0..MAX_PENDING).map(|i| question(&format!("old{i}"))).collect();
+        preparer.round(&old);
+        preparer.round(&[question("new")]);
+        let waiting = waiting_ids(&preparer);
+        assert_eq!(waiting.len(), MAX_PENDING);
+        assert_eq!(waiting.first().map(String::as_str), Some("new"));
+        assert_eq!(preparer.ready(&[format!("old{}", MAX_PENDING - 1)]), 1, "dropped, so nothing left to do");
+    }
+
+    #[tokio::test]
+    async fn ready_counts_the_prepared_questions_from_the_first() {
+        let (preparer, judge, cache) = (Preparer::default(), ScriptedJudge::default(), MemoryCache::default());
+        let ids = ["a", "b", "c"].map(String::from);
+        preparer.round(&[question("b")]);
+        prepare_all(&preparer, &judge, &cache).await;
+        preparer.round(&[question("a"), question("b"), question("c")]);
+        assert_eq!(preparer.ready(&ids), 0);
+        prepare_all(&preparer, &judge, &cache).await;
+        assert_eq!(preparer.ready(&ids), 3);
+    }
+
+    #[tokio::test]
+    async fn a_question_the_llm_cannot_prepare_is_ready() {
+        struct FailingJudge;
+        impl Judge for FailingJudge {
+            fn complete(&self, _: String, _: serde_json::Value) -> BoxFuture<'_, anyhow::Result<String>> {
+                Box::pin(async { anyhow::bail!("no reply") })
+            }
+
+            fn model(&self) -> &str {
+                "failing"
+            }
+        }
+        let (preparer, cache) = (Preparer::default(), MemoryCache::default());
+        preparer.round(&[canberra()]);
+        tokio::select! {
+            _ = preparer.run(&FailingJudge, &cache) => unreachable!("run never returns"),
+            _ = tokio::time::timeout(Duration::from_secs(5), async {
+                while preparer.ready(&["c".into()]) == 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }) => {}
+        }
+        assert_eq!(preparer.ready(&["c".into()]), 1);
     }
 
     #[tokio::test]

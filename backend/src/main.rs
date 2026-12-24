@@ -303,6 +303,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/api/questions", get(questions_handler))
+        .route("/api/questions/ready", get(ready_handler))
         .route("/api/tags", get(tags_handler))
         .route("/api/status", get(status_handler))
         .route("/api/judge", post(judge_handler))
@@ -509,15 +510,39 @@ async fn questions_handler(
     if let Some(warm_up) = &state.warm_up {
         warm_up.send();
     }
-    let tags = tag_list(query.tags.as_deref().unwrap_or_default());
+    let tags = comma_list(query.tags.as_deref().unwrap_or_default());
     let round = db::random_round(&state.db, count, &tags).await.map_err(internal_error)?;
     state.preparer.round(&round);
     Ok(Json(round.into_iter().map(PublicQuestion::from).collect()))
 }
 
-/// The tags of a `tags=a,b` query parameter, trimmed; empty items are skipped.
-fn tag_list(raw: &str) -> Vec<String> {
+/// The items of a comma-separated query parameter (`tags=a,b`), trimmed; empty items are skipped.
+fn comma_list(raw: &str) -> Vec<String> {
     raw.split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()
+}
+
+#[derive(Deserialize)]
+struct ReadyQuery {
+    /// Comma-separated question ids, in the order they are played; at most MAX_ROUND_SIZE.
+    ids: String,
+}
+
+/// How many of a round's questions, from the first, are prepared (ADR 0023).
+#[derive(Debug, PartialEq, Serialize)]
+struct RoundReady {
+    ready: usize,
+}
+
+/// How far a picked round's spoken texts are prepared; the game starts once its first questions are.
+async fn ready_handler(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ReadyQuery>,
+) -> Result<Json<RoundReady>, StatusCode> {
+    let ids = comma_list(&query.ids);
+    if ids.len() as i64 > MAX_ROUND_SIZE {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(Json(RoundReady { ready: state.preparer.ready(&ids) }))
 }
 
 async fn tags_handler(State(state): State<Arc<AppState>>) -> Result<Json<Vec<db::TagCount>>, StatusCode> {
@@ -1010,10 +1035,10 @@ mod tests {
     }
 
     #[test]
-    fn tag_list_splits_on_commas_trims_and_skips_empty_items() {
-        assert_eq!(tag_list(" sport , historia,,  ,Polska "), vec!["sport", "historia", "Polska"]);
-        assert!(tag_list("").is_empty());
-        assert!(tag_list(" , ").is_empty());
+    fn comma_list_splits_on_commas_trims_and_skips_empty_items() {
+        assert_eq!(comma_list(" sport , historia,,  ,Polska "), vec!["sport", "historia", "Polska"]);
+        assert!(comma_list("").is_empty());
+        assert!(comma_list(" , ").is_empty());
     }
 
     #[test]

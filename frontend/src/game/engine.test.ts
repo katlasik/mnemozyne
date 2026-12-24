@@ -10,6 +10,8 @@ import {
   QUICK_GAME_SIZES,
   QUICK_ROUND,
   questionStarted,
+  questionsToPrepare,
+  READY_TO_START,
   rereadLines,
   roundCovers,
   rulesItems,
@@ -87,6 +89,15 @@ describe("questionStarted", () => {
 
   it("works for the first question of a game", () => {
     expect(questionStarted(first, { lastAnswer: null, reportStatus: null }).lastAnswer.questionId).toBe("q1");
+  });
+});
+
+describe("questionsToPrepare", () => {
+  it("waits for the first questions, or all of a shorter game", () => {
+    const ids = ["a", "b", "c", "d", "e"];
+    expect(questionsToPrepare(ids)).toEqual(ids.slice(0, READY_TO_START));
+    expect(questionsToPrepare(ids.slice(0, 1))).toEqual(["a"]);
+    expect(questionsToPrepare([])).toEqual([]);
   });
 });
 
