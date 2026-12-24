@@ -1,5 +1,5 @@
 //! Accounts and saved games: JWT in a cookie, password hashing, the user extractor and the
-//! e-mail confirmation, `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes.
+//! e-mail confirmation, password reset, `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes.
 
 use std::{sync::Arc, sync::OnceLock};
 
@@ -36,6 +36,8 @@ const MAX_EMAIL_CHARS: usize = 254;
 const MIN_PASSWORD_CHARS: usize = 8;
 /// How long the link in a confirmation mail works.
 const CONFIRMATION_LIFETIME_SECS: i64 = 24 * 60 * 60;
+/// How long the link in a password reset mail works.
+const RESET_LIFETIME_SECS: i64 = 60 * 60;
 /// The shortest time between two mails to one account, so nobody can flood a mailbox through the app.
 const MAIL_GAP_SECS: i64 = 5 * 60;
 /// Bytes of the secret generated when JWT_SECRET is unset.
@@ -48,6 +50,8 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/confirm", post(confirm))
         .route("/api/auth/resend-confirmation", post(resend_confirmation))
+        .route("/api/auth/forgot-password", post(forgot_password))
+        .route("/api/auth/reset-password", post(reset_password))
         .route("/api/me", get(me))
         .route("/api/account", delete(delete_account))
         .route("/api/account/name", patch(rename))
@@ -78,6 +82,17 @@ struct Claims {
 struct ConfirmationClaims {
     /// The id of the user whose address it confirms.
     confirm: i64,
+    exp: i64,
+}
+
+/// The token in a password reset link. `salt` is the salt of the password hash it was made for: a new password gets
+/// a new salt, so the link stops working once it is used or the password changes another way. Unlike the hash
+/// itself, the salt tells nothing about the password.
+#[derive(Serialize, Deserialize)]
+struct ResetClaims {
+    /// The id of the user whose password it resets.
+    reset: i64,
+    salt: String,
     exp: i64,
 }
 
@@ -185,6 +200,11 @@ fn verify_password(password: &str, hash: &str) -> bool {
     PasswordHash::new(hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
 }
 
+/// The salt of a PHC string; `None` when it is not one.
+fn hash_salt(hash: &str) -> Option<String> {
+    PasswordHash::new(hash).ok()?.salt.map(|salt| salt.to_string())
+}
+
 /// A hash checked when the e-mail is unknown, so that a login takes as long as with a wrong password.
 fn dummy_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
@@ -220,6 +240,12 @@ struct ConfirmationLink {
 #[derive(Deserialize)]
 struct EmailOnly {
     email: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordReset {
+    token: String,
+    password: String,
 }
 
 #[derive(Deserialize)]
@@ -340,6 +366,14 @@ fn send_confirmation(state: &Arc<AppState>, to: &Recipient) -> Result<(), Status
     Ok(())
 }
 
+/// The reset mail for `to`, whose password hash is `hash`, with a link that works for `RESET_LIFETIME_SECS` from
+/// `now`.
+fn reset_mail(state: &AppState, to: &Recipient, hash: &str, now: i64) -> anyhow::Result<Mail> {
+    let salt = hash_salt(hash).with_context(|| format!("user {} has no valid password hash", to.id))?;
+    let token = state.jwt.sign(&ResetClaims { reset: to.id, salt, exp: now + RESET_LIFETIME_SECS })?;
+    Ok(mail::reset_password(&to.email, &to.name, &format!("{}/reset-password?token={token}", state.public_url)))
+}
+
 /// `204` once the account exists and its confirmation mail is on its way (the player is not logged in yet), or
 /// 409 `{"error": "email_taken" | "name_taken"}` when another account has the e-mail or the name.
 fn created_user(created: Result<i64, NewUserError>, state: &Arc<AppState>, email: String, name: String) -> Response {
@@ -421,6 +455,47 @@ async fn resend_confirmation(
         send_confirmation(&state, &to)?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Always `204`, so it doesn't tell which e-mails have accounts. Mails a link that sets a new password to an account
+/// that got no mail in the last `MAIL_GAP_SECS`.
+async fn forgot_password(State(state): State<Arc<AppState>>, Json(e): Json<EmailOnly>) -> Result<StatusCode, StatusCode> {
+    let Some(to) = db::claim_reset_mail(&state.db, e.email.trim(), MAIL_GAP_SECS).await.map_err(internal_error)? else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let Some(hash) = db::password_hash(&state.db, to.id).await.map_err(internal_error)? else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let mail = reset_mail(&state, &to, &hash, chrono::Utc::now().timestamp()).map_err(|e| {
+        eprintln!("{e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    send_in_background(&state, mail);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `200 {name}` with the login cookie once the link's token sets the new password (which also confirms the address);
+/// 400 `{"error": "invalid_link"}` for a token that is broken, expired or already used, 400
+/// `{"error": "weak_password"}` for a password that breaks `valid_password`.
+async fn reset_password(State(state): State<Arc<AppState>>, Json(r): Json<PasswordReset>) -> Result<Response, StatusCode> {
+    let Some(claims) = state.jwt.check::<ResetClaims>(&r.token) else {
+        return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
+    };
+    if !valid_password(&r.password) {
+        return Ok(weak_password());
+    }
+    let stored = db::password_hash(&state.db, claims.reset).await.map_err(internal_error)?;
+    let Some(stored) = stored.filter(|hash| hash_salt(hash).as_deref() == Some(claims.salt.as_str())) else {
+        return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
+    };
+    let hash = blocking(move || hash_password(&r.password)).await?.map_err(|e| {
+        eprintln!("{e:#}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+    match db::reset_password_hash(&state.db, claims.reset, &stored, &hash).await.map_err(internal_error)? {
+        Some(name) => Ok(logged_in(StatusCode::OK, &state, claims.reset, name)?.into_response()),
+        None => Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link")),
+    }
 }
 
 async fn logout(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -649,6 +724,26 @@ mod tests {
         assert_eq!(jwt.verify(&confirmation), None);
         assert_eq!(jwt.check::<ConfirmationClaims>(&confirmation).map(|c| c.confirm), Some(42));
         assert!(jwt.check::<ConfirmationClaims>(&jwt.issue(42).unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_new_hash_of_the_same_password_has_another_salt() {
+        let hash = hash_password("sekret12").unwrap();
+        let salt = hash_salt(&hash).unwrap();
+        assert!(hash.contains(&format!("${salt}$")), "{hash}");
+        assert_ne!(hash_salt(&hash_password("sekret12").unwrap()), Some(salt));
+        assert_eq!(hash_salt("not a hash"), None);
+    }
+
+    #[test]
+    fn a_reset_token_passes_as_no_other_kind() {
+        let jwt = jwt("secret");
+        let exp = chrono::Utc::now().timestamp() + 60;
+        let reset = jwt.sign(&ResetClaims { reset: 42, salt: "s".into(), exp }).unwrap();
+        assert_eq!(jwt.verify(&reset), None);
+        assert!(jwt.check::<ConfirmationClaims>(&reset).is_none());
+        assert_eq!(jwt.check::<ResetClaims>(&reset).map(|c| c.reset), Some(42));
+        assert!(jwt.check::<ResetClaims>(&jwt.sign(&ConfirmationClaims { confirm: 42, exp }).unwrap()).is_none());
     }
 
     #[test]
