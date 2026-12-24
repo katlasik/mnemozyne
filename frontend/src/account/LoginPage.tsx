@@ -1,11 +1,12 @@
-// Log in with e-mail and password, or create an account (player name, e-mail, password) on the same page.
+// Log in with e-mail and password, or create an account (player name, e-mail, password) on the same page. A new
+// account logs in only after its address is confirmed through the mailed link (`ConfirmPage`).
 
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { Header } from "../Header";
-import { HttpError, login, register, type Registration } from "./api";
+import { HttpError, login, register, resendConfirmation, type Registration } from "./api";
 import { useSession } from "./session";
 
 /** The server's limits on registration (it answers 400 when they are broken). */
@@ -23,7 +24,11 @@ export type ErrorKey =
   | "login.errors.emptyName"
   | "login.errors.longName"
   | "login.errors.weakPassword"
+  | "login.errors.notConfirmed"
   | "login.errors.failed";
+
+/** What the page says once a mail with a confirmation link went out (or may have). */
+type Notice = "login.registered" | "login.resent";
 
 /**
  * The server's format check of an e-mail (trimmed): at most `MAX_EMAIL_CHARS`, exactly one `@` with something
@@ -70,6 +75,7 @@ export function nameErrorKey(name: string): ErrorKey | null {
 export function authErrorKey(err: unknown, { email, name }: Registration): ErrorKey {
   if (err instanceof HttpError) {
     if (err.status === 401) return "login.errors.wrongCredentials";
+    if (err.status === 403 && err.code === "email_not_confirmed") return "login.errors.notConfirmed";
     if (err.status === 409) return err.code === "email_taken" ? "login.errors.emailTaken" : "login.errors.nameTaken";
     if (err.status === 400) {
       if (err.code === "weak_password") return "login.errors.weakPassword";
@@ -101,16 +107,27 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const registering = mode === "register";
+  const canResend = notice !== null || error === "login.errors.notConfirmed";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     const registration = { email, name, password };
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      setUser(await (registering ? register(registration) : login({ email, password })));
-      navigate("/");
+      if (registering) {
+        await register(registration);
+        setMode("login");
+        setPassword("");
+        setNotice("login.registered");
+        setBusy(false);
+      } else {
+        setUser(await login({ email, password }));
+        navigate("/");
+      }
     } catch (err) {
       console.error(err);
       setError(authErrorKey(err, registration));
@@ -118,9 +135,23 @@ export function LoginPage() {
     }
   }
 
+  async function resend() {
+    setBusy(true);
+    setError(null);
+    try {
+      await resendConfirmation(email.trim());
+      setNotice("login.resent");
+    } catch (err) {
+      console.error(err);
+      setError("login.errors.failed");
+    }
+    setBusy(false);
+  }
+
   function switchTo(next: Mode) {
     setMode(next);
     setError(null);
+    setNotice(null);
   }
 
   const switchButton = (next: Mode) => (
@@ -158,11 +189,17 @@ export function LoginPage() {
           />
         </label>
         {registering && <PasswordRule password={password} />}
+        {notice && <p className="notice">{t(notice, { email: email.trim() })}</p>}
         {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS })}</p>}
         <div className="buttons">
           <button className="primary" type="submit" disabled={busy}>
             {t(SUBMIT_LABELS[mode])}
           </button>
+          {canResend && (
+            <button className="secondary" type="button" disabled={busy} onClick={() => void resend()}>
+              {t("login.resend")}
+            </button>
+          )}
         </div>
         <p className="muted switch-mode">
           {registering ? (

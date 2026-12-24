@@ -14,8 +14,8 @@ All commands run from `frontend/`.
 | Path | What |
 |---|---|
 | `src/Header.tsx` | Shared header, no app name. `back` adds the "← Wróć do gry" link on the left (every page but the game). Page-specific items (e.g. the score) are passed as `Header` children and land in `.header-right`. |
-| `src/main.tsx` | Router: `/` → `GamePage`, `/questions` → `QuestionsPage`, `/questions/tags` → `TagsPage`, `/login` → `LoginPage`, `/profile` → `ProfilePage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
-| `src/account/` | Login and profile: `session.tsx` (`useSession()`: who is logged in, from `GET /api/me`), `LoginPage`, `ProfilePage`. The token is an HttpOnly cookie the frontend never touches. |
+| `src/main.tsx` | Router: `/` → `GamePage`, `/questions` → `QuestionsPage`, `/questions/tags` → `TagsPage`, `/login` → `LoginPage`, `/confirm` → `ConfirmPage`, `/profile` → `ProfilePage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
+| `src/account/` | Login and profile: `session.tsx` (`useSession()`: who is logged in, from `GET /api/me`), `LoginPage`, `ConfirmPage` (the link from a confirmation mail), `ProfilePage`. The token is an HttpOnly cookie the frontend never touches. |
 | `src/game/engine.ts` | `Game` class: the whole game loop, independent of React. |
 | `src/game/GamePage.tsx` | Renders `Game` state. Also `domView`, which drives the timer bar (ten LED segments, a CSS mask over one bar) directly on the DOM. |
 | `src/game/mic.ts` | Mic capture → mono f32 PCM at 16 kHz, voice-activity end detection. |
