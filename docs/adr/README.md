@@ -33,3 +33,4 @@ the git history.
 | [0021](0021-bot-reads-test-logs.md) | The bot reads test's logs through a read-only OIDC role | Accepted |
 | [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted |
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
+| [0024](0024-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
