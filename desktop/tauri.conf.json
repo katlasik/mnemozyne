@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mnemozyne",
+  "version": "0.1.0",
+  "identifier": "pl.mnemozyne.desktop",
+  "build": {
+    "frontendDist": "spike"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Mnemozyne",
+        "width": 900,
+        "height": 700
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "dmg"],
+    "icon": ["icons/icon.png"],
+    "macOS": {
+      "infoPlist": "Info.plist",
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}
