@@ -6,7 +6,7 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{question_id, PublicQuestion, Question};
+use crate::{question_id, Question};
 
 const DEFAULT_PER_PAGE: i64 = 50;
 const MAX_PER_PAGE: i64 = 200;
@@ -325,10 +325,10 @@ pub async fn delete(pool: &PgPool, id: &str) -> Result<(), DbError> {
     Ok(())
 }
 
-/// Up to `n` random questions, without answers. With `tags`, only questions carrying any of them.
-pub async fn random_round(pool: &PgPool, n: i64, tags: &[String]) -> Result<Vec<PublicQuestion>, sqlx::Error> {
+/// Up to `n` random questions. With `tags`, only questions carrying any of them.
+pub async fn random_round(pool: &PgPool, n: i64, tags: &[String]) -> Result<Vec<Question>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, question FROM questions
+        "SELECT id, question, answer FROM questions
          WHERE cardinality($2::text[]) = 0
             OR EXISTS (SELECT 1 FROM question_tags t WHERE t.question_id = questions.id AND t.tag = ANY ($2))
          ORDER BY random() LIMIT $1",
@@ -618,13 +618,10 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn round_has_at_most_n_questions_and_no_answers(pool: PgPool) {
+    async fn round_has_at_most_n_questions(pool: PgPool) {
         insert(&pool, &[("a1", "Q1?", "A1"), ("a2", "Q2?", "A2"), ("a3", "Q3?", "A3")]).await;
         assert_eq!(random_round(&pool, 2, &[]).await.unwrap().len(), 2);
-        let round = random_round(&pool, 40, &[]).await.unwrap();
-        assert_eq!(round.len(), 3);
-        let json = serde_json::to_string(&round).unwrap();
-        assert!(!json.contains("answer") && !json.contains("A1"), "{json}");
+        assert_eq!(random_round(&pool, 40, &[]).await.unwrap().len(), 3);
     }
 
     #[sqlx::test]
@@ -674,7 +671,7 @@ mod tests {
         create(&pool, tagged("C?", "c", &["geografia"])).await.unwrap();
         create(&pool, input("D?", "d")).await.unwrap();
         assert_eq!(random_round(&pool, 3, &[]).await.unwrap().len(), 3);
-        let texts = |round: Vec<PublicQuestion>| {
+        let texts = |round: Vec<Question>| {
             let mut t: Vec<String> = round.into_iter().map(|q| q.question).collect();
             t.sort();
             t

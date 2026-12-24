@@ -7,6 +7,7 @@ mod db;
 mod dynamo;
 mod jobs;
 mod llm;
+mod prepare;
 mod services;
 #[cfg(feature = "aws")]
 mod sqs;
@@ -76,9 +77,8 @@ const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
 const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// API Gateway cuts every request at 30 s, however long the app would wait (a hard limit). A request stops waiting
 /// for the LLM before that, so the player gets the app's answer instead of the gateway's 504: an answer must be judged
-/// within ANSWER_DEADLINE of the request, and speech rewritten within SPEECH_REWRITE_DEADLINE, which leaves Piper time.
+/// within ANSWER_DEADLINE of the request. Speech never waits for the LLM (`tts_handler`).
 const ANSWER_DEADLINE: Duration = Duration::from_secs(27);
-const SPEECH_REWRITE_DEADLINE: Duration = Duration::from_secs(25);
 /// How often the LLM warm-up is retried while the LLM does not answer.
 const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 /// LLM prompts, kept in backend/prompts/ so they can be read and edited apart from the code.
@@ -88,7 +88,7 @@ const FACT_PROMPT: &str = include_str!("../prompts/fact.txt");
 const SPEAKABLE_PROMPT: &str = include_str!("../prompts/speakable.txt");
 /// Spoken before the correct answer when the player's answer was too broad.
 const TOO_GENERAL_PREFIX: &str = "Za mało konkretnie — ";
-#[derive(Clone, sqlx::FromRow)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, sqlx::FromRow)]
 struct Question {
     /// Stable id: the hash of the question text when it was added (see `question_id`), kept when the text is
     /// later edited.
@@ -138,6 +138,8 @@ struct AppState {
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
     warm_up: Option<Arc<WarmUp>>,
+    /// Makes the spoken texts of each round picked before they are needed.
+    preparer: prepare::Preparer,
 }
 
 #[derive(Deserialize)]
@@ -145,10 +147,17 @@ struct TtsRequest {
     text: String,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize)]
 struct PublicQuestion {
     id: String,
     question: String,
+}
+
+/// A question as the player gets it: without its answer.
+impl From<Question> for PublicQuestion {
+    fn from(Question { id, question, .. }: Question) -> Self {
+        Self { id, question }
+    }
 }
 
 #[derive(Deserialize)]
@@ -270,7 +279,12 @@ async fn main() -> anyhow::Result<()> {
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
         warm_up,
+        preparer: prepare::Preparer::default(),
     });
+    {
+        let state = state.clone();
+        tokio::spawn(async move { state.preparer.run(state.judge.as_ref(), state.text_cache.as_ref()).await });
+    }
 
     let app = Router::new()
         .route("/api/questions", get(questions_handler))
@@ -467,7 +481,8 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-/// A new round's questions; the start of a game, so queued workers are woken up here.
+/// A new round's questions; the start of a game, so queued workers are woken up here, and the round's spoken texts
+/// start being prepared.
 async fn questions_handler(
     State(state): State<Arc<AppState>>,
     Query(query): Query<RoundQuery>,
@@ -480,7 +495,9 @@ async fn questions_handler(
         warm_up.send();
     }
     let tags = tag_list(query.tags.as_deref().unwrap_or_default());
-    Ok(Json(db::random_round(&state.db, count, &tags).await.map_err(internal_error)?))
+    let round = db::random_round(&state.db, count, &tags).await.map_err(internal_error)?;
+    state.preparer.round(&round);
+    Ok(Json(round.into_iter().map(PublicQuestion::from).collect()))
 }
 
 /// The tags of a `tags=a,b` query parameter, trimmed; empty items are skipped.
@@ -558,9 +575,9 @@ fn whisper_prompt(q: &Question) -> String {
 }
 
 /// Speech for `text` as WAV, synthesized by the local Piper server. 503 when Piper is not running
-/// (the line is then not spoken). The LLM first rewrites the text into the
-/// words to say (Piper spells "XX" letter by letter); without the LLM, or when it has not answered within
-/// SPEECH_REWRITE_DEADLINE, the text is spoken as it is.
+/// (the line is then not spoken). Piper says the LLM's rewrite of the text into the words to say (Piper spells "XX"
+/// letter by letter) when it is already in the text cache (ADR 0022). Otherwise it says the text as written, at once,
+/// and the rewrite is prepared for the next time.
 async fn tts_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<TtsRequest>,
@@ -571,19 +588,10 @@ async fn tts_handler(
     if req.text.chars().count() > MAX_TTS_CHARS {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let deadline = Instant::now() + SPEECH_REWRITE_DEADLINE;
-    let rewrite = {
-        let (state, text) = (state.clone(), req.text.clone());
-        async move { speakable(&state, &text).await }
-    };
-    let text = match in_background_until(deadline, rewrite).await {
-        Some(Ok(text)) => text,
-        Some(Err(e)) => {
-            eprintln!("cannot prepare text for speech: {e:#}");
-            req.text.clone()
-        }
+    let text = match speakable_if_ready(state.judge.as_ref(), state.text_cache.as_ref(), &req.text).await {
+        Some(text) => text,
         None => {
-            eprintln!("speech not rewritten within {SPEECH_REWRITE_DEADLINE:?}, spoken as written");
+            state.preparer.add([prepare::Prep::Speech(req.text.clone())]);
             req.text.clone()
         }
     };
@@ -718,7 +726,10 @@ async fn judge(
     } else {
         let verdict = {
             let (state, q, answer) = (state.clone(), q.clone(), answer.to_string());
-            async move { ask_judge(state.judge.as_ref(), &q, &answer).await }
+            async move {
+                let _waiting = state.preparer.verdict();
+                ask_judge(state.judge.as_ref(), &q, &answer).await
+            }
         };
         match in_background_until(deadline, verdict).await {
             Some(Ok(grade)) => grade,
@@ -738,7 +749,10 @@ async fn judge(
     } else {
         let fact = {
             let (state, q) = (state.clone(), q.clone());
-            async move { explain_mistake(&state, &q).await }
+            async move {
+                let _waiting = state.preparer.verdict();
+                explain_mistake(state.judge.as_ref(), state.text_cache.as_ref(), &q).await
+            }
         };
         match in_background_until(deadline, fact).await {
             Some(Ok(fact)) => Some(explanation(&fact, grade)).filter(|t| !t.is_empty()),
@@ -798,8 +812,7 @@ async fn ask_judge(judge: &dyn Judge, q: &Question, answer: &str) -> anyhow::Res
 }
 
 /// One sentence stating the correct answer.
-async fn explain_mistake(state: &AppState, q: &Question) -> anyhow::Result<String> {
-    let (judge, cache) = (state.judge.as_ref(), state.text_cache.as_ref());
+async fn explain_mistake(judge: &dyn Judge, cache: &dyn TextCache, q: &Question) -> anyhow::Result<String> {
     Ok(cached_llm_json::<Sentence>(judge, cache, &fact_prompt(q), string_schema("sentence")).await?.sentence)
 }
 
@@ -808,9 +821,14 @@ fn explanation(fact: &str, grade: Grade) -> String {
 }
 
 /// Text rewritten by the LLM into the words to say.
-async fn speakable(state: &AppState, text: &str) -> anyhow::Result<String> {
-    let (judge, cache) = (state.judge.as_ref(), state.text_cache.as_ref());
+async fn speakable(judge: &dyn Judge, cache: &dyn TextCache, text: &str) -> anyhow::Result<String> {
     Ok(cached_llm_json::<Speakable>(judge, cache, &speakable_prompt(text), speakable_schema()).await?.text)
+}
+
+/// `speakable` when it is already in the text cache; `None` without asking the LLM otherwise.
+async fn speakable_if_ready(judge: &dyn Judge, cache: &dyn TextCache, text: &str) -> Option<String> {
+    let key = cache::key(judge.model(), &speakable_prompt(text), &speakable_schema());
+    Some(cached_json::<Speakable>(cache, &key).await?.text)
 }
 
 /// The rewritten text, preceded by every proper name with its spoken spelling. Listing the names first makes
@@ -887,13 +905,8 @@ async fn cached_llm_json<T: serde::de::DeserializeOwned>(
     schema: serde_json::Value,
 ) -> anyhow::Result<T> {
     let key = cache::key(judge.model(), prompt, &schema);
-    match cache.get(&key).await {
-        Ok(Some(content)) => match serde_json::from_str(&content) {
-            Ok(value) => return Ok(value),
-            Err(e) => eprintln!("cached text {key} does not match the schema, asking the LLM again: {e}"),
-        },
-        Ok(None) => {}
-        Err(e) => eprintln!("text cache unavailable: {e:#}"),
+    if let Some(value) = cached_json(cache, &key).await {
+        return Ok(value);
     }
     let content = judge.complete(prompt.to_string(), schema).await?;
     let value = serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))?;
@@ -901,6 +914,25 @@ async fn cached_llm_json<T: serde::de::DeserializeOwned>(
         eprintln!("cannot cache text: {e:#}");
     }
     Ok(value)
+}
+
+/// The reply kept under `key`; `None` when there is none, it misses the schema (then it is asked for again) or the
+/// cache fails.
+async fn cached_json<T: serde::de::DeserializeOwned>(cache: &dyn TextCache, key: &str) -> Option<T> {
+    match cache.get(key).await {
+        Ok(Some(content)) => match serde_json::from_str(&content) {
+            Ok(value) => Some(value),
+            Err(e) => {
+                eprintln!("cached text {key} does not match the schema: {e}");
+                None
+            }
+        },
+        Ok(None) => None,
+        Err(e) => {
+            eprintln!("text cache unavailable: {e:#}");
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -954,6 +986,12 @@ mod tests {
             question: "Tour de Ski to turniej w której dyscyplinie?".into(),
             answer: "w biegach narciarskich".into(),
         }
+    }
+
+    #[test]
+    fn a_public_question_has_no_answer() {
+        let json = serde_json::to_string(&PublicQuestion::from(tour_de_ski())).unwrap();
+        assert!(!json.contains("answer") && !json.contains(&tour_de_ski().answer), "{json}");
     }
 
     #[test]

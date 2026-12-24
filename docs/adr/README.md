@@ -31,3 +31,4 @@ the git history.
 | [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
 | [0020](0020-workers-always-on.md) | Keep one Whisper and one judge task running all the time | Accepted |
 | [0021](0021-bot-reads-test-logs.md) | The bot reads test's logs through a read-only OIDC role | Accepted |
+| [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted |

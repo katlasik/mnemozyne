@@ -93,10 +93,12 @@ flowchart LR
    first visit).
 2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
-   30 s, so nothing waits longer than that.
-3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache, or from the judge worker on a
-   miss (then stores it), and has Piper turn it into audio. If the worker hasn't replied within 25 s, the line is
-   spoken as written. The worker's reply still goes into the cache, for the next time the line is read.
+   30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
+   app has the judge worker write them one at a time, never while a verdict waits, and stores them in the DynamoDB
+   cache ([0022](adr/0022-speech-text-prepared-before-the-game.md)).
+3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has Piper turn it into
+   audio. It never waits for the judge worker: a line that isn't prepared yet is spoken as written, and its spoken form
+   is queued for the next time.
 4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
    [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
    reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
