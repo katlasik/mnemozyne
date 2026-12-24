@@ -9,7 +9,7 @@ import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
-import { Game, QUICK_GAME_SIZES, type GameState, type GameView } from "./engine";
+import { Game, QUICK_GAME_SIZES, QUICK_ROUND, type GameState, type GameView } from "./engine";
 
 /** The query parameter that shows the debug tools (`/?debug`). */
 const DEBUG_PARAM = "debug";
@@ -28,6 +28,8 @@ export function GamePage() {
   const debugTools = params.has(DEBUG_PARAM);
 
   useEffect(() => () => game.stop(), [game]);
+  // the round is picked when the page opens, so its speech is ready when the player starts it
+  useEffect(() => game.pickAhead(QUICK_ROUND), [game]);
 
   useEffect(() => {
     if (!state.playing) return;

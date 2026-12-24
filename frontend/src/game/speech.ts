@@ -97,8 +97,8 @@ export class Speech {
   }
 
   /**
-   * Starts synthesizing in the background, one text after another (the server rewrites each with the LLM,
-   * so the first one, needed first, gets it to itself), so the lines play without a gap.
+   * Starts synthesizing in the background, one text after another (so the first one, needed first, gets Piper to
+   * itself), so the lines play without a gap.
    */
   prefetch(...texts: (string | undefined)[]) {
     const { signal } = this.fetches;
