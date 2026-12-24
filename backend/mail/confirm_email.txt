@@ -1,0 +1,7 @@
+Cześć {name}!
+
+Dziękujemy za założenie konta w Mnemozyne. Aby je aktywować, otwórz ten link:
+
+{link}
+
+Link jest ważny przez 24 godziny. Jeśli to nie Ty, po prostu zignoruj tę wiadomość.

@@ -23,9 +23,9 @@ describe("register", () => {
   });
 
   it("sends the e-mail, player name and password", async () => {
-    const fetch = vi.fn(async () => Response.json({ name: "Ola" }, { status: 201 }));
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetch);
-    expect(await register(registration)).toEqual({ name: "Ola" });
+    expect(await register(registration)).toBeNull();
     expect(fetch).toHaveBeenCalledWith(
       "/api/auth/register",
       expect.objectContaining({ method: "POST", body: JSON.stringify(registration) }),

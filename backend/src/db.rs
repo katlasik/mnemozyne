@@ -352,6 +352,8 @@ pub struct UserLogin {
     pub name: String,
     /// PHC string.
     pub password_hash: String,
+    /// Whether the address is confirmed; an unconfirmed account can't log in.
+    pub confirmed: bool,
 }
 
 /// A game on the profile page.
@@ -415,22 +417,76 @@ impl From<sqlx::Error> for NewUserError {
     }
 }
 
-/// Adds a user and returns their id. `email` and `name` are stored as given and must be unique ignoring case.
+/// Adds an unconfirmed user whose confirmation mail is being sent now, and returns their id. `email` and `name` are
+/// stored as given and must be unique ignoring case.
 pub async fn create_user(pool: &PgPool, email: &str, name: &str, password_hash: &str) -> Result<i64, NewUserError> {
-    Ok(sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id")
-        .bind(email)
-        .bind(name)
-        .bind(password_hash)
-        .fetch_one(pool)
-        .await?)
+    Ok(sqlx::query_scalar(
+        "INSERT INTO users (email, name, password_hash, mail_sent_at) VALUES ($1, $2, $3, now()) RETURNING id",
+    )
+    .bind(email)
+    .bind(name)
+    .bind(password_hash)
+    .fetch_one(pool)
+    .await?)
 }
 
 /// The user with this e-mail, ignoring case.
 pub async fn find_user_by_email(pool: &PgPool, email: &str) -> Result<Option<UserLogin>, sqlx::Error> {
-    sqlx::query_as("SELECT id, name, password_hash FROM users WHERE lower(email) = lower($1)")
-        .bind(email)
+    sqlx::query_as(
+        "SELECT id, name, password_hash, email_confirmed_at IS NOT NULL AS confirmed FROM users
+         WHERE lower(email) = lower($1)",
+    )
+    .bind(email)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Marks the user's address confirmed and returns their name; `None` when it already was, or the user is gone.
+pub async fn confirm_email(pool: &PgPool, user_id: i64) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("UPDATE users SET email_confirmed_at = now() WHERE id = $1 AND email_confirmed_at IS NULL RETURNING name")
+        .bind(user_id)
         .fetch_optional(pool)
         .await
+}
+
+/// Where to send a mail to a user, and whom it greets.
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+pub struct Recipient {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+}
+
+/// The user with this e-mail (ignoring case), if no mail went to them in the last `gap_secs` seconds, and, with
+/// `unconfirmed_only`, if their address isn't confirmed; records that one goes now. `None` when there is no such
+/// user or it is too soon, so a caller can't flood a mailbox. Confirmations and resets share the gap.
+async fn claim_mail(
+    pool: &PgPool,
+    email: &str,
+    gap_secs: i64,
+    unconfirmed_only: bool,
+) -> Result<Option<Recipient>, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE users SET mail_sent_at = now()
+         WHERE lower(email) = lower($1) AND (NOT $3 OR email_confirmed_at IS NULL)
+           AND (mail_sent_at IS NULL OR mail_sent_at <= now() - make_interval(secs => $2))
+         RETURNING id, name, email",
+    )
+    .bind(email)
+    .bind(gap_secs as f64)
+    .bind(unconfirmed_only)
+    .fetch_optional(pool)
+    .await
+}
+
+/// `claim_mail` for a new confirmation link, which only an unconfirmed user gets.
+pub async fn claim_confirmation_mail(pool: &PgPool, email: &str, gap_secs: i64) -> Result<Option<Recipient>, sqlx::Error> {
+    claim_mail(pool, email, gap_secs, true).await
+}
+
+/// `claim_mail` for a password reset link, which any user can get.
+pub async fn claim_reset_mail(pool: &PgPool, email: &str, gap_secs: i64) -> Result<Option<Recipient>, sqlx::Error> {
+    claim_mail(pool, email, gap_secs, false).await
 }
 
 pub async fn user_name(pool: &PgPool, user_id: i64) -> Result<Option<String>, sqlx::Error> {
@@ -458,6 +514,25 @@ pub async fn set_password_hash(pool: &PgPool, user_id: i64, hash: &str) -> Resul
     let updated =
         sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1").bind(user_id).bind(hash).execute(pool).await?;
     Ok(updated.rows_affected() > 0)
+}
+
+/// Replaces the user's password hash if it still is `old_hash` (so a reset link works once), and confirms their
+/// address, since only its owner could open the link; the user's name, or `None` when the hash changed meanwhile.
+pub async fn reset_password_hash(
+    pool: &PgPool,
+    user_id: i64,
+    old_hash: &str,
+    new_hash: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE users SET password_hash = $3, email_confirmed_at = COALESCE(email_confirmed_at, now())
+         WHERE id = $1 AND password_hash = $2 RETURNING name",
+    )
+    .bind(user_id)
+    .bind(old_hash)
+    .bind(new_hash)
+    .fetch_optional(pool)
+    .await
 }
 
 /// Deletes the user, with their games and answers, if `name` is their player name ignoring case;
@@ -925,6 +1000,53 @@ mod tests {
         let id = create_user(&pool, "Ala.Nowak@Example.com", "Ala", "h").await.unwrap();
         assert_eq!(find_user_by_email(&pool, "ala.nowak@EXAMPLE.COM").await.unwrap().map(|u| u.id), Some(id));
         assert!(find_user_by_email(&pool, "ola@example.com").await.unwrap().is_none());
+    }
+
+    #[sqlx::test]
+    async fn a_new_user_is_unconfirmed_until_confirmed_once(pool: PgPool) {
+        let id = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        assert!(!find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
+        assert_eq!(confirm_email(&pool, id).await.unwrap().as_deref(), Some("Ala"));
+        assert!(find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
+        assert_eq!(confirm_email(&pool, id).await.unwrap(), None, "a second confirmation");
+        assert_eq!(confirm_email(&pool, id + 1).await.unwrap(), None, "a missing user");
+    }
+
+    #[sqlx::test]
+    async fn the_admin_account_from_the_migrations_is_confirmed(pool: PgPool) {
+        assert!(find_user_by_email(&pool, "admin@mnemozyne.local").await.unwrap().unwrap().confirmed);
+    }
+
+    #[sqlx::test]
+    async fn a_confirmation_mail_waits_for_the_gap_and_never_goes_to_a_confirmed_user(pool: PgPool) {
+        let id = create_user(&pool, "Ala@Example.com", "Ala", "h").await.unwrap();
+        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 300).await.unwrap(), None, "just registered");
+        let ala = Recipient { id, name: "Ala".into(), email: "Ala@Example.com".into() };
+        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 0).await.unwrap(), Some(ala));
+        assert_eq!(claim_confirmation_mail(&pool, "ola@example.com", 0).await.unwrap(), None, "unknown e-mail");
+        confirm_email(&pool, id).await.unwrap();
+        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 0).await.unwrap(), None, "confirmed");
+    }
+
+    #[sqlx::test]
+    async fn a_reset_mail_goes_to_any_user_and_shares_the_gap_with_confirmations(pool: PgPool) {
+        let id = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        assert_eq!(claim_reset_mail(&pool, "ala@example.com", 300).await.unwrap(), None, "the confirmation just went");
+        assert_eq!(claim_reset_mail(&pool, "ALA@example.com", 0).await.unwrap().map(|r| r.id), Some(id));
+        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 300).await.unwrap(), None, "the reset just went");
+        confirm_email(&pool, id).await.unwrap();
+        assert_eq!(claim_reset_mail(&pool, "ala@example.com", 0).await.unwrap().map(|r| r.id), Some(id), "confirmed");
+        assert_eq!(claim_reset_mail(&pool, "ola@example.com", 0).await.unwrap(), None, "unknown e-mail");
+    }
+
+    #[sqlx::test]
+    async fn a_reset_replaces_only_the_hash_it_was_made_for_and_confirms_the_address(pool: PgPool) {
+        let id = create_user(&pool, "ala@example.com", "Ala", "old").await.unwrap();
+        assert_eq!(reset_password_hash(&pool, id, "other", "new").await.unwrap(), None);
+        assert_eq!(reset_password_hash(&pool, id, "old", "new").await.unwrap().as_deref(), Some("Ala"));
+        let login = find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
+        assert_eq!((login.password_hash.as_str(), login.confirmed), ("new", true));
+        assert_eq!(reset_password_hash(&pool, id, "old", "newer").await.unwrap(), None, "the link was used");
     }
 
     #[sqlx::test]

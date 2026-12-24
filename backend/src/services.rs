@@ -57,3 +57,8 @@ pub trait TextCache: Send + Sync {
 
     fn put<'a>(&'a self, key: &'a str, text: String) -> BoxFuture<'a, anyhow::Result<()>>;
 }
+
+/// Sends e-mail to players: printed to the console locally, Amazon SES on AWS.
+pub trait Mailer: Send + Sync {
+    fn send(&self, mail: crate::mail::Mail) -> BoxFuture<'_, anyhow::Result<()>>;
+}
