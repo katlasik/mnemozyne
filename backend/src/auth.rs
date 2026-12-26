@@ -747,6 +747,100 @@ mod tests {
         assert!(jwt.check::<ResetClaims>(&jwt.sign(&ConfirmationClaims { confirm: 42, exp }).unwrap()).is_none());
     }
 
+    /// The status of a handler's response and the `error` code in its body, if any.
+    async fn status_and_code(response: Result<Response, StatusCode>) -> (StatusCode, Option<String>) {
+        let response = response.unwrap_or_else(IntoResponse::into_response);
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Option<serde_json::Value> = serde_json::from_slice(&body).ok();
+        (status, body.and_then(|v| v["error"].as_str().map(str::to_string)))
+    }
+
+    /// An unconfirmed account with the password `password`, and its id.
+    async fn new_user(pool: &sqlx::PgPool, password: &str) -> i64 {
+        db::create_user(pool, "ala@example.com", "Ala", &hash_password(password).unwrap()).await.ok().unwrap()
+    }
+
+    fn confirmation_link(state: &AppState, user_id: i64, exp: i64) -> Json<ConfirmationLink> {
+        Json(ConfirmationLink { token: state.jwt.sign(&ConfirmationClaims { confirm: user_id, exp }).unwrap() })
+    }
+
+    #[sqlx::test]
+    async fn a_confirmation_link_logs_in_once(pool: sqlx::PgPool) {
+        let state = crate::tests::test_state(pool.clone());
+        let id = new_user(&pool, "sekret12").await;
+        let exp = chrono::Utc::now().timestamp() + 60;
+
+        let response = confirm(State(state.clone()), confirmation_link(&state, id, exp)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().starts_with("mnemozyne_token="));
+        assert!(db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
+
+        let again = confirm(State(state.clone()), confirmation_link(&state, id, exp)).await;
+        assert_eq!(status_and_code(again).await, (StatusCode::CONFLICT, Some("already_confirmed".into())));
+    }
+
+    #[sqlx::test]
+    async fn a_broken_expired_or_foreign_confirmation_link_is_invalid(pool: sqlx::PgPool) {
+        let state = crate::tests::test_state(pool.clone());
+        let id = new_user(&pool, "sekret12").await;
+        let now = chrono::Utc::now().timestamp();
+        let invalid = (StatusCode::BAD_REQUEST, Some("invalid_link".to_string()));
+
+        let expired = confirm(State(state.clone()), confirmation_link(&state, id, now - 120)).await;
+        assert_eq!(status_and_code(expired).await, invalid);
+        let broken = confirm(State(state.clone()), Json(ConfirmationLink { token: "not a token".into() })).await;
+        assert_eq!(status_and_code(broken).await, invalid);
+        let login_token = Json(ConfirmationLink { token: state.jwt.issue(id).unwrap() });
+        assert_eq!(status_and_code(confirm(State(state.clone()), login_token).await).await, invalid);
+        assert!(!db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
+    }
+
+    /// A reset link for the account's current password hash.
+    async fn reset_link(state: &AppState, user_id: i64, exp: i64, password: &str) -> Json<PasswordReset> {
+        let hash = db::password_hash(&state.db, user_id).await.unwrap().unwrap();
+        let token = state.jwt.sign(&ResetClaims { reset: user_id, salt: hash_salt(&hash).unwrap(), exp }).unwrap();
+        Json(PasswordReset { token, password: password.into() })
+    }
+
+    #[sqlx::test]
+    async fn a_reset_link_sets_the_password_confirms_the_address_and_works_once(pool: sqlx::PgPool) {
+        let state = crate::tests::test_state(pool.clone());
+        let id = new_user(&pool, "stare hasło1").await;
+        let exp = chrono::Utc::now().timestamp() + 60;
+        let link = reset_link(&state, id, exp, "nowe hasło2").await;
+        let token = link.token.clone();
+
+        let response = reset_password(State(state.clone()), link).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().starts_with("mnemozyne_token="));
+        let user = db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
+        assert!(user.confirmed);
+        assert!(verify_password("nowe hasło2", &user.password_hash));
+
+        let reused = Json(PasswordReset { token, password: "trzecie hasło3".into() });
+        let reused = reset_password(State(state.clone()), reused).await;
+        assert_eq!(status_and_code(reused).await, (StatusCode::BAD_REQUEST, Some("invalid_link".into())));
+        let user = db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
+        assert!(verify_password("nowe hasło2", &user.password_hash));
+    }
+
+    #[sqlx::test]
+    async fn a_reset_link_rejects_a_weak_password_and_dies_when_expired(pool: sqlx::PgPool) {
+        let state = crate::tests::test_state(pool.clone());
+        let id = new_user(&pool, "stare hasło1").await;
+        let now = chrono::Utc::now().timestamp();
+
+        let weak = reset_password(State(state.clone()), reset_link(&state, id, now + 60, "krótkie").await).await;
+        assert_eq!(status_and_code(weak).await, (StatusCode::BAD_REQUEST, Some("weak_password".into())));
+        let expired = reset_link(&state, id, now - 120, "nowe hasło2").await;
+        let expired = reset_password(State(state.clone()), expired).await;
+        assert_eq!(status_and_code(expired).await, (StatusCode::BAD_REQUEST, Some("invalid_link".into())));
+        let user = db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
+        assert!(verify_password("stare hasło1", &user.password_hash));
+        assert!(!user.confirmed);
+    }
+
     #[test]
     fn cookies_are_http_only_strict_and_expire_with_the_token() {
         assert_eq!(

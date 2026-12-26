@@ -1163,6 +1163,35 @@ mod tests {
         assert_eq!(speech.text, "To Kanberra.");
     }
 
+    /// A `SpeechToText` for handler tests, which never transcribe.
+    struct NoSpeechToText;
+
+    impl SpeechToText for NoSpeechToText {
+        fn transcribe(&self, _: Vec<f32>, _: String) -> services::BoxFuture<'_, anyhow::Result<String>> {
+            Box::pin(async { anyhow::bail!("no speech-to-text in tests") })
+        }
+    }
+
+    /// An `AppState` on `db` for handler tests: a canned judge, no speech-to-text or Piper, and mails only logged.
+    pub(crate) fn test_state(db: sqlx::PgPool) -> Arc<AppState> {
+        Arc::new(AppState {
+            db,
+            http: reqwest::Client::new(),
+            judge: Box::new(CannedJudge("{}")),
+            text_cache: Box::<cache::MemoryCache>::default(),
+            piper_url: String::new(),
+            piper_voice: String::new(),
+            stt: Box::new(NoSpeechToText),
+            jwt: auth::Jwt::new(b"test secret").unwrap(),
+            cookie_secure: false,
+            mailer: Box::new(mail::LogMailer),
+            public_url: "http://localhost:5173".into(),
+            llm_ready: AtomicBool::new(true),
+            warm_up: None,
+            preparer: prepare::Preparer::default(),
+        })
+    }
+
     /// A `Judge` that answers every prompt with the same reply.
     struct CannedJudge(&'static str);
 
