@@ -239,6 +239,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .progress { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
 
+/* the wait for the first question after Start */
+.preparing { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }
+.preparing progress { width: 100%; accent-color: var(--accent); }
+
 /* progress: numbered scoreboard lights that glow ✓ / ✗ once judged */
 .dots { display: flex; flex-wrap: wrap; gap: 8px 5px; margin: 14px 0 18px; }
 .dot {

@@ -6,7 +6,10 @@
 
 use std::{
     collections::{HashSet, VecDeque},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
 };
 
 use tokio::sync::{watch, Notify};
@@ -20,6 +23,9 @@ use crate::{
 /// Most texts waiting to be prepared; more are dropped (and spoken as written), so arbitrary /api/tts input can't
 /// grow the queue forever. A few full rounds; a new round drops the oldest ones' texts.
 const MAX_PENDING: usize = 1000;
+/// The LLM calls one question takes at most (`Preparer::prepare`): its spoken form, the sentence with its correct answer
+/// and that sentence's two spoken forms.
+const QUESTION_STEPS: usize = 4;
 
 /// Something to prepare.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -36,6 +42,8 @@ pub struct Preparer {
     /// Waiting in order, and everything waiting or being prepared, so nothing is queued twice.
     queue: Mutex<(VecDeque<Prep>, HashSet<Prep>)>,
     added: Notify,
+    /// How many of its steps the text being prepared has behind it.
+    steps_done: AtomicUsize,
     /// How many verdicts wait for the LLM. The workers take jobs in order, so preparing waits while any does.
     verdicts: watch::Sender<usize>,
 }
@@ -51,7 +59,12 @@ impl Drop for VerdictInFlight<'_> {
 
 impl Default for Preparer {
     fn default() -> Self {
-        Self { queue: Mutex::default(), added: Notify::new(), verdicts: watch::Sender::new(0) }
+        Self {
+            queue: Mutex::default(),
+            added: Notify::new(),
+            steps_done: AtomicUsize::new(0),
+            verdicts: watch::Sender::new(0),
+        }
     }
 }
 
@@ -88,6 +101,25 @@ impl Preparer {
         ids.iter().take_while(|id| !pending(id)).count()
     }
 
+    /// How far the questions `ids` are prepared, in percent, counting the finished steps of the one being prepared.
+    pub fn percent(&self, ids: &[String]) -> usize {
+        let queue = self.lock();
+        let is = |prep: &Prep, id: &String| matches!(prep, Prep::Question(q) if &q.id == id);
+        let steps = |id: &String| {
+            if !queue.1.iter().any(|prep| is(prep, id)) {
+                QUESTION_STEPS
+            } else if queue.0.iter().any(|prep| is(prep, id)) {
+                0
+            } else {
+                self.steps_done.load(Ordering::Relaxed)
+            }
+        };
+        match ids.len() * QUESTION_STEPS {
+            0 => 100,
+            total => ids.iter().map(steps).sum::<usize>() * 100 / total,
+        }
+    }
+
     /// Queues what isn't already waiting or being prepared.
     pub fn add(&self, preps: impl IntoIterator<Item = Prep>) {
         let mut queue = self.lock();
@@ -121,7 +153,12 @@ impl Preparer {
     pub async fn run(&self, judge: &dyn Judge, cache: &dyn TextCache) {
         let mut verdicts = self.verdicts.subscribe();
         loop {
-            let Some(prep) = self.lock().0.pop_front() else {
+            let next = {
+                let mut queue = self.lock();
+                self.steps_done.store(0, Ordering::Relaxed);
+                queue.0.pop_front()
+            };
+            let Some(prep) = next else {
                 self.added.notified().await;
                 continue;
             };
@@ -130,6 +167,10 @@ impl Preparer {
             }
             self.lock().1.remove(&prep);
         }
+    }
+
+    fn step_done(&self) {
+        self.steps_done.fetch_add(1, Ordering::Relaxed);
     }
 
     async fn prepare(
@@ -147,8 +188,10 @@ impl Preparer {
             Prep::Question(q) => {
                 no_verdicts(verdicts).await;
                 speakable(judge, cache, &q.question).await?;
+                self.step_done();
                 no_verdicts(verdicts).await;
                 let fact = explain_mistake(judge, cache, q).await?;
+                self.step_done();
                 // the frontend says the explanation, or the expected answer when there is none
                 let spoken = if fact.is_empty() {
                     vec![q.answer.clone()]
@@ -158,6 +201,7 @@ impl Preparer {
                 for text in spoken {
                     no_verdicts(verdicts).await;
                     speakable(judge, cache, &text).await?;
+                    self.step_done();
                 }
             }
         }
@@ -266,6 +310,36 @@ mod tests {
         assert_eq!(preparer.ready(&ids), 0);
         prepare_all(&preparer, &judge, &cache).await;
         assert_eq!(preparer.ready(&ids), 3);
+    }
+
+    #[tokio::test]
+    async fn percent_counts_the_steps_of_the_question_being_prepared() {
+        /// Answers the first `n` prompts like `ScriptedJudge`, then never replies.
+        struct StuckAfter(usize, ScriptedJudge);
+        impl Judge for StuckAfter {
+            fn complete(&self, prompt: String, schema: serde_json::Value, max: u32)
+                -> BoxFuture<'_, anyhow::Result<String>> {
+                if self.1 .0.lock().unwrap().len() == self.0 {
+                    return Box::pin(std::future::pending());
+                }
+                self.1.complete(prompt, schema, max)
+            }
+
+            fn model(&self) -> &str {
+                "stuck"
+            }
+        }
+        let ids = ["a", "b"].map(String::from);
+        for (answered, one, both) in [(0, 0, 0), (1, 25, 12), (3, 75, 37), (4, 100, 50)] {
+            let (preparer, cache) = (Preparer::default(), MemoryCache::default());
+            preparer.round(&[question("a"), question("b")]);
+            assert_eq!(preparer.percent(&ids), 0);
+            let judge = StuckAfter(answered, ScriptedJudge::default());
+            let _ = tokio::time::timeout(Duration::from_millis(50), preparer.run(&judge, &cache)).await;
+            assert_eq!(preparer.percent(&ids[..1]), one, "after {answered} replies");
+            assert_eq!(preparer.percent(&ids), both, "after {answered} replies");
+        }
+        assert_eq!(Preparer::default().percent(&ids), 100, "nothing left to prepare");
     }
 
     #[tokio::test]

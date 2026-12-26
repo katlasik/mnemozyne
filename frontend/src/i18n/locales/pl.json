@@ -73,7 +73,7 @@
       "llm": "Ładuję model językowy…",
       "speech": "Czekam na syntezator mowy…"
     },
-    "preparing": "Przygotowuję grę… {{ready}}/{{needed}}",
+    "preparing": "Przygotowuję grę…",
     "questions": "Lista pytań",
     "custom": {
       "count": "Liczba pytań",
