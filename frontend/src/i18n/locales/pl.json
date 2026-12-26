@@ -172,10 +172,10 @@
       "failed": "Nie udało się połączyć z serwerem."
     },
     "registered": "Wysłaliśmy link na adres {{email}}. Otwórz go, żeby aktywować konto, a potem się zaloguj.",
-    "resent": "Jeśli konto {{email}} czeka na aktywację, wysłaliśmy nowy link. Kolejny możesz zamówić po kilku minutach.",
+    "resent": "Jeśli konto {{email}} czeka na aktywację, wyślemy na ten adres nowy link. Link wysyłamy najwyżej raz na {{minutes}} min, więc jeśli poprzedni przyszedł przed chwilą, nowego nie będzie: użyj tamtego.",
     "resend": "Wyślij link ponownie",
     "forgot": "Nie pamiętasz hasła?",
-    "resetSent": "Jeśli istnieje konto {{email}}, wysłaliśmy na ten adres link do ustawienia nowego hasła. Kolejny możesz zamówić po kilku minutach."
+    "resetSent": "Jeśli istnieje konto {{email}}, wyślemy na ten adres link do ustawienia nowego hasła. Link wysyłamy najwyżej raz na {{minutes}} min, więc jeśli poprzedni przyszedł przed chwilą, nowego nie będzie: użyj tamtego."
   },
   "confirm": {
     "title": "Aktywacja konta",

@@ -38,7 +38,8 @@ const MIN_PASSWORD_CHARS: usize = 8;
 const CONFIRMATION_LIFETIME_SECS: i64 = 24 * 60 * 60;
 /// How long the link in a password reset mail works.
 const RESET_LIFETIME_SECS: i64 = 60 * 60;
-/// The shortest time between two mails to one account, so nobody can flood a mailbox through the app.
+/// The shortest time between two mails to one account, so nobody can flood a mailbox through the app. The login
+/// page names it (`MAIL_GAP_MINUTES` in `LoginPage.tsx`); change both together.
 const MAIL_GAP_SECS: i64 = 5 * 60;
 /// Bytes of the secret generated when JWT_SECRET is unset.
 const GENERATED_SECRET_LEN: usize = 32;

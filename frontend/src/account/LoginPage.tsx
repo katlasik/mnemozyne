@@ -13,6 +13,8 @@ import { useSession } from "./session";
 export const MAX_NAME_CHARS = 50;
 const MIN_PASSWORD_CHARS = 8;
 export const MAX_EMAIL_CHARS = 254;
+/** The server mails an account at most one link (confirmation or password reset) per this many minutes. */
+const MAIL_GAP_MINUTES = 5;
 
 export type Mode = "login" | "register";
 
@@ -204,7 +206,7 @@ export function LoginPage() {
             </button>
           </p>
         )}
-        {notice && <p className="notice">{t(notice, { email: email.trim() })}</p>}
+        {notice && <p className="notice">{t(notice, { email: email.trim(), minutes: MAIL_GAP_MINUTES })}</p>}
         {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS })}</p>}
         <div className="buttons">
           <button className="primary" type="submit" disabled={busy}>
