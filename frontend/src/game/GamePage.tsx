@@ -83,7 +83,12 @@ export function GamePage() {
               {t(`game.waiting.${service}`)}
             </p>
           ))}
-          {state.preparing && <p className="muted">{t("game.preparing", state.preparing)}</p>}
+          {state.preparing !== null && (
+            <label className="preparing muted">
+              {t("game.preparing")}
+              <progress max={100} value={state.preparing} />
+            </label>
+          )}
           {!customOpen && (
             <div className="plates">
               {QUICK_GAME_SIZES.map((count, i) => (

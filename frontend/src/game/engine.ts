@@ -16,6 +16,7 @@ import {
   type AnswerResult,
   type GameSettings,
   type PublicQuestion,
+  type RoundReady,
 } from "./api";
 import { Mic, WHISPER_RATE } from "./mic";
 import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
@@ -140,8 +141,8 @@ export interface GameState {
   verdict: Verdict;
   error: GameError;
   starting: boolean;
-  /** After Start, while the first questions are being prepared: how many are, of how many the game waits for. */
-  preparing: { ready: number; needed: number } | null;
+  /** After Start, while the first questions are being prepared: how far they are, 0–100. */
+  preparing: number | null;
   /** Voice and tone volume, 0..1; remembered between visits. */
   volume: number;
   /** Dev only: shows what Whisper heard and keeps the question readable while paused. */
@@ -462,15 +463,15 @@ export class Game {
   }
 
   /**
-   * Waits until the round's first questions are prepared on the server, showing how many are. False: the game was
+   * Waits until the round's first questions are prepared on the server, showing how far they are. False: the game was
    * stopped meanwhile. If the server can't say, the game starts anyway: its questions are then spoken as written.
    */
   private async waitUntilPrepared(questions: readonly PublicQuestion[]): Promise<boolean> {
     const ids = questionsToPrepare(questions).map((q) => q.id);
     for (;;) {
-      let ready = ids.length;
+      let { ready, percent }: RoundReady = { ready: ids.length, percent: 100 };
       try {
-        ready = await fetchReady(ids);
+        ({ ready, percent } = await fetchReady(ids));
       } catch (e) {
         console.error(e);
       }
@@ -478,7 +479,7 @@ export class Game {
         this.set({ preparing: null });
         return !this.stopped;
       }
-      this.set({ preparing: { ready, needed: ids.length } });
+      this.set({ preparing: percent });
       await sleep(READY_POLL_MS);
     }
   }
