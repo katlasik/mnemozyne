@@ -543,6 +543,8 @@ struct ReadyQuery {
 #[derive(Debug, PartialEq, Serialize)]
 struct RoundReady {
     ready: usize,
+    /// How far all of them are, for the progress bar.
+    percent: usize,
 }
 
 /// How far a picked round's spoken texts are prepared; the game starts once its first questions are.
@@ -554,7 +556,7 @@ async fn ready_handler(
     if ids.len() as i64 > MAX_ROUND_SIZE {
         return Err(StatusCode::BAD_REQUEST);
     }
-    Ok(Json(RoundReady { ready: state.preparer.ready(&ids) }))
+    Ok(Json(RoundReady { ready: state.preparer.ready(&ids), percent: state.preparer.percent(&ids) }))
 }
 
 async fn tags_handler(State(state): State<Arc<AppState>>) -> Result<Json<Vec<db::TagCount>>, StatusCode> {

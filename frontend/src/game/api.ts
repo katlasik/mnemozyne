@@ -33,12 +33,19 @@ export function readyUrl(ids: readonly string[]): string {
   return `/api/questions/ready?${new URLSearchParams({ ids: ids.join(",") })}`;
 }
 
-/** How many of the questions `ids`, from the first, have their spoken texts prepared on the server. */
-export async function fetchReady(ids: readonly string[]): Promise<number> {
+/** How far the server has prepared the spoken texts of a round's questions. */
+export interface RoundReady {
+  /** How many of the questions, from the first, are prepared. */
+  ready: number;
+  /** How far all of them are, 0–100. */
+  percent: number;
+}
+
+/** How far the questions `ids` are prepared on the server. */
+export async function fetchReady(ids: readonly string[]): Promise<RoundReady> {
   const res = await fetch(readyUrl(ids));
   if (!res.ok) throw new Error(`ready failed: ${res.status}`);
-  const { ready } = await res.json();
-  return ready;
+  return res.json();
 }
 
 /** A tag in use, with how many questions carry it. */
