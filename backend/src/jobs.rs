@@ -266,12 +266,28 @@ pub struct Worker {
     pub judge: Option<Box<dyn Judge>>,
     /// Replies go only to queues whose name starts with this, the environment's reply prefix (ADR 0004).
     pub reply_prefix: String,
+    /// How many jobs it answers at once (ADR 0026).
+    pub jobs_at_once: usize,
 }
 
 impl Worker {
-    /// Answers the jobs on `jobs` one at a time until `stopping` is set; the job in hand is finished first. Taking one
-    /// job per receive leaves the others to other workers, and keeps each job well within the visibility timeout.
-    pub async fn serve(&self, queue: &dyn JobQueue, jobs: &str, stopping: &AtomicBool) {
+    /// Answers the jobs on `jobs`, up to `jobs_at_once` at a time, until `stopping` is set; the jobs in hand are
+    /// finished first. Each slot takes one job per receive, which leaves the others to other workers and keeps each
+    /// job well within the visibility timeout.
+    pub async fn serve(self: Arc<Self>, queue: Arc<dyn JobQueue>, jobs: String, stopping: Arc<AtomicBool>) {
+        let mut slots = tokio::task::JoinSet::new();
+        for _ in 0..self.jobs_at_once.max(1) {
+            let (worker, queue, jobs, stopping) = (self.clone(), queue.clone(), jobs.clone(), stopping.clone());
+            slots.spawn(async move { worker.serve_one_at_a_time(queue.as_ref(), &jobs, &stopping).await });
+        }
+        while let Some(slot) = slots.join_next().await {
+            if let Err(e) = slot {
+                eprintln!("a job slot of {jobs} died: {e}");
+            }
+        }
+    }
+
+    async fn serve_one_at_a_time(&self, queue: &dyn JobQueue, jobs: &str, stopping: &AtomicBool) {
         while !stopping.load(Ordering::Relaxed) {
             match queue.receive(jobs, 1).await {
                 Ok(received) => {
@@ -409,12 +425,21 @@ mod tests {
     /// The reply limit the tests' judge jobs carry.
     const MAX_TOKENS: u32 = 64;
 
-    /// Echoes the prompt, or fails when it is empty.
+    /// The prompt EchoJudge never answers, standing in for a slow job.
+    const HANG: &str = "hang";
+
+    /// Echoes the prompt, fails when it is empty and never answers HANG.
     struct EchoJudge;
 
     impl Judge for EchoJudge {
         fn complete(&self, prompt: String, _: serde_json::Value, _: u32) -> BoxFuture<'_, anyhow::Result<String>> {
-            Box::pin(async move { if prompt.is_empty() { bail!("empty prompt") } else { Ok(prompt) } })
+            Box::pin(async move {
+                match prompt.as_str() {
+                    "" => bail!("empty prompt"),
+                    HANG => std::future::pending().await,
+                    _ => Ok(prompt),
+                }
+            })
         }
 
         fn model(&self) -> &str {
@@ -423,14 +448,14 @@ mod tests {
     }
 
     fn echo_worker() -> Worker {
-        Worker { stt: None, judge: Some(Box::new(EchoJudge)), reply_prefix: PREFIX.into() }
+        Worker { stt: None, judge: Some(Box::new(EchoJudge)), reply_prefix: PREFIX.into(), jobs_at_once: 1 }
     }
 
     /// A server side and one worker with `worker`'s services, sharing in-memory queues.
     fn start(worker: Worker, timeout: Duration) -> Arc<Dispatcher> {
         let queue = Arc::new(MemoryQueue::default());
-        let worker_queue = queue.clone();
-        tokio::spawn(async move { worker.serve(worker_queue.as_ref(), JOBS, &AtomicBool::new(false)).await });
+        let stopping = Arc::new(AtomicBool::new(false));
+        tokio::spawn(Arc::new(worker).serve(queue.clone(), JOBS.into(), stopping));
         Dispatcher::start(queue, REPLIES.into(), timeout)
     }
 
@@ -481,6 +506,23 @@ mod tests {
         let (verdict, transcript) = tokio::join!(verdict, stt.transcribe(vec![0.1; 3], "hint".into()));
         assert_eq!(verdict.unwrap(), "ok?");
         assert_eq!(transcript.unwrap(), "3 hint");
+    }
+
+    #[tokio::test]
+    async fn a_worker_with_two_slots_answers_a_job_while_another_is_stuck() {
+        let dispatcher = start(Worker { jobs_at_once: 2, ..echo_worker() }, JOB_TIMEOUT);
+        let judge = QueuedJudge { dispatcher, jobs: JOBS.into(), model: "m".into(), timeout: None };
+        let stuck = judge.complete(HANG.into(), serde_json::json!({}), MAX_TOKENS);
+        let quick = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            judge.complete("quick".into(), serde_json::json!({}), MAX_TOKENS).await
+        };
+        tokio::select! {
+            _ = stuck => panic!("the stuck job was answered"),
+            reply = tokio::time::timeout(Duration::from_secs(5), quick) => {
+                assert_eq!(reply.expect("the quick job waited behind the stuck one").unwrap(), "quick")
+            }
+        }
     }
 
     #[tokio::test]
@@ -545,11 +587,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_stopping_worker_takes_no_more_jobs() {
-        let queue = MemoryQueue::default();
+        let queue = Arc::new(MemoryQueue::default());
         let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
         let job = Job { id: "1".into(), reply_to: REPLIES.into(), task };
         queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
-        echo_worker().serve(&queue, JOBS, &AtomicBool::new(true)).await;
+        let worker = Worker { jobs_at_once: 2, ..echo_worker() };
+        Arc::new(worker).serve(queue.clone(), JOBS.into(), Arc::new(AtomicBool::new(true))).await;
         assert_eq!(queue.take(JOBS, 10).len(), 1);
     }
 

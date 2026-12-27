@@ -35,3 +35,4 @@ the git history.
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
 | [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
+| [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted |

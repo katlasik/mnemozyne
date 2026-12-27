@@ -66,20 +66,25 @@ const MAX_REPORT_BYTES: usize = 8 * 1024 * 1024;
 /// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
 const MAX_EXPLANATION_CHARS: usize = 300;
 /// Reply limits in tokens, well above what a good reply needs: a model stuck repeating itself is cut off instead of
-/// holding the only judge worker for minutes (at ~6 tokens/s on its CPUs).
+/// holding a judge worker's slot for minutes (at ~6 tokens/s on its CPUs).
 const VERDICT_MAX_TOKENS: u32 = 64;
 /// One sentence of up to MAX_EXPLANATION_CHARS.
 const FACT_MAX_TOKENS: u32 = 256;
 /// A speech rewrite gets SPEAKABLE_TOKENS_PER_CHAR per character of its text (numbers grow into words, names are
 /// listed with their spelling) plus SPEAKABLE_BASE_TOKENS, up to SPEAKABLE_MAX_TOKENS.
-const SPEAKABLE_TOKENS_PER_CHAR: u32 = 2;
-const SPEAKABLE_BASE_TOKENS: u32 = 32;
+const SPEAKABLE_TOKENS_PER_CHAR: u32 = 3;
+const SPEAKABLE_BASE_TOKENS: u32 = 64;
 const SPEAKABLE_MAX_TOKENS: u32 = 512;
 /// The questions page's suggestions (tags, checks, rephrasings), which are longer than anything in a game.
 pub const ADMIN_MAX_TOKENS: u32 = 1024;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
+/// Jobs the judge worker answers at once (ADR 0026): the server sends at most one preparation job at a time, so a
+/// verdict always finds a free slot instead of waiting behind a speech rewrite. Within Ollama's OLLAMA_NUM_PARALLEL.
+const JUDGE_JOBS_AT_ONCE: usize = 2;
+/// The Whisper worker transcribes one recording at a time (its model is behind a lock), leaving the rest to others.
+const WHISPER_JOBS_AT_ONCE: usize = 1;
 /// The judge worker's limit for one Ollama call during a job. Shorter than the job queue's visibility timeout
 /// (infra/envs/test/queues.tf), so a job is never taken twice.
 const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
@@ -406,13 +411,17 @@ async fn work(config: Config) -> anyhow::Result<()> {
     let (worker, jobs) = match config.mode {
         Mode::WhisperWorker => {
             let stt = local_whisper(&config.whisper_model, config.whisper_beam)?;
-            (Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix }, queues.whisper_jobs)
+            let jobs_at_once = WHISPER_JOBS_AT_ONCE;
+            let worker = Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix, jobs_at_once };
+            (worker, queues.whisper_jobs)
         }
         _ => {
             let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
             warm_up_judge(&judge).await;
             warm_up_prompts(&HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm)).await;
-            (Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix }, queues.judge_jobs)
+            let jobs_at_once = JUDGE_JOBS_AT_ONCE;
+            let worker = Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix, jobs_at_once };
+            (worker, queues.judge_jobs)
         }
     };
     let jobs = jobs.context("the worker's job queue is not set")?;
@@ -422,10 +431,10 @@ async fn work(config: Config) -> anyhow::Result<()> {
     let flag = stopping.clone();
     tokio::spawn(async move {
         stop_requested().await;
-        println!("stopping: finishing the job in hand");
+        println!("stopping: finishing the jobs in hand");
         flag.store(true, Ordering::Relaxed);
     });
-    worker.serve(queue.as_ref(), &jobs, &stopping).await;
+    Arc::new(worker).serve(queue, jobs, stopping).await;
     Ok(())
 }
 
