@@ -15,7 +15,7 @@ use anyhow::{anyhow, bail, Context};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
-use tracing::Instrument;
+use tracing::{field::Empty, Instrument};
 
 use crate::{
     logging,
@@ -326,7 +326,7 @@ impl Worker {
     }
 
     /// Replies and deletes the job, and logs one line for it (ADR 0027): its kind, the slot that took it (`slot`), how
-    /// long it waited in the queue and ran, and ok or the error. A reply that cannot be sent (its server is gone) is
+    /// long it waited in the queue and ran, the LLM's token counts and times for a judge job, and ok or the error. A reply that cannot be sent (its server is gone) is
     /// dropped and the job still counts as done (ADR 0004); a worker that dies mid-job leaves it to come back for
     /// another try.
     async fn answer(&self, slot: usize, queue: &dyn JobQueue, jobs: &str, received: Received) {
@@ -334,7 +334,19 @@ impl Worker {
         let queued = sent_at.and_then(|sent_at| SystemTime::now().duration_since(sent_at).ok()).map(logging::secs);
         match serde_json::from_str::<Job>(&body) {
             Ok(job) => {
-                let span = tracing::info_span!("job", id = %job.id, req = %job.req, kind = job.task.kind(), slot);
+                // the LLM's numbers are recorded by `llm::HttpLlm` while the job runs
+                let span = tracing::info_span!(
+                    "job",
+                    id = %job.id,
+                    req = %job.req,
+                    kind = job.task.kind(),
+                    slot,
+                    prompt_tokens = Empty,
+                    cached_tokens = Empty,
+                    generated_tokens = Empty,
+                    prompt_time = Empty,
+                    generation_time = Empty,
+                );
                 let started = Instant::now();
                 let result = self.run(job.task).instrument(span.clone()).await;
                 let ran = logging::secs(started.elapsed());

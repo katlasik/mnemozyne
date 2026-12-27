@@ -1,9 +1,12 @@
 //! The `Judge` on one machine: a local Ollama or a hosted OpenAI-compatible API, over HTTP.
 
+use std::time::Duration;
+
 use anyhow::{bail, Context};
 
 use crate::{
     config::Llm,
+    logging,
     services::{BoxFuture, Judge, Purpose},
 };
 
@@ -11,6 +14,54 @@ use crate::{
 /// dropping most of the instructions and leaving no prefix shared between calls to reuse. Bielik is trained on 8192.
 /// Every call must send the same value: a different one makes Ollama reload the model.
 const OLLAMA_NUM_CTX: u32 = 8192;
+
+/// The numbers an LLM reply comes with, for the judge worker's line for the job (ADR 0027). `None` when the reply
+/// doesn't give one.
+#[derive(Debug, Default, PartialEq)]
+struct Usage {
+    prompt_tokens: Option<u64>,
+    /// How many prompt tokens came from the cache; only hosted APIs say.
+    cached_tokens: Option<u64>,
+    generated_tokens: Option<u64>,
+    prompt_time: Option<Duration>,
+    generation_time: Option<Duration>,
+}
+
+impl Usage {
+    /// From an Ollama `/api/chat` reply: counts, and durations in nanoseconds.
+    fn from_ollama(resp: &serde_json::Value) -> Self {
+        let nanos = |field: &str| resp[field].as_u64().map(Duration::from_nanos);
+        Self {
+            prompt_tokens: resp["prompt_eval_count"].as_u64(),
+            cached_tokens: None,
+            generated_tokens: resp["eval_count"].as_u64(),
+            prompt_time: nanos("prompt_eval_duration"),
+            generation_time: nanos("eval_duration"),
+        }
+    }
+
+    /// From an OpenAI-compatible `/chat/completions` reply, which gives no times.
+    fn from_api(resp: &serde_json::Value) -> Self {
+        let usage = &resp["usage"];
+        Self {
+            prompt_tokens: usage["prompt_tokens"].as_u64(),
+            cached_tokens: usage["prompt_tokens_details"]["cached_tokens"].as_u64(),
+            generated_tokens: usage["completion_tokens"].as_u64(),
+            ..Self::default()
+        }
+    }
+
+    /// Puts the numbers on the current span: the worker's `job` span declares them, so they end up on the job's
+    /// line. Elsewhere (a server calling the LLM itself) the span has no such fields and nothing is recorded.
+    fn record(&self) {
+        let span = tracing::Span::current();
+        span.record("prompt_tokens", self.prompt_tokens);
+        span.record("cached_tokens", self.cached_tokens);
+        span.record("generated_tokens", self.generated_tokens);
+        span.record("prompt_time", self.prompt_time.map(logging::secs));
+        span.record("generation_time", self.generation_time.map(logging::secs));
+    }
+}
 
 pub struct HttpLlm {
     http: reqwest::Client,
@@ -38,6 +89,7 @@ impl HttpLlm {
                     "options": { "temperature": 0, "num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens }
                 });
                 let resp = self.post_json(&format!("{url}/api/chat"), None, &body).await?;
+                Usage::from_ollama(&resp).record();
                 if resp["done_reason"] == "length" {
                     bail!("reply cut off at {max_tokens} tokens");
                 }
@@ -58,6 +110,7 @@ impl HttpLlm {
                     body["reasoning_effort"] = effort.as_str().into();
                 }
                 let resp = self.post_json(&format!("{url}/chat/completions"), Some(key.as_str()), &body).await?;
+                Usage::from_api(&resp).record();
                 resp["choices"][0]["message"]["content"].as_str().context("missing message content")?.to_string()
             }
         };
@@ -92,5 +145,37 @@ impl Judge for HttpLlm {
 
     fn model(&self) -> &str {
         self.llm.model()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ollama_usage_has_counts_and_times_but_no_cached_tokens() {
+        let resp = serde_json::json!({
+            "prompt_eval_count": 120, "eval_count": 9, "prompt_eval_duration": 1_500_000_000u64, "eval_duration": 250_000
+        });
+        let expected = Usage {
+            prompt_tokens: Some(120),
+            cached_tokens: None,
+            generated_tokens: Some(9),
+            prompt_time: Some(Duration::from_millis(1500)),
+            generation_time: Some(Duration::from_micros(250)),
+        };
+        assert_eq!(Usage::from_ollama(&resp), expected);
+        assert_eq!(Usage::from_ollama(&serde_json::json!({})), Usage::default());
+    }
+
+    #[test]
+    fn api_usage_has_counts_and_cached_tokens_but_no_times() {
+        let usage = serde_json::json!({
+            "prompt_tokens": 300, "completion_tokens": 12, "prompt_tokens_details": { "cached_tokens": 256 }
+        });
+        let expected =
+            Usage { prompt_tokens: Some(300), cached_tokens: Some(256), generated_tokens: Some(12), ..Usage::default() };
+        assert_eq!(Usage::from_api(&serde_json::json!({ "usage": usage })), expected);
+        assert_eq!(Usage::from_api(&serde_json::json!({})), Usage::default());
     }
 }
