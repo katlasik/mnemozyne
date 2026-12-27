@@ -7,6 +7,7 @@ mod db;
 mod dynamo;
 mod jobs;
 mod llm;
+mod mail;
 mod logging;
 mod prepare;
 mod services;
@@ -44,7 +45,7 @@ use config::{Config, Mode};
 use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
 use logging::{rounded, secs, ANSWER_LINE};
-use services::{Judge, Purpose, SpeechToText, TextCache};
+use services::{Judge, Mailer, Purpose, SpeechToText, TextCache};
 use stt::{Transcriber, Whisper};
 
 /// ECS kills a task 30 s after asking it to stop; requests still running after this are given up, which leaves time
@@ -160,6 +161,10 @@ struct AppState {
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
+    /// Sends confirmation and password reset mails.
+    mailer: Box<dyn Mailer>,
+    /// Where players open the app (PUBLIC_URL); links in mails start with it.
+    public_url: String,
     /// Set once the LLM answered the warm-up question (`warm_up_judge`), or at once when judging is queued.
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
@@ -309,6 +314,8 @@ async fn main() -> anyhow::Result<()> {
         stt,
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         cookie_secure: config.cookie_secure,
+        mailer: Box::new(mail::LogMailer),
+        public_url: config.public_url,
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
         warm_up,
@@ -1229,6 +1236,35 @@ mod tests {
             serde_json::from_str(r#"{"names": [{"word": "Canberra", "spoken": "Kanberra"}], "text": "To Kanberra."}"#)
                 .unwrap();
         assert_eq!(speech.text, "To Kanberra.");
+    }
+
+    /// A `SpeechToText` for handler tests, which never transcribe.
+    struct NoSpeechToText;
+
+    impl SpeechToText for NoSpeechToText {
+        fn transcribe(&self, _: Vec<f32>, _: String) -> services::BoxFuture<'_, anyhow::Result<String>> {
+            Box::pin(async { anyhow::bail!("no speech-to-text in tests") })
+        }
+    }
+
+    /// An `AppState` on `db` for handler tests: a canned judge, no speech-to-text or Piper, and mails only logged.
+    pub(crate) fn test_state(db: sqlx::PgPool) -> Arc<AppState> {
+        Arc::new(AppState {
+            db,
+            http: reqwest::Client::new(),
+            judge: Box::new(CannedJudge("{}")),
+            text_cache: Box::<cache::MemoryCache>::default(),
+            piper_url: String::new(),
+            piper_voice: String::new(),
+            stt: Box::new(NoSpeechToText),
+            jwt: auth::Jwt::new(b"test secret").unwrap(),
+            cookie_secure: false,
+            mailer: Box::new(mail::LogMailer),
+            public_url: "http://localhost:5173".into(),
+            llm_ready: AtomicBool::new(true),
+            warm_up: None,
+            preparer: prepare::Preparer::default(),
+        })
     }
 
     #[test]

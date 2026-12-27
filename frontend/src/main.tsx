@@ -5,8 +5,10 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import "./i18n";
 import "./styles/app.css";
+import { ConfirmPage } from "./account/ConfirmPage";
 import { LoginPage } from "./account/LoginPage";
 import { ProfilePage } from "./account/ProfilePage";
+import { ResetPasswordPage } from "./account/ResetPasswordPage";
 import { SessionProvider } from "./account/session";
 import { QuestionsPage } from "./questions/QuestionsPage";
 import { TagsPage } from "./questions/TagsPage";
@@ -18,6 +20,8 @@ const PAGE_TITLE_KEYS = {
   questions: "questions.title",
   tags: "tags.title",
   login: "login.title",
+  confirm: "confirm.title",
+  reset: "reset.title",
   profile: "profile.title",
   stats: "stats.title",
 } as const;
@@ -70,6 +74,24 @@ function App() {
               <>
                 <Title page="login" />
                 <LoginPage />
+              </>
+            }
+          />
+          <Route
+            path="/confirm"
+            element={
+              <>
+                <Title page="confirm" />
+                <ConfirmPage />
+              </>
+            }
+          />
+          <Route
+            path="/reset-password"
+            element={
+              <>
+                <Title page="reset" />
+                <ResetPasswordPage />
               </>
             }
           />
