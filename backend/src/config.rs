@@ -12,7 +12,6 @@ const DEFAULT_OLLAMA_MODEL: &str = "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0";
 const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne";
 const DEFAULT_STATIC_DIR: &str = "frontend/dist";
 /// Where the frontend runs in development (`npm run dev`).
-const DEFAULT_PUBLIC_URL: &str = "http://localhost:5173";
 /// Where `uv tool install piper-tts` puts the interpreter, relative to `$HOME`.
 const PIPER_PYTHON_IN_HOME: &str = ".local/share/uv/tools/piper-tts/bin/python";
 
@@ -126,9 +125,6 @@ struct RawConfig {
     #[env("COOKIE_SECURE")]
     #[default(false)]
     cookie_secure: bool,
-    #[env("PUBLIC_URL")]
-    #[default(DEFAULT_PUBLIC_URL.to_string())]
-    public_url: String,
     #[env("WORKER")]
     worker: Option<String>,
     #[env("WHISPER_JOBS_URL")]
@@ -144,6 +140,18 @@ struct RawConfig {
     task_metadata_url: Option<String>,
     #[env("LOG_FORMAT")]
     log_format: Option<String>,
+    #[env("COGNITO_USER_POOL_ID")]
+    cognito_user_pool_id: Option<String>,
+    #[env("COGNITO_CLIENT_ID")]
+    cognito_client_id: Option<String>,
+}
+
+/// The Cognito user pool that holds the accounts (ADR 0031).
+#[derive(Debug, PartialEq)]
+pub struct Cognito {
+    pub user_pool_id: String,
+    /// The app client, which has no secret.
+    pub client_id: String,
 }
 
 #[derive(Debug)]
@@ -166,8 +174,8 @@ pub struct Config {
     pub jwt_secret: Option<Secret<String>>,
     /// Mark the login cookie `Secure`, so it is only sent over HTTPS. Off by default for local http development.
     pub cookie_secure: bool,
-    /// Where players open the app, with no trailing slash; links in mails start with it.
-    pub public_url: String,
+    /// `None` = accounts in memory, which end when the server stops.
+    pub cognito: Option<Cognito>,
     pub mode: Mode,
     pub queues: Queues,
     /// ECS's task metadata endpoint; `None` outside ECS.
@@ -215,6 +223,14 @@ impl Config {
         if text_cache_table.is_some() && !aws {
             bail!("TEXT_CACHE_TABLE needs a build with the aws feature");
         }
+        let cognito = match (non_empty(raw.cognito_user_pool_id), non_empty(raw.cognito_client_id)) {
+            (None, None) => None,
+            (Some(user_pool_id), Some(client_id)) => Some(Cognito { user_pool_id, client_id }),
+            _ => bail!("COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID go together"),
+        };
+        if cognito.is_some() && !aws {
+            bail!("COGNITO_USER_POOL_ID needs a build with the aws feature");
+        }
         let job_queue = queues.whisper_jobs.is_some() || queues.judge_jobs.is_some();
         match mode {
             Mode::Server if job_queue && queues.env.is_none() => bail!("a job queue is set, so DEPLOY_ENV must be too"),
@@ -261,7 +277,7 @@ impl Config {
             text_cache_table,
             jwt_secret: raw.jwt_secret.filter(|s| !s.is_empty()),
             cookie_secure: raw.cookie_secure,
-            public_url: raw.public_url.trim_end_matches('/').to_string(),
+            cognito,
             mode,
             queues,
             task_metadata_url: non_empty(raw.task_metadata_url),
@@ -282,7 +298,6 @@ mod tests {
         assert_eq!(c.whisper_beam, 5);
         assert_eq!(c.bind, "127.0.0.1:3000");
         assert!(!c.cookie_secure);
-        assert_eq!(c.public_url, DEFAULT_PUBLIC_URL);
         assert_eq!(c.log_format, LogFormat::Text);
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
         assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
@@ -345,12 +360,6 @@ mod tests {
     }
 
     #[test]
-    #[env_vars(PUBLIC_URL = "https://test.example.com/")]
-    fn public_url_loses_its_trailing_slash() {
-        assert_eq!(Config::load().unwrap().public_url, "https://test.example.com");
-    }
-
-    #[test]
     #[env_vars(LOG_FORMAT = "json")]
     fn log_format_can_be_json() {
         assert_eq!(Config::load().unwrap().log_format, LogFormat::Json);
@@ -404,6 +413,26 @@ mod tests {
         let c = load_built(false).unwrap();
         assert_eq!(c.static_dir.as_deref(), Some(DEFAULT_STATIC_DIR));
         assert_eq!(c.text_cache_table, None);
+    }
+
+    #[test]
+    #[env_vars(COGNITO_USER_POOL_ID = "eu-north-1_x", COGNITO_CLIENT_ID = "c")]
+    fn cognito_is_refused_without_the_aws_feature() {
+        assert!(load_built(false).unwrap_err().to_string().contains("COGNITO_USER_POOL_ID"));
+        let cognito = Cognito { user_pool_id: "eu-north-1_x".into(), client_id: "c".into() };
+        assert_eq!(load_built(true).unwrap().cognito, Some(cognito));
+    }
+
+    #[test]
+    #[env_vars(COGNITO_USER_POOL_ID = "eu-north-1_x", COGNITO_CLIENT_ID = "")]
+    fn cognito_needs_its_client() {
+        assert!(load_built(true).unwrap_err().to_string().contains("COGNITO_CLIENT_ID"));
+    }
+
+    #[test]
+    #[env_vars(COGNITO_USER_POOL_ID = "", COGNITO_CLIENT_ID = "")]
+    fn defaults_keep_accounts_in_memory() {
+        assert_eq!(load_built(false).unwrap().cognito, None);
     }
 
     #[test]

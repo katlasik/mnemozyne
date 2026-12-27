@@ -145,8 +145,8 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend); empty = serve only the API, every other path is a 404 (AWS, where CloudFront serves the frontend) |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` | unset = accounts are kept in memory and end when the server stops, and the confirmation and reset codes are logged instead of mailed; set both (AWS builds only) to keep accounts in that Cognito user pool, whose app client has no secret (ADR 0031) |
 | `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
-| `PUBLIC_URL`     | `http://localhost:5173` (the dev frontend); where players open the app. Links in mails (e-mail confirmation, password reset) start with it |
 | `WORKER`         | unset or empty = the game server; `whisper`, `judge` or `prepare` = a worker that answers the jobs on `WHISPER_JOBS_URL`, `JUDGE_JOBS_URL` or `PREPARE_JOBS_URL` (AWS, ADR 0004, 0030). On SIGTERM a worker finishes the jobs in hand and takes no more |
 | `WHISPER_JOBS_URL` | unset; on the server, the SQS queue that sends transcriptions to Whisper workers instead of running Whisper in the process |
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
@@ -310,8 +310,8 @@ it takes a job. They go back to zero when idle.
 
 ### 6. First questions
 
-Test starts with no questions, as locally ([Questions](#questions)). Open test's URL, log in as
-`admin@mnemozyne.local` (ask the maintainer for the password) and add them on `/questions`. They are kept in RDS, so
+Test starts with no questions, as locally ([Questions](#questions)). Open test's URL, register (Cognito mails the
+confirmation code) and add them on `/questions`. They are kept in RDS, so
 deploys don't lose them. Logins end with every deploy and every Fargate Spot replacement, because test has no fixed
 `JWT_SECRET` ([ADR 0018](docs/adr/0018-accounts-on-test.md)): just log in again.
 
@@ -388,8 +388,8 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 ## Questions
 
 The app starts with no questions: log in and add them on the questions page at `/questions`, locally and on AWS
-([ADR 0010](docs/adr/0010-test-database-on-rds.md)). A migration creates the account `admin@mnemozyne.local`
-(player name `admin`) for that; ask the maintainer for its password. Each question has a text, a reference answer
+([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Any account may do that; locally, accounts live in memory, and
+the confirmation code is in the server's log ([ADR 0031](docs/adr/0031-accounts-in-cognito.md)). Each question has a text, a reference answer
 and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
 hash of the text (hex), set when the question is added and kept when the text is edited later. Each game picks up
 to 40 at random (or the requested number, optionally only from some tags).

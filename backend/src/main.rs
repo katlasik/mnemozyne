@@ -1,13 +1,15 @@
+mod accounts;
 mod admin;
 mod auth;
 mod cache;
+#[cfg(feature = "aws")]
+mod cognito;
 mod config;
 mod db;
 #[cfg(feature = "aws")]
 mod dynamo;
 mod jobs;
 mod llm;
-mod mail;
 mod logging;
 mod prepare;
 mod services;
@@ -45,7 +47,7 @@ use config::{Config, Mode};
 use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
 use logging::{rounded, secs, ANSWER_LINE};
-use services::{Judge, Mailer, Purpose, SpeechToText, TextCache};
+use services::{Accounts, Judge, Purpose, SpeechToText, TextCache};
 use stt::{Transcriber, Whisper};
 
 /// ECS kills a task 30 s after asking it to stop; requests still running after this are given up, which leaves time
@@ -161,10 +163,8 @@ struct AppState {
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
-    /// Sends confirmation and password reset mails.
-    mailer: Box<dyn Mailer>,
-    /// Where players open the app (PUBLIC_URL); links in mails start with it.
-    public_url: String,
+    /// Players' e-mails and passwords (ADR 0031).
+    accounts: Box<dyn Accounts>,
     /// Set once the LLM answered the warm-up question (`wait_for_llm`), or at once when judging is queued.
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
@@ -318,8 +318,7 @@ async fn main() -> anyhow::Result<()> {
         stt,
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         cookie_secure: config.cookie_secure,
-        mailer: Box::new(mail::LogMailer),
-        public_url: config.public_url,
+        accounts: accounts::connect(config.cognito).await,
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
         warm_up,
@@ -1271,8 +1270,13 @@ mod tests {
         }
     }
 
-    /// An `AppState` on `db` for handler tests: a canned judge, no speech-to-text or Piper, and mails only logged.
+    /// An `AppState` on `db` for handler tests: a canned judge, no speech-to-text or Piper, and accounts in memory.
     pub(crate) fn test_state(db: sqlx::PgPool) -> Arc<AppState> {
+        test_state_with_accounts(db, accounts::MemoryAccounts::default())
+    }
+
+    /// `test_state` with `accounts`, a clone of which the test keeps to read the codes.
+    pub(crate) fn test_state_with_accounts(db: sqlx::PgPool, accounts: accounts::MemoryAccounts) -> Arc<AppState> {
         Arc::new(AppState {
             db,
             http: reqwest::Client::new(),
@@ -1283,8 +1287,7 @@ mod tests {
             stt: Box::new(NoSpeechToText),
             jwt: auth::Jwt::new(b"test secret").unwrap(),
             cookie_secure: false,
-            mailer: Box::new(mail::LogMailer),
-            public_url: "http://localhost:5173".into(),
+            accounts: Box::new(accounts),
             llm_ready: AtomicBool::new(true),
             warm_up: None,
             preparer: prepare::Preparer::default(),
