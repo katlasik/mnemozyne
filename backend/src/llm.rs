@@ -155,7 +155,10 @@ mod tests {
     #[test]
     fn ollama_usage_has_counts_and_times_but_no_cached_tokens() {
         let resp = serde_json::json!({
-            "prompt_eval_count": 120, "eval_count": 9, "prompt_eval_duration": 1_500_000_000u64, "eval_duration": 250_000
+            "prompt_eval_count": 120,
+            "eval_count": 9,
+            "prompt_eval_duration": 1_500_000_000u64,
+            "eval_duration": 250_000
         });
         let expected = Usage {
             prompt_tokens: Some(120),
@@ -173,8 +176,8 @@ mod tests {
         let usage = serde_json::json!({
             "prompt_tokens": 300, "completion_tokens": 12, "prompt_tokens_details": { "cached_tokens": 256 }
         });
-        let expected =
-            Usage { prompt_tokens: Some(300), cached_tokens: Some(256), generated_tokens: Some(12), ..Usage::default() };
+        let (prompt_tokens, cached_tokens, generated_tokens) = (Some(300), Some(256), Some(12));
+        let expected = Usage { prompt_tokens, cached_tokens, generated_tokens, ..Usage::default() };
         assert_eq!(Usage::from_api(&serde_json::json!({ "usage": usage })), expected);
         assert_eq!(Usage::from_api(&serde_json::json!({})), Usage::default());
     }

@@ -326,9 +326,9 @@ impl Worker {
     }
 
     /// Replies and deletes the job, and logs one line for it (ADR 0027): its kind, the slot that took it (`slot`), how
-    /// long it waited in the queue and ran, the LLM's token counts and times for a judge job, and ok or the error. A reply that cannot be sent (its server is gone) is
-    /// dropped and the job still counts as done (ADR 0004); a worker that dies mid-job leaves it to come back for
-    /// another try.
+    /// long it waited in the queue and ran, the LLM's token counts and times for a judge job, and ok or the error.
+    /// A reply that cannot be sent (its server is gone) is dropped and the job still counts as done (ADR 0004); a
+    /// worker that dies mid-job leaves it to come back for another try.
     async fn answer(&self, slot: usize, queue: &dyn JobQueue, jobs: &str, received: Received) {
         let Received { body, receipt, sent_at } = received;
         let queued = sent_at.and_then(|sent_at| SystemTime::now().duration_since(sent_at).ok()).map(logging::secs);
