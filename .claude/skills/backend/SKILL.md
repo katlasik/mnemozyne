@@ -35,12 +35,13 @@ The code is hand-formatted to ~120 columns and there is no `rustfmt.toml`. `carg
 
 ## Conventions
 
-**Errors.** Use `anyhow` for everything outside the HTTP layer. Don't add `thiserror` or `tracing`.
+**Errors.** Use `anyhow` for everything outside the HTTP layer. Don't add `thiserror`.
 - Fallible non-handler code returns `anyhow::Result<T>`. Add context with `.context("...")` / `.with_context(|| format!(...))`, and use `bail!` for early errors. Don't use `Result<_, String>` or `.map_err(|e| e.to_string())`.
 - `main` returns `anyhow::Result<()>`. Startup failures propagate with `?` and a context that says how to fix them (`"... — is it running? (docker compose up -d)"`). No `panic!`/`process::exit`.
-- Log an anyhow error with `{e:#}` so the whole cause chain prints on one line.
+- Log through `tracing` (`info!`, `warn!`, `error!`; ADR 0027), never `println!`/`eprintln!`. Log an anyhow error with `{e:#}` so the whole cause chain prints on one line.
+- Never log what a player said (transcripts) at info level or above.
 - Handlers return `Result<T, StatusCode>` (game routes) or `Result<T, DbError>` (admin routes; `DbError` implements `IntoResponse` in `admin.rs`).
-- Log the cause with `eprintln!` at the point where you map to a status, then return the status. Example: `internal_error` in `main.rs`, which logs and returns 500.
+- Log the cause with `tracing::error!` at the point where you map to a status, then return the status. Example: `internal_error` in `main.rs`, which logs and returns 500.
 - External service down (Ollama, Piper) → `503 SERVICE_UNAVAILABLE`, never 500.
 - Unique violations become `DbError::Duplicate` via `From<sqlx::Error>`. Rely on that instead of pre-checking.
 - Lookup by id in admin code: `.fetch_optional(pool).await?.ok_or(DbError::NotFound)`. `NotFound` already maps to 404.

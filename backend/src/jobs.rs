@@ -15,8 +15,12 @@ use anyhow::{anyhow, bail, Context};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
+use tracing::Instrument;
 
-use crate::services::{BoxFuture, Judge, JobQueue, Received, SpeechToText};
+use crate::{
+    logging,
+    services::{BoxFuture, Judge, JobQueue, Received, SpeechToText},
+};
 
 /// How long the server waits for a reply before telling the player the answer could not be judged.
 pub const JOB_TIMEOUT: Duration = Duration::from_secs(120);
@@ -29,6 +33,10 @@ const MAX_REPLIES_PER_RECEIVE: usize = 10;
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Job {
     pub id: String,
+    /// The id of the server request that sent it, for the worker's log lines (ADR 0027); empty for a job sent outside
+    /// a request, or by a server from before request ids.
+    #[serde(default)]
+    pub req: String,
     pub reply_to: String,
     pub task: Task,
 }
@@ -105,7 +113,7 @@ impl Dispatcher {
             let received = match self.queue.receive(&self.replies, MAX_REPLIES_PER_RECEIVE).await {
                 Ok(received) => received,
                 Err(e) => {
-                    eprintln!("cannot read replies from {}: {e:#}", self.replies);
+                    tracing::warn!("cannot read replies from {}: {e:#}", self.replies);
                     tokio::time::sleep(RECEIVE_RETRY).await;
                     continue;
                 }
@@ -113,10 +121,10 @@ impl Dispatcher {
             for Received { body, receipt } in received {
                 match serde_json::from_str::<Reply>(&body) {
                     Ok(reply) => self.hand_over(reply),
-                    Err(e) => eprintln!("dropping a malformed reply: {e}"),
+                    Err(e) => tracing::warn!("dropping a malformed reply: {e}"),
                 }
                 if let Err(e) = self.queue.delete(&self.replies, receipt).await {
-                    eprintln!("cannot delete a reply: {e:#}");
+                    tracing::warn!("cannot delete a reply: {e:#}");
                 }
             }
         }
@@ -125,8 +133,8 @@ impl Dispatcher {
     /// Deletes the reply queue, once no request waits for a reply any more (ADR 0004).
     pub async fn close(&self) {
         match self.queue.delete_queue(&self.replies).await {
-            Ok(()) => println!("deleted the reply queue {}", self.replies),
-            Err(e) => eprintln!("{e:#}"),
+            Ok(()) => tracing::info!("deleted the reply queue {}", self.replies),
+            Err(e) => tracing::warn!("{e:#}"),
         }
     }
 
@@ -152,7 +160,7 @@ impl Dispatcher {
         let id = format!("{:032x}", rand::random::<u128>());
         let (sender, reply) = oneshot::channel();
         self.lock().insert(id.clone(), sender);
-        let job = Job { id: id.clone(), reply_to: self.replies.clone(), task };
+        let job = Job { id: id.clone(), req: logging::current_request(), reply_to: self.replies.clone(), task };
         let body = serde_json::to_string(&job).context("cannot encode the job")?;
         let outcome = match self.queue.send(jobs, body).await {
             Ok(()) => tokio::time::timeout(timeout, reply).await,
@@ -252,7 +260,7 @@ impl WarmUp {
             tokio::spawn(async move {
                 let (jobs, pending) = &this.queues[i];
                 if let Err(e) = this.dispatcher.run(jobs, Task::WarmUp).await {
-                    eprintln!("warm-up: {e:#}");
+                    tracing::warn!("warm-up: {e:#}");
                 }
                 pending.store(false, Ordering::Relaxed);
             });
@@ -282,7 +290,7 @@ impl Worker {
         }
         while let Some(slot) = slots.join_next().await {
             if let Err(e) = slot {
-                eprintln!("a job slot of {jobs} died: {e}");
+                tracing::error!("a job slot of {jobs} died: {e}");
             }
         }
     }
@@ -296,7 +304,7 @@ impl Worker {
                     }
                 }
                 Err(e) => {
-                    eprintln!("cannot take jobs from {jobs}: {e:#}");
+                    tracing::warn!("cannot take jobs from {jobs}: {e:#}");
                     tokio::time::sleep(RECEIVE_RETRY).await;
                 }
             }
@@ -308,24 +316,25 @@ impl Worker {
     async fn answer(&self, queue: &dyn JobQueue, jobs: &str, Received { body, receipt }: Received) {
         match serde_json::from_str::<Job>(&body) {
             Ok(job) => {
-                let outcome = match self.run(job.task).await {
+                let span = tracing::info_span!("job", id = %job.id, req = %job.req);
+                let outcome = match self.run(job.task).instrument(span.clone()).await {
                     Ok(text) => Outcome::Text(text),
                     Err(e) => {
-                        eprintln!("job {} failed: {e:#}", job.id);
+                        span.in_scope(|| tracing::error!("job failed: {e:#}"));
                         Outcome::Error(format!("{e:#}"))
                     }
                 };
                 let reply = serde_json::to_string(&Reply { id: job.id, outcome }).expect("a reply always encodes");
                 if !queue_name(&job.reply_to).starts_with(&self.reply_prefix) {
-                    eprintln!("not replying to {}: outside {}*", job.reply_to, self.reply_prefix);
+                    tracing::warn!("not replying to {}: outside {}*", job.reply_to, self.reply_prefix);
                 } else if let Err(e) = queue.send(&job.reply_to, reply).await {
-                    eprintln!("cannot reply to {}: {e:#}", job.reply_to);
+                    tracing::warn!("cannot reply to {}: {e:#}", job.reply_to);
                 }
             }
-            Err(e) => eprintln!("dropping a malformed job: {e}"),
+            Err(e) => tracing::warn!("dropping a malformed job: {e}"),
         }
         if let Err(e) = queue.delete(jobs, receipt).await {
-            eprintln!("cannot delete a job: {e:#}");
+            tracing::warn!("cannot delete a job: {e:#}");
         }
     }
 
@@ -474,18 +483,25 @@ mod tests {
         const SQS_MAX_MESSAGE_BYTES: usize = 1024 * 1024;
         let audio = vec![0.3; 15 * crate::stt::SAMPLE_RATE];
         let task = Task::Transcribe { audio: encode_audio(&audio), hint: "h".into() };
-        let job = Job { id: "1".into(), reply_to: "r".into(), task };
+        let job = Job { id: "1".into(), req: String::new(), reply_to: "r".into(), task };
         assert!(serde_json::to_string(&job).unwrap().len() < SQS_MAX_MESSAGE_BYTES);
     }
 
     #[test]
     fn messages_have_a_stable_json_shape() {
         let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
-        let job = Job { id: "7".into(), reply_to: "r".into(), task };
+        let job = Job { id: "7".into(), req: "q".into(), reply_to: "r".into(), task };
         let task = serde_json::json!({ "kind": "complete", "prompt": "p", "schema": {}, "max_tokens": MAX_TOKENS });
-        assert_eq!(serde_json::to_value(&job).unwrap(), serde_json::json!({ "id": "7", "reply_to": "r", "task": task }));
+        let expected = serde_json::json!({ "id": "7", "req": "q", "reply_to": "r", "task": task });
+        assert_eq!(serde_json::to_value(&job).unwrap(), expected);
         let reply = Reply { id: "7".into(), outcome: Outcome::Text("t".into()) };
         assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "id": "7", "outcome": { "text": "t" } }));
+    }
+
+    #[test]
+    fn a_job_without_a_request_id_gets_an_empty_one() {
+        let old = serde_json::json!({ "id": "7", "reply_to": "r", "task": { "kind": "warm_up" } });
+        assert_eq!(serde_json::from_value::<Job>(old).unwrap().req, "");
     }
 
     #[test]
@@ -549,6 +565,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_job_sent_in_a_request_carries_its_id() {
+        let queue = Arc::new(MemoryQueue::default());
+        let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
+        let _ = logging::in_request("abc".into(), dispatcher.run(JOBS, Task::WarmUp)).await;
+        let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
+        assert_eq!(job.req, "abc");
+    }
+
+    #[tokio::test]
     async fn a_judge_with_its_own_timeout_waits_longer_than_the_dispatcher() {
         let queue = Arc::new(MemoryQueue::default());
         let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
@@ -568,7 +593,7 @@ mod tests {
         let queue = MemoryQueue::default();
         let task = || Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
         for reply_to in [REPLIES, "memory/mnemozyne-prod-replies-1", "memory/other"] {
-            let job = Job { id: "1".into(), reply_to: reply_to.into(), task: task() };
+            let job = Job { id: "1".into(), req: String::new(), reply_to: reply_to.into(), task: task() };
             queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
             let received = queue.take(JOBS, 1).pop().unwrap();
             echo_worker().answer(&queue, JOBS, received).await;
@@ -589,7 +614,7 @@ mod tests {
     async fn a_stopping_worker_takes_no_more_jobs() {
         let queue = Arc::new(MemoryQueue::default());
         let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
-        let job = Job { id: "1".into(), reply_to: REPLIES.into(), task };
+        let job = Job { id: "1".into(), req: String::new(), reply_to: REPLIES.into(), task };
         queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
         let worker = Worker { jobs_at_once: 2, ..echo_worker() };
         Arc::new(worker).serve(queue.clone(), JOBS.into(), Arc::new(AtomicBool::new(true))).await;

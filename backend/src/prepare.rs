@@ -126,7 +126,7 @@ impl Preparer {
         let (waiting, known) = &mut *queue;
         for prep in preps {
             if known.len() >= MAX_PENDING {
-                eprintln!("too many texts to prepare, the rest are spoken as written");
+                tracing::warn!("too many texts to prepare, the rest are spoken as written");
                 break;
             }
             if known.insert(prep.clone()) {
@@ -163,7 +163,7 @@ impl Preparer {
                 continue;
             };
             if let Err(e) = self.prepare(&prep, judge, cache, &mut verdicts).await {
-                eprintln!("cannot prepare {prep:?}: {e:#}");
+                tracing::warn!("cannot prepare {prep:?}: {e:#}");
             }
             self.lock().1.remove(&prep);
         }
