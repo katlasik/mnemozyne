@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of a running Mnemozyne (ADR 0027): checks what a game needs through the public API, each call within its
+# Smoke test of a running Mnemozyne (ADR 0028): checks what a game needs through the public API, each call within its
 # own time limit, and prints how long each one took. Exits non-zero on the first failed check.
 #
 #   scripts/smoke.sh <base url>                # e.g. http://localhost:3000

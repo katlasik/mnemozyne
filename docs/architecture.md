@@ -172,7 +172,7 @@ judge, which reads its prompts for about 10 minutes after a start.
 
 After every deploy, hourly on weekdays and on demand, `smoke.yml` runs `scripts/smoke.sh` against test: status,
 questions, a text verdict, speech and a spoken answer, each within a time limit. A failure doesn't fail the deploy; it
-keeps one issue labelled `smoke` open until the next green run ([0027](adr/0027-smoke-test-in-github-actions.md)).
+keeps one issue labelled `smoke` open until the next green run ([0028](adr/0028-smoke-test-in-github-actions.md)).
 
 ## Infrastructure as code
 

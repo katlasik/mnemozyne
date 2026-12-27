@@ -314,7 +314,7 @@ deploys don't lose them. Logins end with every deploy and every Fargate Spot rep
 ### 7. Smoke test
 
 `.github/workflows/smoke.yml` runs [`scripts/smoke.sh`](scripts/smoke.sh) against test after every deploy, hourly on
-weekdays in office hours and on demand ([ADR 0027](docs/adr/0027-smoke-test-in-github-actions.md)). It checks the
+weekdays in office hours and on demand ([ADR 0028](docs/adr/0028-smoke-test-in-github-actions.md)). It checks the
 status, a round of questions, a text verdict, speech and a spoken answer, each within a time limit, and keeps one issue
 labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from step 5):
 

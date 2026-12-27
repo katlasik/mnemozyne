@@ -1,6 +1,6 @@
 name: Smoke test
 
-# Runs scripts/smoke.sh against test's public URL (ADR 0027): after every deploy, hourly in office hours and on demand.
+# Runs scripts/smoke.sh against test's public URL (ADR 0028): after every deploy, hourly in office hours and on demand.
 # Opens or comments on one issue while it fails and closes it after the next green run. Skipped until the TEST_URL
 # variable exists (README, "Smoke test").
 on:
