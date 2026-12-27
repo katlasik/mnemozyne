@@ -63,7 +63,11 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_TERRAFORM_APPLY }}
           aws-region: ${{ vars.AWS_REGION }}
-      # dflook actions v3.1.3: each action is its own repository, pinned to its v3.1.3 commit. Without auto_approve it applies only if the plan equals the one reviewed on the PR, and fails otherwise.
+      # dflook actions v3.1.3: each action is its own repository, pinned to its v3.1.3 commit. Without auto_approve it
+      # applies only if the plan equals the one reviewed on the PR, and fails otherwise. So when another apply changes
+      # the state after a PR was planned (two infra PRs merged close together), the second apply fails and re-running
+      # it can't help: update that PR's branch before merging so it gets a fresh plan, or open a new PR touching
+      # infra/ or this file and merge it.
       - uses: dflook/terraform-apply@c2d5b9ce3fefcaefa4bbd484691457ad7842b4a3
         env:
           # Finds the plan reviewed on the merged PR's comment to compare against
