@@ -296,6 +296,15 @@ exist after an apply, so it takes these steps once:
    and runs the app and the workers on the new images. The first build takes a while: the `judge` image bakes in
    Bielik 4.5B.
 
+**When a Terraform apply on `main` fails,** `Deploy test` refuses that commit. A temporary error (throttling, a
+timeout, no capacity) passes with "Re-run failed jobs" on the `Terraform` run, then `gh workflow run deploy.yml --ref
+main`. If another apply changed the state after the PR was planned, a re-run can't pass; apply the current plan without
+review instead, which also starts the deploy ([ADR 0032](docs/adr/0032-manual-terraform-apply-without-reviewed-plan.md)):
+
+```sh
+gh workflow run terraform.yml --ref main
+```
+
 **Test's URL** is the `url` output of `infra/envs/test`, `https://<id>.cloudfront.net`. It is printed at the end of the
 Terraform apply's log, or run:
 

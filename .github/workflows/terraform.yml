@@ -1,12 +1,15 @@
 name: Terraform
 
 # Plan on pull requests that touch infra/, apply on main (ADR 0012). Skipped until the repository variables exist.
+# workflow_dispatch on main applies the head of main again without a reviewed plan and then starts Deploy test, for an
+# apply that failed and can't succeed on a re-run (ADR 0032).
 on:
   pull_request:
     paths: ['infra/**', '.github/workflows/terraform.yml']
   push:
     branches: [main]
     paths: ['infra/**', '.github/workflows/terraform.yml']
+  workflow_dispatch:
 
 concurrency:
   group: terraform-${{ github.event.pull_request.number || 'main' }}
@@ -50,7 +53,10 @@ jobs:
           backend_config: bucket=${{ vars.TF_STATE_BUCKET }}
 
   apply:
-    if: github.event_name == 'push' && vars.AWS_ROLE_TERRAFORM_APPLY != ''
+    # terraform-apply trusts only runs on main
+    if: >-
+      vars.AWS_ROLE_TERRAFORM_APPLY != '' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -63,11 +69,12 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_TERRAFORM_APPLY }}
           aws-region: ${{ vars.AWS_REGION }}
-      # dflook actions v3.1.3: each action is its own repository, pinned to its v3.1.3 commit. Without auto_approve it
-      # applies only if the plan equals the one reviewed on the PR, and fails otherwise. So when another apply changes
-      # the state after a PR was planned (two infra PRs merged close together), the second apply fails and re-running
-      # it can't help: update that PR's branch before merging so it gets a fresh plan, or open a new PR touching
-      # infra/ or this file and merge it.
+      # dflook actions v3.1.3: each action is its own repository, pinned to its v3.1.3 commit. On a push it applies
+      # only if the plan equals the one reviewed on the PR, and fails otherwise. A temporary error (throttling, a
+      # timeout, no capacity) passes with "Re-run failed jobs", followed by a manual run of Deploy test. When another
+      # apply changed the state after a PR was planned (two infra PRs merged close together), a re-run can't help:
+      # run this workflow by hand on main, which applies the current plan with auto_approve (ADR 0032). Its plan is
+      # in this step's log.
       - uses: dflook/terraform-apply@c2d5b9ce3fefcaefa4bbd484691457ad7842b4a3
         env:
           # Finds the plan reviewed on the merged PR's comment to compare against
@@ -76,3 +83,19 @@ jobs:
           path: infra/${{ matrix.root }}
           label: ${{ matrix.root }}
           backend_config: bucket=${{ vars.TF_STATE_BUCKET }}
+          auto_approve: ${{ github.event_name == 'workflow_dispatch' }}
+
+  # A push's deploy starts after Build images; a manual apply has no build, so it starts the deploy itself. Deploy test
+  # waits for this run to finish and checks that it succeeded.
+  deploy:
+    needs: apply
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start Deploy test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
