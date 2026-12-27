@@ -22,7 +22,7 @@ correct-answer sentence.
 | **Whisper** | Speech to text for the player's answer, with the `small` model ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)) |
 | **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
 | **Postgres** | The questions, added and edited on `/questions`; players (name, e-mail) and their games; players' reports about questions ([0016](adr/0016-question-reports-in-postgres.md)) |
-| **Accounts** | Sign-up, passwords, e-mail confirmation, password reset and login with Google: Amazon Cognito on AWS, in memory on one machine ([0031](adr/0031-accounts-in-cognito.md)) |
+| **Accounts** | Sign-up, passwords, e-mail confirmation, password reset and login with Google: Amazon Cognito on AWS, in memory on one machine ([0032](adr/0032-accounts-in-cognito.md)) |
 
 The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
 server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
@@ -56,8 +56,8 @@ one local player plays without an account ([0024](adr/0024-standalone-desktop-bu
 ## On AWS: the test environment
 
 Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)), on Fargate Spot
-([0014](adr/0014-fargate-spot.md)). Only the app task runs all the time; Whisper and the judge run only while there is
-work.
+([0014](adr/0014-fargate-spot.md)). The app task and Piper run all the time, and so does one task of each worker, which add tasks while jobs wait
+([0020](adr/0020-workers-always-on.md)).
 
 ```mermaid
 flowchart LR
@@ -66,9 +66,7 @@ flowchart LR
   CF -- "/api/*" --> G["API Gateway<br/>HTTP API"]
   G -- "VPC link + Cloud Map" --> A
 
-  subgraph app["App task · 1, always on"]
-    A[app] --> P[piper]
-  end
+  A["app task<br/>1, always on"] -- "HTTP, Cloud Map" --> P["piper<br/>1, always on"]
   A -- "SQL, TLS" --> DB[(RDS<br/>PostgreSQL)]
 
   A -- jobs --> QW[[whisper-jobs]]
@@ -93,7 +91,8 @@ flowchart LR
 | **CloudFront** | The public HTTPS entry point. Serves the frontend from S3; passes `/api/*` to API Gateway, uncached | [0011](adr/0011-entry-point-and-frontend.md) |
 | **S3 frontend bucket** | The built frontend; private, read only by CloudFront | [0011](adr/0011-entry-point-and-frontend.md) |
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
-| **App task** | One Fargate Spot task, always on: the `app` container (the API, reached by Cloud Map) and `piper` (text to speech), sharing `localhost` | [0009](adr/0009-test-environment.md) |
+| **App task** | One Fargate Spot task, always on: the API, reached by Cloud Map | [0009](adr/0009-test-environment.md) |
+| **Piper** | ECS service, one Fargate Spot task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md) |
 | **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md) |
 | **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
@@ -102,8 +101,8 @@ flowchart LR
 | **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
-| **CloudWatch logs and dashboard** | A log group each for the app task, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
-| **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0031](adr/0031-accounts-in-cognito.md) |
+| **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
+| **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0032](adr/0032-accounts-in-cognito.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
@@ -120,7 +119,7 @@ flowchart LR
    The judge worker never sees them, so its Ollama keeps the judge prompt read. It prepares them question by question, the
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
    once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md)).
-3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has Piper turn it into
+3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.
 4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
@@ -154,7 +153,7 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost. Anyone can play and browse the questions on `/questions`; adding, editing or deleting
 them needs a login, and anyone can register with an e-mail address (confirmed with a code mailed by Cognito) or log
-in with Google ([0031](adr/0031-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
+in with Google ([0032](adr/0032-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
 replacement, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
 
 ### Questions

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates or updates the Google provider in test's Cognito user pool (ADR 0031), from the secret
+# Creates or updates the Google provider in test's Cognito user pool (ADR 0032), from the secret
 # mnemozyne/test/google ({"client_id": "…", "client_secret": "…"}). The provider stays outside Terraform so its
 # client secret never reaches the state. Safe to run again. See "Login with Google" in README.md.
 set -euo pipefail

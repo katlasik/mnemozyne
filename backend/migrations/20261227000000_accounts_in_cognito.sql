@@ -1,4 +1,4 @@
--- Accounts move to Cognito (ADR 0031): Cognito keeps the password and confirms the address, and each player is
+-- Accounts move to Cognito (ADR 0032): Cognito keeps the password and confirms the address, and each player is
 -- named by Cognito's username for the account. The accounts made so far, admin among them, are dropped with their
 -- games; their reports about questions stay, with no player.
 DELETE FROM users;

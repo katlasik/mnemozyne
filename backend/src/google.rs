@@ -1,4 +1,4 @@
-//! Login with Google through the Cognito user pool's OAuth endpoints (ADR 0031): `/api/auth/google/start` sends the
+//! Login with Google through the Cognito user pool's OAuth endpoints (ADR 0032): `/api/auth/google/start` sends the
 //! player to Cognito's `/oauth2/authorize` with `identity_provider=Google`, so they never see Cognito's own page, and
 //! `/api/auth/google/callback` exchanges the code (with PKCE) for the account and sets the usual login cookie.
 //! `/api/auth/providers` tells the login page whether to show the button.

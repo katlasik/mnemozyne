@@ -385,7 +385,7 @@ pub struct Account {
     pub google: bool,
 }
 
-/// The player behind an account (ADR 0031).
+/// The player behind an account (ADR 0032).
 #[derive(Debug, PartialEq, sqlx::FromRow)]
 pub struct Player {
     pub id: i64,

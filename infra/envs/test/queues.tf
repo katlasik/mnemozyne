@@ -3,7 +3,10 @@
 
 locals {
   # prepare: the LLM jobs made in the background before a game, kept off the judge worker (ADR 0030)
-  workers = ["whisper", "judge", "prepare"]
+  workers         = ["whisper", "judge", "prepare"]
+  job_queue_names = { for worker in local.workers : worker => "${local.prefix}-${worker}-jobs" }
+  # Known before the queues exist, so the dead-letter queue can allow a queue before it is created
+  job_queue_arns = { for worker, name in local.job_queue_names : worker => "arn:aws:sqs:${local.region}:${local.account_id}:${name}" }
   # Longer than the slowest job, an LLM call that reads a whole prompt (WORKER_LLM_TIMEOUT in backend/src/main.rs,
   # 600 s); the clock starts only when a worker takes a job, and an LLM worker takes jobs only once its model is loaded
   job_visibility_timeout = 660
@@ -28,7 +31,7 @@ resource "aws_sqs_queue" "jobs_dlq" {
 resource "aws_sqs_queue" "jobs" {
   for_each = toset(local.workers)
 
-  name                       = "${local.prefix}-${each.key}-jobs"
+  name                       = local.job_queue_names[each.key]
   visibility_timeout_seconds = local.job_visibility_timeout
   message_retention_seconds  = local.job_retention
   max_message_size           = local.job_max_size
@@ -39,6 +42,9 @@ resource "aws_sqs_queue" "jobs" {
     deadLetterTargetArn = aws_sqs_queue.jobs_dlq.arn
     maxReceiveCount     = local.job_attempts
   })
+
+  # SQS refuses a redrive policy to a dead-letter queue that doesn't allow the queue yet
+  depends_on = [aws_sqs_queue_redrive_allow_policy.jobs_dlq]
 }
 
 resource "aws_sqs_queue_redrive_allow_policy" "jobs_dlq" {
@@ -46,6 +52,6 @@ resource "aws_sqs_queue_redrive_allow_policy" "jobs_dlq" {
 
   redrive_allow_policy = jsonencode({
     redrivePermission = "byQueue"
-    sourceQueueArns   = [for queue in aws_sqs_queue.jobs : queue.arn]
+    sourceQueueArns   = values(local.job_queue_arns)
   })
 }

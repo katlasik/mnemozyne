@@ -164,7 +164,7 @@ struct AppState {
     jwt: auth::Jwt,
     /// Mark the login cookie `Secure` (COOKIE_SECURE).
     cookie_secure: bool,
-    /// Players' e-mails and passwords (ADR 0031).
+    /// Players' e-mails and passwords (ADR 0032).
     accounts: Box<dyn Accounts>,
     /// Login with Google through Cognito; `None` = off.
     google: Option<google::GoogleLogin>,
