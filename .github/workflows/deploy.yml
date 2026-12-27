@@ -24,9 +24,9 @@ permissions:
 env:
   SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
   CLUSTER: mnemozyne-test
-  # The services; each one's task definition family is <cluster>-<service>, and a container's image mnemozyne/<name>
-  SERVICES: app whisper judge
-  REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+  # The services; each one's task definition family is <cluster>-<service>. A container keeps its image repository
+  # (the prepare worker runs mnemozyne/judge, ADR 0030) and gets the commit's tag.
+  SERVICES: app whisper judge prepare
   # infra/envs/test/frontend.tf: the bucket's name, the parameter holding the distribution's id, the assets prefix
   # and the stale tag
   FRONTEND_BUCKET: mnemozyne-test-frontend-${{ vars.AWS_ACCOUNT_ID }}
@@ -143,12 +143,12 @@ jobs:
               echo "$service: unchanged, keeps $running"
               continue
             fi
-            jq --arg registry "$REGISTRY" --arg sha "$SHA" '
+            jq --arg sha "$SHA" '
               .tags as $tags
               | .taskDefinition
               | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt,
                     .registeredBy, .deregisteredAt)
-              | .containerDefinitions |= map(.image = "\($registry)/mnemozyne/\(.name):\($sha)")
+              | .containerDefinitions |= map(.image = "\(.image | sub(":[^:/]*$"; "")):\($sha)")
               | if ($tags | length) > 0 then .tags = ($tags | map(if .key == "managed" then .value = "deploy" else . end))
                 else . end
             ' current.json > next.json
