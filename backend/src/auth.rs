@@ -134,7 +134,7 @@ fn cleared_cookie(secure: bool) -> String {
 }
 
 /// The non-empty value of the cookie `name` from the request's `Cookie` header(s).
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -242,6 +242,11 @@ struct Profile {
     games: Vec<GameSummary>,
 }
 
+/// `Set-Cookie` value that logs in `user_id`.
+pub fn session_cookie_for(state: &AppState, user_id: i64) -> anyhow::Result<String> {
+    Ok(session_cookie(&state.jwt.issue(user_id)?, state.cookie_secure))
+}
+
 /// Status, the cookie for `user_id` and `{name}`.
 fn logged_in(
     status: StatusCode,
@@ -249,11 +254,11 @@ fn logged_in(
     user_id: i64,
     name: String,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let token = state.jwt.issue(user_id).map_err(|e| {
+    let cookie = session_cookie_for(state, user_id).map_err(|e| {
         tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok((status, [(header::SET_COOKIE, session_cookie(&token, state.cookie_secure))], Json(NameResponse { name })))
+    Ok((status, [(header::SET_COOKIE, cookie)], Json(NameResponse { name })))
 }
 
 /// A format check only (is it shaped like an address?), not a test that the mailbox exists:
@@ -272,7 +277,7 @@ fn plausible_email(email: &str) -> bool {
 }
 
 /// A player name (already trimmed) is 1 to `MAX_NAME_CHARS` characters long.
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME_CHARS).contains(&name.chars().count())
 }
 

@@ -126,7 +126,8 @@ resource "aws_ecs_task_definition" "app" {
         { name = "TEXT_CACHE_TABLE", value = aws_dynamodb_table.text_cache.name },
         # ADR 0018: HTTPS only, and no JWT_SECRET, so logins end when the task is replaced
         { name = "COOKIE_SECURE", value = "true" },
-        # ADR 0031: accounts in Cognito
+        # ADR 0031: accounts in Cognito; the Google login comes back to the public URL
+        { name = "PUBLIC_URL", value = "https://${aws_cloudfront_distribution.main.domain_name}" },
         { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.players.id },
         { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },
         { name = "COGNITO_DOMAIN", value = "https://${aws_cognito_user_pool_domain.players.domain}.auth.${data.aws_region.current.region}.amazoncognito.com" },

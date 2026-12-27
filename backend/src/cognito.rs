@@ -50,7 +50,8 @@ impl CognitoAccounts {
             Err(e) => return Err(e).context("Cognito login failed"),
         };
         // a challenge (a new password required, MFA) is never set up in this pool
-        let token = out.authentication_result.and_then(|r| r.access_token).context("Cognito login came back with a challenge")?;
+        let token = out.authentication_result.and_then(|r| r.access_token);
+        let token = token.context("Cognito login came back with a challenge")?;
         Ok(Ok(token))
     }
 }
@@ -79,8 +80,8 @@ impl Accounts for CognitoAccounts {
 
     fn confirm<'a>(&'a self, email: &'a str, code: &'a str) -> BoxFuture<'a, AccountResult<()>> {
         Box::pin(async move {
-            let out =
-                self.client.confirm_sign_up().client_id(&self.app_client).username(email).confirmation_code(code).send().await;
+            let request = self.client.confirm_sign_up().client_id(&self.app_client).username(email);
+            let out = request.confirmation_code(code).send().await;
             match out.map_err(|e| e.into_service_error()) {
                 // an account that already is confirmed answers NotAuthorized; the login that follows checks the password
                 Ok(_) | Err(ConfirmSignUpError::NotAuthorizedException(_)) => Ok(Ok(())),
@@ -98,7 +99,8 @@ impl Accounts for CognitoAccounts {
         Box::pin(async move {
             // unknown or confirmed accounts and Cognito's own rate limit are refused, and none of that is the player's
             // business; the caller answers the same either way
-            if let Err(e) = self.client.resend_confirmation_code().client_id(&self.app_client).username(email).send().await {
+            let request = self.client.resend_confirmation_code().client_id(&self.app_client).username(email);
+            if let Err(e) = request.send().await {
                 tracing::warn!("Cognito sent no confirmation code: {:#}", anyhow::Error::from(e.into_service_error()));
             }
             Ok(())
@@ -161,8 +163,8 @@ impl Accounts for CognitoAccounts {
                 Ok(token) => token,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            let out =
-                self.client.change_password().access_token(token).previous_password(current).proposed_password(new).send().await;
+            let request = self.client.change_password().access_token(token).previous_password(current);
+            let out = request.proposed_password(new).send().await;
             match out.map_err(|e| e.into_service_error()) {
                 Ok(_) => Ok(Ok(())),
                 Err(ChangePasswordError::InvalidPasswordException(_)) => Ok(Err(Refusal::WeakPassword)),

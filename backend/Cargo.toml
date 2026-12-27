@@ -18,6 +18,8 @@ chrono = { version = "0.4", features = ["serde"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 # audio travels inline in queued jobs as base64 PCM (ADR 0004)
 base64 = "0.22"
+# the PKCE challenge of the Google login (ADR 0031)
+sha2 = "0.10"
 aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
 aws-sdk-sqs = { version = "1", optional = true }
 aws-sdk-dynamodb = { version = "1", optional = true }

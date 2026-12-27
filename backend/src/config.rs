@@ -12,6 +12,7 @@ const DEFAULT_OLLAMA_MODEL: &str = "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0";
 const DEFAULT_DATABASE_URL: &str = "postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne";
 const DEFAULT_STATIC_DIR: &str = "frontend/dist";
 /// Where the frontend runs in development (`npm run dev`).
+const DEFAULT_PUBLIC_URL: &str = "http://localhost:5173";
 /// Where `uv tool install piper-tts` puts the interpreter, relative to `$HOME`.
 const PIPER_PYTHON_IN_HOME: &str = ".local/share/uv/tools/piper-tts/bin/python";
 
@@ -144,6 +145,14 @@ struct RawConfig {
     cognito_user_pool_id: Option<String>,
     #[env("COGNITO_CLIENT_ID")]
     cognito_client_id: Option<String>,
+    #[env("COGNITO_DOMAIN")]
+    cognito_domain: Option<String>,
+    #[env("COGNITO_GOOGLE")]
+    #[default(false)]
+    cognito_google: bool,
+    #[env("PUBLIC_URL")]
+    #[default(DEFAULT_PUBLIC_URL.to_string())]
+    public_url: String,
 }
 
 /// The Cognito user pool that holds the accounts (ADR 0031).
@@ -152,6 +161,17 @@ pub struct Cognito {
     pub user_pool_id: String,
     /// The app client, which has no secret.
     pub client_id: String,
+    /// Login with Google; `None` = off.
+    pub google: Option<Google>,
+}
+
+/// Login with Google through the user pool's OAuth endpoints (ADR 0031).
+#[derive(Debug, PartialEq)]
+pub struct Google {
+    /// The pool's domain, e.g. `https://<prefix>.auth.eu-north-1.amazoncognito.com`, with no trailing slash.
+    pub cognito_domain: String,
+    /// Where players open the app, with no trailing slash; Cognito sends the login back to its callback there.
+    pub public_url: String,
 }
 
 #[derive(Debug)]
@@ -225,9 +245,22 @@ impl Config {
         }
         let cognito = match (non_empty(raw.cognito_user_pool_id), non_empty(raw.cognito_client_id)) {
             (None, None) => None,
-            (Some(user_pool_id), Some(client_id)) => Some(Cognito { user_pool_id, client_id }),
+            (Some(user_pool_id), Some(client_id)) => {
+                let google = match (raw.cognito_google, non_empty(raw.cognito_domain)) {
+                    (false, _) => None,
+                    (true, None) => bail!("COGNITO_GOOGLE is on, so COGNITO_DOMAIN must be set"),
+                    (true, Some(domain)) => Some(Google {
+                        cognito_domain: domain.trim_end_matches('/').to_string(),
+                        public_url: raw.public_url.trim_end_matches('/').to_string(),
+                    }),
+                };
+                Some(Cognito { user_pool_id, client_id, google })
+            }
             _ => bail!("COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID go together"),
         };
+        if raw.cognito_google && cognito.is_none() {
+            bail!("COGNITO_GOOGLE needs COGNITO_USER_POOL_ID");
+        }
         if cognito.is_some() && !aws {
             bail!("COGNITO_USER_POOL_ID needs a build with the aws feature");
         }
@@ -419,7 +452,7 @@ mod tests {
     #[env_vars(COGNITO_USER_POOL_ID = "eu-north-1_x", COGNITO_CLIENT_ID = "c")]
     fn cognito_is_refused_without_the_aws_feature() {
         assert!(load_built(false).unwrap_err().to_string().contains("COGNITO_USER_POOL_ID"));
-        let cognito = Cognito { user_pool_id: "eu-north-1_x".into(), client_id: "c".into() };
+        let cognito = Cognito { user_pool_id: "eu-north-1_x".into(), client_id: "c".into(), google: None };
         assert_eq!(load_built(true).unwrap().cognito, Some(cognito));
     }
 
@@ -427,6 +460,32 @@ mod tests {
     #[env_vars(COGNITO_USER_POOL_ID = "eu-north-1_x", COGNITO_CLIENT_ID = "")]
     fn cognito_needs_its_client() {
         assert!(load_built(true).unwrap_err().to_string().contains("COGNITO_CLIENT_ID"));
+    }
+
+    #[test]
+    #[env_vars(
+        COGNITO_USER_POOL_ID = "eu-north-1_x",
+        COGNITO_CLIENT_ID = "c",
+        COGNITO_GOOGLE = "true",
+        COGNITO_DOMAIN = "https://x.auth.eu-north-1.amazoncognito.com/",
+        PUBLIC_URL = "https://test.example.com/"
+    )]
+    fn google_comes_back_to_the_public_url() {
+        let google = load_built(true).unwrap().cognito.unwrap().google.unwrap();
+        assert_eq!(google.cognito_domain, "https://x.auth.eu-north-1.amazoncognito.com");
+        assert_eq!(google.public_url, "https://test.example.com");
+    }
+
+    #[test]
+    #[env_vars(COGNITO_USER_POOL_ID = "eu-north-1_x", COGNITO_CLIENT_ID = "c", COGNITO_GOOGLE = "true", COGNITO_DOMAIN = "")]
+    fn google_needs_the_cognito_domain() {
+        assert!(load_built(true).unwrap_err().to_string().contains("COGNITO_DOMAIN"));
+    }
+
+    #[test]
+    #[env_vars(COGNITO_USER_POOL_ID = "", COGNITO_CLIENT_ID = "", COGNITO_GOOGLE = "true")]
+    fn google_needs_cognito() {
+        assert!(load_built(true).unwrap_err().to_string().contains("COGNITO_GOOGLE"));
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod cache;
 mod cognito;
 mod config;
 mod db;
+mod google;
 #[cfg(feature = "aws")]
 mod dynamo;
 mod jobs;
@@ -165,6 +166,8 @@ struct AppState {
     cookie_secure: bool,
     /// Players' e-mails and passwords (ADR 0031).
     accounts: Box<dyn Accounts>,
+    /// Login with Google through Cognito; `None` = off.
+    google: Option<google::GoogleLogin>,
     /// Set once the LLM answered the warm-up question (`wait_for_llm`), or at once when judging is queued.
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
@@ -308,6 +311,7 @@ async fn main() -> anyhow::Result<()> {
         _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), None),
     };
     let queued_judge = background_judge.is_some();
+    let google = config.cognito.as_ref().and_then(|c| Some(google::GoogleLogin::new(c.google.as_ref()?, &c.client_id)));
     let state = Arc::new(AppState {
         db,
         judge,
@@ -318,6 +322,7 @@ async fn main() -> anyhow::Result<()> {
         stt,
         jwt: auth::Jwt::from_secret(config.jwt_secret.as_deref().map(String::as_str))?,
         cookie_secure: config.cookie_secure,
+        google,
         accounts: accounts::connect(config.cognito).await,
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
@@ -344,6 +349,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
         .merge(admin::router())
         .merge(auth::router())
+        .merge(google::router())
         .merge(stats::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }));
@@ -1288,6 +1294,7 @@ mod tests {
             jwt: auth::Jwt::new(b"test secret").unwrap(),
             cookie_secure: false,
             accounts: Box::new(accounts),
+            google: None,
             llm_ready: AtomicBool::new(true),
             warm_up: None,
             preparer: prepare::Preparer::default(),

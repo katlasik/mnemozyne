@@ -244,7 +244,8 @@ mod tests {
     async fn a_password_changes_only_with_the_current_one_and_a_deleted_account_is_gone() {
         let accounts = MemoryAccounts::default();
         let account = accounts.sign_up(EMAIL, "haslo123").await.unwrap().unwrap();
-        assert_eq!(accounts.change_password(EMAIL, "zle12345", "nowe1234").await.unwrap(), Err(Refusal::WrongCredentials));
+        let wrong = accounts.change_password(EMAIL, "zle12345", "nowe1234").await.unwrap();
+        assert_eq!(wrong, Err(Refusal::WrongCredentials));
         assert_eq!(accounts.change_password(EMAIL, "haslo123", "nowe1234").await.unwrap(), Ok(()));
         accounts.delete(&account).await.unwrap();
         assert_eq!(accounts.log_in(EMAIL, "nowe1234").await.unwrap(), Err(Refusal::WrongCredentials));
