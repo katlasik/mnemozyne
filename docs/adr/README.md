@@ -36,3 +36,4 @@ the git history.
 | [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
 | [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted |
+| [0027](0027-structured-logging-and-request-tracing.md) | Structured logging: `tracing` with JSON on AWS, a request id from the app through the workers, metrics from the log lines | Accepted |
