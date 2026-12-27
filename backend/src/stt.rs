@@ -15,11 +15,14 @@ const NO_SPEECH_PROB: f32 = 0.6;
 /// Quiet recordings are amplified so their peak reaches this level (never attenuated).
 const TARGET_PEAK: f32 = 0.9;
 const MAX_GAIN: f32 = 10.0;
+/// whisper.cpp's default when the number of cores is unknown.
+const DEFAULT_THREADS: usize = 4;
 
 pub struct Transcriber {
     // whisper.cpp state is not reentrant; requests are serialized through this lock
     state: Mutex<WhisperState>,
     beam_size: i32,
+    threads: i32,
 }
 
 impl Transcriber {
@@ -27,13 +30,16 @@ impl Transcriber {
         let ctx = WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
             .with_context(|| format!("cannot load whisper model {model_path}"))?;
         let state = ctx.create_state().context("cannot create whisper state")?;
-        Ok(Self { state: Mutex::new(state), beam_size })
+        // whisper.cpp uses at most 4 threads unless told otherwise, however many cores the task has
+        let threads = std::thread::available_parallelism().map_or(DEFAULT_THREADS, |n| n.get()) as i32;
+        Ok(Self { state: Mutex::new(state), beam_size, threads })
     }
 
     /// Runs one throwaway inference so GPU kernels are compiled before the first real answer.
     pub fn warm_up(&self) -> anyhow::Result<()> {
         let mut state = self.lock()?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_n_threads(self.threads);
         params.set_language(Some("pl"));
         params.set_print_progress(false);
         state.full(params, &vec![0.0; SAMPLE_RATE * 2]).context("whisper inference failed")?;
@@ -63,6 +69,7 @@ impl Transcriber {
             SamplingStrategy::Greedy { best_of: 1 }
         };
         let mut params = FullParams::new(strategy);
+        params.set_n_threads(self.threads);
         params.set_language(Some("pl"));
         params.set_initial_prompt(hint);
         params.set_no_context(true);
