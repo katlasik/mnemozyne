@@ -2,7 +2,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-whisper_model := "models/ggml-small-q5_1.bin"
+whisper_model := "models/ggml-small-q5_1.bin"  # the default WHISPER_MODEL in backend/src/config.rs
 ollama_model := "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0"  # the default OLLAMA_MODEL in backend/src/config.rs
 
 # List recipes
@@ -96,7 +96,7 @@ setup: ollama
     command -v bacon > /dev/null || cargo install --locked bacon
     ollama list | grep -q '^{{ollama_model}}' || ollama pull {{ollama_model}}
     [ -f {{whisper_model}} ] || curl -L --create-dirs -o {{whisper_model}} \
-      https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
+      https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{{file_name(whisper_model)}}
     docker compose build piper
     npm --prefix frontend install
     echo "setup done — now: just dev"
