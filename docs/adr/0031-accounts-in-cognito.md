@@ -22,8 +22,10 @@ provider, and the accounts made so far are only test data.
 - **Login with Google** through the pool's OAuth endpoints: the backend redirects to Cognito's `/oauth2/authorize`
   with `identity_provider=Google`, so the player never sees Cognito's own login page, and exchanges the code (with
   PKCE and a `state` cookie) at `/oauth2/token`. **No GitHub login.** The Google client secret lives in Secrets
-  Manager and reaches the pool through Terraform, so it is in the Terraform state (S3, encrypted, readable only by the
-  Terraform roles). Google stays off until that secret exists.
+  Manager, and `scripts/cognito-google.sh` copies it into the pool's Google provider. That provider stays outside
+  Terraform: Cognito returns its secret when read, so managing it in Terraform would put the secret in the state, which
+  the plan role can read ([0015](0015-drift-check-with-the-plan-role.md)). Google stays off (`google_login` in
+  `infra/envs/test/accounts.tf`) until the provider exists.
 - **Our own Polish pages stay.** The backend calls the Cognito API (`SignUp`, `ConfirmSignUp`,
   `ResendConfirmationCode`, `InitiateAuth`, `ForgotPassword`, `ConfirmForgotPassword`, `ChangePassword`,
   `AdminDeleteUser`) through a new trait, `Accounts` (ADR 0005): Cognito under the `aws` feature, and an in-memory

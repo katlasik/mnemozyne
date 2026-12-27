@@ -81,6 +81,12 @@ resource "aws_iam_role_policy" "app" {
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem"]
         Resource = aws_dynamodb_table.text_cache.arn
       },
+      {
+        # Deleting an account asks for the player's name, not the password, so the app deletes it as an admin (ADR 0031)
+        Effect   = "Allow"
+        Action   = ["cognito-idp:AdminDeleteUser"]
+        Resource = aws_cognito_user_pool.players.arn
+      },
     ]
   })
 }
