@@ -20,7 +20,7 @@ locals {
     whisper = { cpu = 4096, memory = 8192 }
     judge   = { cpu = 4096, memory = 16384 }
   }
-  # Fargate's longest stop timeout: a worker finishes the job in hand after the SIGTERM
+  # Fargate's longest stop timeout: a worker finishes the jobs in hand after the SIGTERM
   worker_stop_timeout = 120
   log_retention_days  = 7
   # The job queue setting each worker reads (backend/src/config.rs)

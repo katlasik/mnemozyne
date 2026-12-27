@@ -147,7 +147,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
 | `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
 | `PUBLIC_URL`     | `http://localhost:5173` (the dev frontend); where players open the app. Links in mails (e-mail confirmation, password reset) start with it |
-| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004). On SIGTERM a worker finishes the job in hand and takes no more |
+| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004). On SIGTERM a worker finishes the jobs in hand and takes no more |
 | `WHISPER_JOBS_URL` | unset; on the server, the SQS queue that sends transcriptions to Whisper workers instead of running Whisper in the process |
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
 | `DEPLOY_ENV`     | unset (required on the server with either job queue, and on workers); the environment, e.g. `test`. The server creates its own reply queue `mnemozyne-<env>-replies-<task id>` and deletes it on stop; workers reply only to queues with that prefix |

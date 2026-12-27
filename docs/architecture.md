@@ -95,7 +95,7 @@ flowchart LR
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 1..N tasks of 4 vCPU / 8 GB, one always running, model in the image | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md) |
-| **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md) |
+| **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
@@ -120,6 +120,8 @@ flowchart LR
    reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
    Both have to arrive within 27 s of the request, before API Gateway's 30 s. Without a verdict the app answers 503.
    Without the sentence, the player gets the verdict and the correct answer alone.
+   The judge worker answers 2 jobs at once, so a verdict never waits behind a speech rewrite in progress
+   ([0026](adr/0026-judge-worker-answers-two-jobs-at-once.md)).
 
 ### Network
 
