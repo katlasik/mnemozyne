@@ -52,8 +52,8 @@ below describe the same steps by hand.
 ```sh
 brew install cmake           # needed to build whisper.cpp
 ollama pull SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0   # ~5 GB
-curl -L --create-dirs -o models/ggml-large-v3-turbo-q5_0.bin \
-  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+curl -L --create-dirs -o models/ggml-small-q5_1.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin
 docker compose build piper  # Piper text-to-speech with the Polish voice baked in
 ```
 
@@ -131,7 +131,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | Variable         | Default                                  |
 |------------------|------------------------------------------|
 | `DATABASE_URL`   | `postgres://mnemozyne:mnemozyne@localhost:5432/mnemozyne` (matches `docker-compose.yml`) |
-| `WHISPER_MODEL`  | `models/ggml-large-v3-turbo-q5_0.bin`    |
+| `WHISPER_MODEL`  | `models/ggml-small-q5_1.bin`             |
 | `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster; a value that is not a number is an error) |
 | `OLLAMA_MODEL`   | `SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0` |
 | `OLLAMA_URL`     | `http://localhost:11434`                 |
@@ -175,12 +175,13 @@ starts over on resume.
 Each spoken answer is logged by the server as `[ok|wrong] question | heard: "…" | expected: …`, which
 is the quickest way to tell transcription errors from judging errors.
 
-For better Polish recognition at the cost of speed, use the full (non-turbo) model:
+The default `small` model relies on the prompt with the question and the expected answer to spell names right
+(ADR 0028). For better Polish recognition at about 5× the time per answer, use `large-v3-turbo`:
 
 ```sh
-curl -L -o models/ggml-large-v3.bin \
-  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin
-WHISPER_MODEL=models/ggml-large-v3.bin cargo run --release
+curl -L -o models/ggml-large-v3-turbo-q5_0.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+WHISPER_MODEL=models/ggml-large-v3-turbo-q5_0.bin cargo run --release
 ```
 
 ## AWS setup (once, before the first deploy)
@@ -316,7 +317,7 @@ deploys don't lose them. Logins end with every deploy and every Fargate Spot rep
 ### 7. Smoke test
 
 `.github/workflows/smoke.yml` runs [`scripts/smoke.sh`](scripts/smoke.sh) against test after every deploy, hourly on
-weekdays in office hours and on demand ([ADR 0028](docs/adr/0028-smoke-test-in-github-actions.md)). It checks the
+weekdays in office hours and on demand ([ADR 0029](docs/adr/0029-smoke-test-in-github-actions.md)). It checks the
 status, a round of questions, a text verdict, speech and a spoken answer, each within a time limit, and keeps one issue
 labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from step 5):
 

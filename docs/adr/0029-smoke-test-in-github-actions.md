@@ -1,4 +1,4 @@
-# 0028. Smoke test of test in GitHub Actions
+# 0029. Smoke test of test in GitHub Actions
 
 - Status: Accepted
 - Date: 2026-12-27
