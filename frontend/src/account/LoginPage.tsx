@@ -1,14 +1,16 @@
 // Log in with e-mail and password, create an account (player name, e-mail, password), confirm a new account's address
 // with the mailed code, or set a new password with a mailed code, all on the same page.
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { Header } from "../Header";
 import {
   confirmEmail,
+  fetchProviders,
   forgotPassword,
+  GOOGLE_LOGIN_URL,
   HttpError,
   login,
   register,
@@ -36,7 +38,21 @@ export type ErrorKey =
   | "login.errors.weakPassword"
   | "login.errors.notConfirmed"
   | "login.errors.invalidCode"
+  | "login.errors.googleEmailTaken"
+  | "login.errors.googleFailed"
   | "login.errors.failed";
+
+/** What the server's `?error=` means when a Google login sends the player back here (`backend/src/google.rs`). */
+const GOOGLE_ERRORS: Record<string, ErrorKey> = {
+  google_email_taken: "login.errors.googleEmailTaken",
+  google_failed: "login.errors.googleFailed",
+};
+
+/** The message for the `error` query parameter of a failed Google login, if there is one. */
+export function googleErrorKey(param: string | null): ErrorKey | null {
+  if (param === null) return null;
+  return GOOGLE_ERRORS[param] ?? "login.errors.googleFailed";
+}
 
 /** What the page says once a mail with a code went out (or may have), or why it asks for one. */
 type Notice = "login.registered" | "login.notConfirmed" | "login.resent" | "login.resetSent";
@@ -117,17 +133,30 @@ export function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { setUser } = useSession();
+  const [params] = useSearchParams();
   const [mode, setMode] = useState<Mode>("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ErrorKey | null>(null);
+  const [error, setError] = useState<ErrorKey | null>(() => googleErrorKey(params.get("error")));
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [google, setGoogle] = useState(false);
   const registering = mode === "register";
   const resetting = mode === "reset";
   const askingForCode = mode === "confirm" || resetting;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchProviders(controller.signal)
+      .then((providers) => setGoogle(providers.google))
+      .catch((err: unknown) => {
+        // without the list, the page offers only the password
+        if (!controller.signal.aborted) console.error(err);
+      });
+    return () => controller.abort();
+  }, []);
 
   /** Shows the code field for `next`, with `why` above it. */
   function askForCode(next: "confirm" | "reset", why: Notice) {
@@ -277,6 +306,13 @@ export function LoginPage() {
             </button>
           )}
         </div>
+        {mode === "login" && google && (
+          <div className="buttons">
+            <a className="secondary" href={GOOGLE_LOGIN_URL}>
+              {t("login.google")}
+            </a>
+          </div>
+        )}
         <p className="muted switch-mode">
           {mode === "login" ? (
             <Trans i18nKey="login.toRegister" components={{ switch: switchButton("register") }} />

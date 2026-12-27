@@ -7,4 +7,6 @@ ALTER TABLE users
     DROP COLUMN password_hash,
     DROP COLUMN email_confirmed_at,
     DROP COLUMN mail_sent_at,
-    ADD COLUMN account TEXT NOT NULL CONSTRAINT users_account_key UNIQUE;
+    ADD COLUMN account TEXT NOT NULL CONSTRAINT users_account_key UNIQUE,
+    -- A player who logs in with Google has no password to change.
+    ADD COLUMN google BOOLEAN NOT NULL DEFAULT false;

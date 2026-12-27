@@ -182,7 +182,7 @@ async fn player(state: &AppState, user: &UserInfo) -> Result<db::Player, &'stati
     let base = user.name.as_deref().map(str::trim).filter(|n| auth::valid_name(n)).unwrap_or(FALLBACK_NAME);
     for n in 1..=MAX_NAME_TRIES {
         let name = if n == 1 { base.to_string() } else { format!("{base}{n}") };
-        match db::create_user(&state.db, &user.username, &user.email, &name).await {
+        match db::create_google_user(&state.db, &user.username, &user.email, &name).await {
             Ok(id) => return Ok(db::Player { id, name }),
             Err(NewUserError::NameTaken) => continue,
             Err(NewUserError::EmailTaken) => {
@@ -275,6 +275,7 @@ mod tests {
         let user = UserInfo { username: "google_1".into(), email: "ala@gmail.com".into(), name: Some(" Ala ".into()) };
         let first = player(&state, &user).await.unwrap();
         assert_eq!(first.name, "Ala2");
+        assert!(db::account(&pool, first.id).await.unwrap().unwrap().google, "no password to change");
         assert_eq!(player(&state, &user).await.unwrap(), first);
         let nameless = UserInfo { username: "google_2".into(), email: "b@gmail.com".into(), name: None };
         assert_eq!(player(&state, &nameless).await.unwrap().name, FALLBACK_NAME);

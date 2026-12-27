@@ -411,7 +411,7 @@ async fn user_name(state: &AppState, user_id: i64) -> Result<String, StatusCode>
     db::user_name(&state.db, user_id).await.map_err(internal_error)?.ok_or(StatusCode::UNAUTHORIZED)
 }
 
-/// `{name, email}`; 401 if the token names a user that no longer exists.
+/// `{name, email, google}`; 401 if the token names a user that no longer exists.
 async fn me(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Account>, StatusCode> {
     db::account(&state.db, user_id).await.map_err(internal_error)?.map(Json).ok_or(StatusCode::UNAUTHORIZED)
 }

@@ -10,6 +10,8 @@ export interface User {
 export interface Account extends User {
   /** Private, never shown to other players. */
   email: string;
+  /** Logs in with Google, so has no password to change. */
+  google: boolean;
 }
 
 export interface Credentials {
@@ -19,6 +21,11 @@ export interface Credentials {
 
 export interface Registration extends Credentials {
   name: string;
+}
+
+/** `GET /api/auth/providers`: the other ways to log in that the server offers. */
+export interface Providers {
+  google: boolean;
 }
 
 export interface GameSummary {
@@ -103,6 +110,11 @@ export async function fetchMe(signal?: AbortSignal): Promise<Account | null> {
     throw e;
   }
 }
+
+/** A full-page navigation, not a fetch: it sends the player to Google and comes back to the game, logged in. */
+export const GOOGLE_LOGIN_URL = "/api/auth/google/start";
+export const fetchProviders = (signal?: AbortSignal) =>
+  request<Providers>("GET", "/api/auth/providers", undefined, signal);
 
 export const login = (credentials: Credentials) => request<User>("POST", "/api/auth/login", credentials);
 /** Creates an unconfirmed account and mails it a confirmation code; the player is not logged in yet. */

@@ -170,7 +170,9 @@
       "weakPassword": "To hasło jest za słabe.",
       "notConfirmed": "Konto nie jest jeszcze aktywne.",
       "failed": "Nie udało się połączyć z serwerem.",
-      "invalidCode": "Ten kod jest nieprawidłowy albo wygasł."
+      "invalidCode": "Ten kod jest nieprawidłowy albo wygasł.",
+      "googleEmailTaken": "Ten adres e-mail ma już konto z hasłem. Zaloguj się hasłem.",
+      "googleFailed": "Nie udało się zalogować przez Google. Spróbuj ponownie."
     },
     "registered": "Wysłaliśmy kod na adres {{email}}. Wpisz go poniżej, żeby aktywować konto.",
     "resent": "Jeśli konto {{email}} czeka na aktywację, wyślemy na ten adres nowy kod.",
@@ -184,7 +186,8 @@
     "resetHeading": "Nowe hasło",
     "newPassword": "Nowe hasło",
     "resetSubmit": "Ustaw hasło",
-    "backToLogin": "<switch>Wróć do logowania</switch>"
+    "backToLogin": "<switch>Wróć do logowania</switch>",
+    "google": "Zaloguj przez Google"
   },
   "profile": {
     "title": "Profil",

@@ -381,6 +381,8 @@ pub struct Account {
     pub name: String,
     /// Private.
     pub email: String,
+    /// Logs in with Google, so has no password.
+    pub google: bool,
 }
 
 /// The player behind an account (ADR 0031).
@@ -417,10 +419,20 @@ impl From<sqlx::Error> for NewUserError {
 /// Adds the player for a new `account` (the account service's id for it) and returns their id. `email` and `name`
 /// are stored as given and must be unique ignoring case.
 pub async fn create_user(pool: &PgPool, account: &str, email: &str, name: &str) -> Result<i64, NewUserError> {
-    Ok(sqlx::query_scalar("INSERT INTO users (account, email, name) VALUES ($1, $2, $3) RETURNING id")
+    insert_user(pool, account, email, name, false).await
+}
+
+/// `create_user` for a player who logs in with Google.
+pub async fn create_google_user(pool: &PgPool, account: &str, email: &str, name: &str) -> Result<i64, NewUserError> {
+    insert_user(pool, account, email, name, true).await
+}
+
+async fn insert_user(pool: &PgPool, account: &str, email: &str, name: &str, google: bool) -> Result<i64, NewUserError> {
+    Ok(sqlx::query_scalar("INSERT INTO users (account, email, name, google) VALUES ($1, $2, $3, $4) RETURNING id")
         .bind(account)
         .bind(email)
         .bind(name)
+        .bind(google)
         .fetch_one(pool)
         .await?)
 }
@@ -440,7 +452,7 @@ pub async fn user_name(pool: &PgPool, user_id: i64) -> Result<Option<String>, sq
 }
 
 pub async fn account(pool: &PgPool, user_id: i64) -> Result<Option<Account>, sqlx::Error> {
-    sqlx::query_as("SELECT name, email FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
+    sqlx::query_as("SELECT name, email, google FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
 }
 
 /// Gives the user a new player name, stored as given; the same uniqueness rule as `create_user`, so only
@@ -909,7 +921,7 @@ mod tests {
         assert_eq!(super::player(&pool, "sub-2").await.unwrap(), None);
         assert_eq!(user_name(&pool, id).await.unwrap().as_deref(), Some("Ala"));
         let me = account(&pool, id).await.unwrap().unwrap();
-        assert_eq!((me.name.as_str(), me.email.as_str()), ("Ala", "Ala.Nowak@Example.com"));
+        assert_eq!((me.name.as_str(), me.email.as_str(), me.google), ("Ala", "Ala.Nowak@Example.com", false));
         assert!(user_name(&pool, id + 1).await.unwrap().is_none());
         assert!(account(&pool, id + 1).await.unwrap().is_none());
     }
