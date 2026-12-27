@@ -1,22 +1,30 @@
-// Log in with e-mail and password, or create an account (player name, e-mail, password) on the same page. A new
-// account logs in only after its address is confirmed through the mailed link (`ConfirmPage`).
+// Log in with e-mail and password, create an account (player name, e-mail, password), confirm a new account's address
+// with the mailed code, or set a new password with a mailed code, all on the same page.
 
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import { Header } from "../Header";
-import { forgotPassword, HttpError, login, register, resendConfirmation, type Registration } from "./api";
+import {
+  confirmEmail,
+  forgotPassword,
+  HttpError,
+  login,
+  register,
+  resendConfirmation,
+  resetPassword,
+  type Registration,
+} from "./api";
 import { useSession } from "./session";
 
 /** The server's limits on registration (it answers 400 when they are broken). */
 export const MAX_NAME_CHARS = 50;
 const MIN_PASSWORD_CHARS = 8;
 export const MAX_EMAIL_CHARS = 254;
-/** The server mails an account at most one link (confirmation or password reset) per this many minutes. */
-const MAIL_GAP_MINUTES = 5;
 
-export type Mode = "login" | "register";
+/** `confirm`: the code that activates a new account; `reset`: the code and a new password. */
+export type Mode = "login" | "register" | "confirm" | "reset";
 
 export type ErrorKey =
   | "login.errors.wrongCredentials"
@@ -27,10 +35,11 @@ export type ErrorKey =
   | "login.errors.longName"
   | "login.errors.weakPassword"
   | "login.errors.notConfirmed"
+  | "login.errors.invalidCode"
   | "login.errors.failed";
 
-/** What the page says once a mail with a confirmation or password reset link went out (or may have). */
-type Notice = "login.registered" | "login.resent" | "login.resetSent";
+/** What the page says once a mail with a code went out (or may have), or why it asks for one. */
+type Notice = "login.registered" | "login.notConfirmed" | "login.resent" | "login.resetSent";
 
 /**
  * The server's format check of an e-mail (trimmed): at most `MAX_EMAIL_CHARS`, exactly one `@` with something
@@ -81,6 +90,7 @@ export function authErrorKey(err: unknown, { email, name }: Registration): Error
     if (err.status === 409) return err.code === "email_taken" ? "login.errors.emailTaken" : "login.errors.nameTaken";
     if (err.status === 400) {
       if (err.code === "weak_password") return "login.errors.weakPassword";
+      if (err.code === "invalid_code") return "login.errors.invalidCode";
       const nameError = nameErrorKey(name);
       if (nameError) return nameError;
       if (!plausibleEmail(email.trim())) return "login.errors.badEmail";
@@ -92,11 +102,15 @@ export function authErrorKey(err: unknown, { email, name }: Registration): Error
 const HEADINGS = {
   login: "login.heading",
   register: "login.registerHeading",
+  confirm: "login.confirmHeading",
+  reset: "login.resetHeading",
 } as const;
 
 const SUBMIT_LABELS = {
   login: "account.logIn",
   register: "login.register",
+  confirm: "login.confirm",
+  reset: "login.resetSubmit",
 } as const;
 
 export function LoginPage() {
@@ -107,12 +121,33 @@ export function LoginPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const registering = mode === "register";
-  const canResend =
-    notice === "login.registered" || notice === "login.resent" || error === "login.errors.notConfirmed";
+  const resetting = mode === "reset";
+  const askingForCode = mode === "confirm" || resetting;
+
+  /** Shows the code field for `next`, with `why` above it. */
+  function askForCode(next: "confirm" | "reset", why: Notice) {
+    setMode(next);
+    setCode("");
+    setNotice(why);
+  }
+
+  /** Sends the form for the current mode; a login, a confirmation or a reset ends logged in. */
+  async function send(registration: Registration) {
+    const credentials = { email: email.trim(), password };
+    if (mode === "register") {
+      await register(registration);
+      askForCode("confirm", "login.registered");
+      return null;
+    }
+    if (mode === "confirm") return confirmEmail(credentials, code.trim());
+    if (mode === "reset") return resetPassword(credentials.email, code.trim(), password);
+    return login(credentials);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -121,25 +156,23 @@ export function LoginPage() {
     setError(null);
     setNotice(null);
     try {
-      if (registering) {
-        await register(registration);
-        setMode("login");
-        setPassword("");
-        setNotice("login.registered");
-        setBusy(false);
-      } else {
-        setUser(await login({ email, password }));
+      const user = await send(registration);
+      if (user) {
+        setUser(user);
         navigate("/");
+        return;
       }
     } catch (err) {
       console.error(err);
-      setError(authErrorKey(err, registration));
-      setBusy(false);
+      const key = authErrorKey(err, registration);
+      if (key === "login.errors.notConfirmed") askForCode("confirm", "login.notConfirmed");
+      else setError(key);
     }
+    setBusy(false);
   }
 
-  /** Asks the server to mail a link to the typed address, then shows `sent`. */
-  async function mailLink(send: (email: string) => Promise<null>, sent: Notice) {
+  /** Asks the server to mail a code to the typed address, then shows `sent` (and, for a reset, the code field). */
+  async function mailCode(sendMail: (email: string) => Promise<null>, sent: Notice) {
     setError(null);
     setNotice(null);
     if (!plausibleEmail(email.trim())) {
@@ -148,8 +181,11 @@ export function LoginPage() {
     }
     setBusy(true);
     try {
-      await send(email.trim());
-      setNotice(sent);
+      await sendMail(email.trim());
+      if (sent === "login.resetSent") {
+        setPassword("");
+        askForCode("reset", sent);
+      } else setNotice(sent);
     } catch (err) {
       console.error(err);
       setError("login.errors.failed");
@@ -184,45 +220,70 @@ export function LoginPage() {
             type="email"
             value={email}
             autoComplete="email"
-            autoFocus={!registering}
+            autoFocus={mode === "login"}
+            readOnly={askingForCode}
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
-        <label>
-          {t("login.password")}
-          <input
-            type="password"
-            value={password}
-            autoComplete={registering ? "new-password" : "current-password"}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {registering ? (
-          <PasswordRule password={password} />
-        ) : (
+        {notice && <p className="notice">{t(notice, { email: email.trim() })}</p>}
+        {askingForCode && (
+          <label>
+            {t("login.code")}
+            <input
+              value={code}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+        )}
+        {mode !== "confirm" && (
+          <label>
+            {t(resetting ? "login.newPassword" : "login.password")}
+            <input
+              type="password"
+              value={password}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+        {(registering || resetting) && <PasswordRule password={password} />}
+        {mode === "login" && (
           <p className="muted switch-mode">
-            <button className="link" type="button" disabled={busy} onClick={() => void mailLink(forgotPassword, "login.resetSent")}>
+            <button className="link" type="button" disabled={busy} onClick={() => void mailCode(forgotPassword, "login.resetSent")}>
               {t("login.forgot")}
             </button>
           </p>
         )}
-        {notice && <p className="notice">{t(notice, { email: email.trim(), minutes: MAIL_GAP_MINUTES })}</p>}
         {error && <p className="warning">{t(error, { max: MAX_NAME_CHARS })}</p>}
         <div className="buttons">
           <button className="primary" type="submit" disabled={busy}>
             {t(SUBMIT_LABELS[mode])}
           </button>
-          {canResend && (
-            <button className="secondary" type="button" disabled={busy} onClick={() => void mailLink(resendConfirmation, "login.resent")}>
+          {askingForCode && (
+            <button
+              className="secondary"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void (resetting
+                  ? mailCode(forgotPassword, "login.resetSent")
+                  : mailCode(resendConfirmation, "login.resent"))
+              }
+            >
               {t("login.resend")}
             </button>
           )}
         </div>
         <p className="muted switch-mode">
-          {registering ? (
+          {mode === "login" ? (
+            <Trans i18nKey="login.toRegister" components={{ switch: switchButton("register") }} />
+          ) : registering ? (
             <Trans i18nKey="login.toLogin" components={{ switch: switchButton("login") }} />
           ) : (
-            <Trans i18nKey="login.toRegister" components={{ switch: switchButton("register") }} />
+            <Trans i18nKey="login.backToLogin" components={{ switch: switchButton("login") }} />
           )}
         </p>
       </form>

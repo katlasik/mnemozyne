@@ -24,6 +24,10 @@ describe("authErrorKey", () => {
     expect(authErrorKey(new HttpError(400, "weak_password"), valid)).toBe("login.errors.weakPassword");
   });
 
+  it("tells a wrong or expired code from the mail", () => {
+    expect(authErrorKey(new HttpError(400, "invalid_code"), valid)).toBe("login.errors.invalidCode");
+  });
+
   it("falls back to a general message", () => {
     expect(authErrorKey(new HttpError(0), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(500), valid)).toBe("login.errors.failed");

@@ -53,8 +53,8 @@ export interface GameDetails {
 
 /**
  * A failed request, with its HTTP status (0: the server could not be reached) and the `error` code from
- * the response body when the server sent one (409: `email_taken`, `name_taken` or `already_confirmed`;
- * 401: `wrong_password`; 403: `email_not_confirmed`; 400: `weak_password` or `invalid_link`).
+ * the response body when the server sent one (409: `email_taken` or `name_taken`; 401: `wrong_password`;
+ * 403: `email_not_confirmed`; 400: `weak_password` or `invalid_code`).
  */
 export class HttpError extends Error {
   constructor(
@@ -105,18 +105,19 @@ export async function fetchMe(signal?: AbortSignal): Promise<Account | null> {
 }
 
 export const login = (credentials: Credentials) => request<User>("POST", "/api/auth/login", credentials);
-/** Creates an unconfirmed account and mails it a confirmation link; the player is not logged in yet. */
+/** Creates an unconfirmed account and mails it a confirmation code; the player is not logged in yet. */
 export const register = (registration: Registration) => request<null>("POST", "/api/auth/register", registration);
-/** Confirms the address with the token from the mailed link and logs the player in; works once per account. */
-export const confirmEmail = (token: string) => request<User>("POST", "/api/auth/confirm", { token });
-/** Mails a new confirmation link if the account waits for one and the last mail is a few minutes old. */
+/** Confirms the address with the mailed code and logs the player in with their credentials. */
+export const confirmEmail = (credentials: Credentials, code: string) =>
+  request<User>("POST", "/api/auth/confirm", { ...credentials, code });
+/** Mails a new confirmation code if the account waits for one (the account service limits how often). */
 export const resendConfirmation = (email: string) =>
   request<null>("POST", "/api/auth/resend-confirmation", { email });
-/** Mails a link that sets a new password, if the account exists and the last mail is a few minutes old. */
+/** Mails a code that sets a new password, if the account exists (the account service limits how often). */
 export const forgotPassword = (email: string) => request<null>("POST", "/api/auth/forgot-password", { email });
-/** Sets a new password with the token from the mailed link and logs the player in; a link works once. */
-export const resetPassword = (token: string, password: string) =>
-  request<User>("POST", "/api/auth/reset-password", { token, password });
+/** Sets a new password with the mailed code and logs the player in; a code works once. */
+export const resetPassword = (email: string, code: string, password: string) =>
+  request<User>("POST", "/api/auth/reset-password", { email, code, password });
 export const logout = () => request<null>("POST", "/api/auth/logout");
 
 export const renameAccount = (name: string) => request<User>("PATCH", "/api/account/name", { name });

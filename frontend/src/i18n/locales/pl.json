@@ -168,29 +168,23 @@
       "emptyName": "Podaj nazwę gracza.",
       "longName": "Nazwa gracza może mieć najwyżej {{max}} znaków.",
       "weakPassword": "To hasło jest za słabe.",
-      "notConfirmed": "Konto nie jest jeszcze aktywne. Otwórz link, który wysłaliśmy na Twój adres e-mail.",
-      "failed": "Nie udało się połączyć z serwerem."
+      "notConfirmed": "Konto nie jest jeszcze aktywne.",
+      "failed": "Nie udało się połączyć z serwerem.",
+      "invalidCode": "Ten kod jest nieprawidłowy albo wygasł."
     },
-    "registered": "Wysłaliśmy link na adres {{email}}. Otwórz go, żeby aktywować konto, a potem się zaloguj.",
-    "resent": "Jeśli konto {{email}} czeka na aktywację, wyślemy na ten adres nowy link. Link wysyłamy najwyżej raz na {{minutes}} min, więc jeśli poprzedni przyszedł przed chwilą, nowego nie będzie: użyj tamtego.",
-    "resend": "Wyślij link ponownie",
+    "registered": "Wysłaliśmy kod na adres {{email}}. Wpisz go poniżej, żeby aktywować konto.",
+    "resent": "Jeśli konto {{email}} czeka na aktywację, wyślemy na ten adres nowy kod.",
+    "resend": "Wyślij kod ponownie",
     "forgot": "Nie pamiętasz hasła?",
-    "resetSent": "Jeśli istnieje konto {{email}}, wyślemy na ten adres link do ustawienia nowego hasła. Link wysyłamy najwyżej raz na {{minutes}} min, więc jeśli poprzedni przyszedł przed chwilą, nowego nie będzie: użyj tamtego."
-  },
-  "confirm": {
-    "title": "Aktywacja konta",
-    "heading": "Aktywacja konta",
-    "working": "Aktywujemy konto…",
-    "invalidLink": "Ten link jest nieprawidłowy albo wygasł. <login>Zaloguj się</login>, a wyślemy nowy.",
-    "alreadyConfirmed": "Konto jest już aktywne. <login>Zaloguj się</login>.",
-    "failed": "Nie udało się połączyć z serwerem. Odśwież stronę, aby spróbować ponownie."
-  },
-  "reset": {
-    "title": "Nowe hasło",
-    "heading": "Nowe hasło",
-    "password": "Nowe hasło",
-    "submit": "Ustaw hasło",
-    "invalidLink": "Ten link jest nieprawidłowy, wygasł albo został już użyty. <login>Poproś o nowy</login> na stronie logowania."
+    "resetSent": "Jeśli istnieje konto {{email}}, wyślemy na ten adres kod do ustawienia nowego hasła.",
+    "notConfirmed": "Konto nie jest jeszcze aktywne. Wpisz kod, który wysłaliśmy na adres {{email}}.",
+    "code": "Kod z e-maila",
+    "confirmHeading": "Aktywacja konta",
+    "confirm": "Aktywuj konto",
+    "resetHeading": "Nowe hasło",
+    "newPassword": "Nowe hasło",
+    "resetSubmit": "Ustaw hasło",
+    "backToLogin": "<switch>Wróć do logowania</switch>"
   },
   "profile": {
     "title": "Profil",
