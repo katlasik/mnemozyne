@@ -43,8 +43,10 @@ RUN ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama p
     && rm -f /root/.ollama/id_ed25519 /root/.ollama/id_ed25519.pub
 COPY --from=backend /mnemozyne /usr/local/bin/mnemozyne
 ENV WORKER=judge OLLAMA_MODEL=$OLLAMA_MODEL
-# the worker is the main process and gets the SIGTERM; it takes jobs only once Ollama has loaded the model
-ENTRYPOINT ["/bin/sh", "-c", "ollama serve & exec mnemozyne"]
+# the worker is the main process and gets the SIGTERM; it takes jobs only once Ollama has loaded the model. Ollama
+# starts its llama.cpp server at trace verbosity whatever OLLAMA_DEBUG says, and passes on its slot and cache lines
+# (over 1,000 in one game), so only Ollama's own lines (`time=…`) and request lines (`[GIN]`) reach the log (ADR 0027)
+ENTRYPOINT ["/bin/sh", "-c", "ollama serve 2>&1 | grep --line-buffered -E '^(time=|\\[GIN\\])' & exec mnemozyne"]
 CMD []
 
 # last, so a plain `docker build .` builds the app
