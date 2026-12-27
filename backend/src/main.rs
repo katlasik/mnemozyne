@@ -7,6 +7,7 @@ mod db;
 mod dynamo;
 mod jobs;
 mod llm;
+mod logging;
 mod prepare;
 mod services;
 #[cfg(feature = "aws")]
@@ -27,6 +28,7 @@ use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
+    middleware,
     response::IntoResponse,
     routing::{any, get, post},
     Json, Router,
@@ -132,7 +134,7 @@ fn question_id(text: &str) -> String {
 fn frontend(dir: &str) -> SetResponseHeader<ServeDir<ServeFile>, header::HeaderValue> {
     let index = std::path::Path::new(dir).join("index.html");
     if !index.exists() {
-        eprintln!(
+        tracing::warn!(
             "{} not found — build the frontend: (cd frontend && npm install && npm run build)",
             index.display()
         );
@@ -240,6 +242,7 @@ struct AnswerResponse {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let config = Config::load()?;
+    logging::init(config.log_format);
     if config.mode != Mode::Server {
         return work(config).await;
     }
@@ -267,7 +270,7 @@ async fn main() -> anyhow::Result<()> {
                 None => format!("{:016x}", rand::random::<u64>()),
             };
             let replies = queue.create_reply_queue(&format!("{prefix}{task}"), env).await?;
-            println!("replies come back on {replies}");
+            tracing::info!("replies come back on {replies}");
             Some(Dispatcher::start(queue, replies, jobs::JOB_TIMEOUT))
         }
         _ => None,
@@ -323,9 +326,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/questions/ready", get(ready_handler))
         .route("/api/tags", get(tags_handler))
         .route("/api/status", get(status_handler))
-        .route("/api/judge", post(judge_handler))
-        .route("/api/answer/:id", post(answer_handler))
-        .route("/api/tts", post(tts_handler))
+        .route("/api/judge", post(judge_handler).layer(middleware::from_fn(logging::with_request_id)))
+        .route("/api/answer/:id", post(answer_handler).layer(middleware::from_fn(logging::with_request_id)))
+        .route("/api/tts", post(tts_handler).layer(middleware::from_fn(logging::with_request_id)))
         .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
         .merge(admin::router())
         .merge(auth::router())
@@ -348,7 +351,7 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
-    println!(
+    tracing::info!(
         "Mnemozyne: {} questions in the database, whisper {whisper}, judge model {} — open http://{addr}",
         db::count(&state.db).await.unwrap_or(-1),
         state.judge.model()
@@ -372,12 +375,12 @@ async fn serve_until_stopped(listener: tokio::net::TcpListener, app: Router) -> 
     tokio::pin!(server);
     tokio::select! {
         served = &mut server => return served.context("server failed"),
-        _ = stopped => println!("stopping: finishing the requests in flight"),
+        _ = stopped => tracing::info!("stopping: finishing the requests in flight"),
     }
     match tokio::time::timeout(DRAIN_TIMEOUT, server).await {
         Ok(served) => served.context("server failed"),
         Err(_) => {
-            eprintln!("requests still running after {DRAIN_TIMEOUT:?}, stopping anyway");
+            tracing::warn!("requests still running after {DRAIN_TIMEOUT:?}, stopping anyway");
             Ok(())
         }
     }
@@ -391,7 +394,7 @@ async fn stop_requested() {
                 terminate.recv().await;
             }
             Err(e) => {
-                eprintln!("cannot listen for SIGTERM: {e}");
+                tracing::warn!("cannot listen for SIGTERM: {e}");
                 std::future::pending::<()>().await;
             }
         }
@@ -426,12 +429,12 @@ async fn work(config: Config) -> anyhow::Result<()> {
     };
     let jobs = jobs.context("the worker's job queue is not set")?;
     let queue = jobs::connect().await?;
-    println!("Mnemozyne worker: taking jobs from {jobs}");
+    tracing::info!("Mnemozyne worker: taking jobs from {jobs}");
     let stopping = Arc::new(AtomicBool::new(false));
     let flag = stopping.clone();
     tokio::spawn(async move {
         stop_requested().await;
-        println!("stopping: finishing the jobs in hand");
+        tracing::info!("stopping: finishing the jobs in hand");
         flag.store(true, Ordering::Relaxed);
     });
     Arc::new(worker).serve(queue, jobs, stopping).await;
@@ -442,7 +445,7 @@ async fn work(config: Config) -> anyhow::Result<()> {
 fn local_whisper(model: &str, beam: i32) -> anyhow::Result<Whisper> {
     let transcriber = Transcriber::load(model, beam)?;
     if let Err(e) = transcriber.warm_up() {
-        eprintln!("whisper warm-up failed: {e:#}");
+        tracing::warn!("whisper warm-up failed: {e:#}");
     }
     Ok(Whisper::new(transcriber))
 }
@@ -465,11 +468,11 @@ async fn ensure_piper(url: &str, voice: &str, python: &str) {
         return;
     }
     if python.is_empty() || !std::path::Path::new(python).exists() {
-        eprintln!("Piper not running at {url} and {python:?} not found — the game will be silent");
+        tracing::warn!("Piper not running at {url} and {python:?} not found — the game will be silent");
         return;
     }
     let Some(port) = url_port(url) else {
-        eprintln!("cannot read a port from PIPER_URL={url}; start Piper yourself");
+        tracing::warn!("cannot read a port from PIPER_URL={url}; start Piper yourself");
         return;
     };
     let args = ["-m", "piper.http_server", "--data-dir", "models", "-m", voice, "--host", "127.0.0.1", "--port", port];
@@ -479,12 +482,12 @@ async fn ensure_piper(url: &str, voice: &str, python: &str) {
     // the voice model takes a moment to load
     for _ in 0..40 {
         if reachable(url).await {
-            println!("Piper started at {url} (voice {voice}, log in piper.log)");
+            tracing::info!("Piper started at {url} (voice {voice}, log in piper.log)");
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
-    eprintln!("Piper did not come up within 10 s — see piper.log; the game is silent until it does");
+    tracing::warn!("Piper did not come up within 10 s — see piper.log; the game is silent until it does");
 }
 
 async fn reachable(url: &str) -> bool {
@@ -507,14 +510,14 @@ fn spawn_logged(name: &str, program: &str, args: &[&str], log: &str) -> bool {
     match cmd.spawn() {
         Ok(_) => true,
         Err(e) => {
-            eprintln!("cannot start {name} ({program}): {e}");
+            tracing::error!("cannot start {name} ({program}): {e}");
             false
         }
     }
 }
 
 fn internal_error(e: sqlx::Error) -> StatusCode {
-    eprintln!("database error: {e}");
+    tracing::error!("database error: {e}");
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
@@ -599,10 +602,10 @@ async fn warm_up_judge(judge: &dyn Judge) {
     for attempt in 1.. {
         match ask_judge(judge, &probe, "cztery").await {
             Ok(_) => {
-                println!("LLM ready (model {})", judge.model());
+                tracing::info!("LLM ready (model {})", judge.model());
                 return;
             }
-            Err(e) if attempt == 1 => eprintln!("LLM not ready, retrying every {LLM_RETRY:?}: {e:#}"),
+            Err(e) if attempt == 1 => tracing::warn!("LLM not ready, retrying every {LLM_RETRY:?}: {e:#}"),
             Err(_) => {}
         }
         tokio::time::sleep(LLM_RETRY).await;
@@ -618,13 +621,13 @@ async fn warm_up_prompts(judge: &dyn Judge) {
     let started = std::time::Instant::now();
     let schema = string_schema("sentence");
     if let Err(e) = llm_json::<Sentence>(judge, &fact_prompt(&probe), schema, FACT_MAX_TOKENS).await {
-        eprintln!("fact prompt warm-up failed: {e:#}");
+        tracing::warn!("fact prompt warm-up failed: {e:#}");
     }
     let (prompt, max_tokens) = (speakable_prompt(&probe.question), speakable_max_tokens(&probe.question));
     if let Err(e) = llm_json::<Speakable>(judge, &prompt, speakable_schema(), max_tokens).await {
-        eprintln!("speech prompt warm-up failed: {e:#}");
+        tracing::warn!("speech prompt warm-up failed: {e:#}");
     }
-    println!("prompts read in {:?}", started.elapsed());
+    tracing::info!("prompts read in {:?}", started.elapsed());
 }
 
 /// 404 when the question is gone (e.g. deleted on the questions page mid-round).
@@ -661,7 +664,7 @@ async fn tts_handler(
         }
     };
     // one line per spoken text, to tell a bad rewrite from bad pronunciation
-    println!("[tts] {:?} -> {:?}", req.text, text);
+    tracing::info!("[tts] {:?} -> {:?}", req.text, text);
     let body = serde_json::json!({ "text": text, "voice": state.piper_voice });
     let wav = async {
         state
@@ -680,7 +683,7 @@ async fn tts_handler(
         Err(e) => {
             // not running (or still loading) is expected; say only what else went wrong
             if !e.is_connect() {
-                eprintln!("Piper failed: {e}");
+                tracing::warn!("Piper failed: {e}");
             }
             Err(StatusCode::SERVICE_UNAVAILABLE)
         }
@@ -715,25 +718,24 @@ async fn answer_handler(
 
     let (secs, rms) = (audio.len() as f32 / stt::SAMPLE_RATE as f32, stt::rms(&audio));
     let transcript = state.stt.transcribe(audio, whisper_prompt(&q)).await.map_err(|e| {
-        eprintln!("transcription failed: {e:#}");
+        tracing::error!("transcription failed: {e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
     let verdict = judge(&state, &q, &transcript, deadline).await?;
-    // one line per answer, to spot transcription errors
-    println!(
-        "[{}] {} | heard: {:?} | expected: {} | {secs:.1} s, rms {rms:.3}",
+    // one line per answer; what the player said stays out of the logs (ADR 0027)
+    tracing::info!(
+        "[{}] {} | expected: {} | {secs:.1} s, rms {rms:.3}",
         if verdict.correct { "ok" } else { "wrong" },
         q.question,
-        transcript,
         q.answer
     );
     if let (Some(auth::AuthUser(user_id)), Some(game_id)) = (user, query.game) {
         // the player still gets the verdict when saving fails
         match db::save_answer(&state.db, user_id, game_id, &q, &transcript, verdict.correct).await {
             Ok(true) => {}
-            Ok(false) => eprintln!("answer not saved: game {game_id} is not user {user_id}'s or is finished"),
-            Err(e) => eprintln!("cannot save answer to game {game_id}: {e}"),
+            Ok(false) => tracing::warn!("answer not saved: game {game_id} is not user {user_id}'s or is finished"),
+            Err(e) => tracing::error!("cannot save answer to game {game_id}: {e}"),
         }
     }
     Ok(Json(AnswerResponse { transcript, verdict }))
@@ -758,7 +760,7 @@ async fn report_handler(
         audio: (!req.audio.is_empty()).then(|| stt::wav_f32(&req.audio)),
     };
     let id = db::save_report(&state.db, report).await.map_err(internal_error)?;
-    println!("report {id} saved about question {} by user {user_id}", q.id);
+    tracing::info!("report {id} saved about question {} by user {user_id}", q.id);
     Ok(StatusCode::CREATED)
 }
 
@@ -799,11 +801,11 @@ async fn judge(
         match in_background_until(deadline, verdict).await {
             Some(Ok(grade)) => grade,
             Some(Err(e)) => {
-                eprintln!("LLM unavailable: {e:#}");
+                tracing::error!("LLM unavailable: {e:#}");
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
             None => {
-                eprintln!("no verdict within {ANSWER_DEADLINE:?} of the request");
+                tracing::warn!("no verdict within {ANSWER_DEADLINE:?} of the request");
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
         }
@@ -822,11 +824,11 @@ async fn judge(
         match in_background_until(deadline, fact).await {
             Some(Ok(fact)) => Some(explanation(&fact, grade)).filter(|t| !t.is_empty()),
             Some(Err(e)) => {
-                eprintln!("explanation failed: {e:#}");
+                tracing::warn!("explanation failed: {e:#}");
                 None
             }
             None => {
-                eprintln!("no explanation within {ANSWER_DEADLINE:?} of the request, left out");
+                tracing::warn!("no explanation within {ANSWER_DEADLINE:?} of the request, left out");
                 None
             }
         }
@@ -834,14 +836,14 @@ async fn judge(
     Ok(JudgeResponse { correct: grade == Grade::Correct, expected: q.answer.clone(), explanation })
 }
 
-/// Runs `work` as its own task and waits for it until `deadline`; `None` past it (or if the task panicked). The task
-/// goes on after that, so a late LLM reply still reaches the text cache for the next request, and a job's wait for its
-/// reply ends normally.
+/// Runs `work` as its own task, in the current request, and waits for it until `deadline`; `None` past it (or if the
+/// task panicked). The task goes on after that, so a late LLM reply still reaches the text cache for the next request,
+/// and a job's wait for its reply ends normally.
 async fn in_background_until<T: Send + 'static>(
     deadline: Instant,
     work: impl std::future::Future<Output = T> + Send + 'static,
 ) -> Option<T> {
-    tokio::time::timeout_at(deadline, tokio::spawn(work)).await.ok()?.ok()
+    tokio::time::timeout_at(deadline, tokio::spawn(logging::in_this_request(work))).await.ok()?.ok()
 }
 
 /// The judge's grade. "Too general" is a wrong answer that is a broader term containing the correct one
@@ -987,7 +989,7 @@ async fn cached_llm_json<T: serde::de::DeserializeOwned>(
     let content = judge.complete(prompt.to_string(), schema, max_tokens).await?;
     let value = serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))?;
     if let Err(e) = cache.put(&key, content).await {
-        eprintln!("cannot cache text: {e:#}");
+        tracing::warn!("cannot cache text: {e:#}");
     }
     Ok(value)
 }
@@ -999,13 +1001,13 @@ async fn cached_json<T: serde::de::DeserializeOwned>(cache: &dyn TextCache, key:
         Ok(Some(content)) => match serde_json::from_str(&content) {
             Ok(value) => Some(value),
             Err(e) => {
-                eprintln!("cached text {key} does not match the schema: {e}");
+                tracing::warn!("cached text {key} does not match the schema: {e}");
                 None
             }
         },
         Ok(None) => None,
         Err(e) => {
-            eprintln!("text cache unavailable: {e:#}");
+            tracing::warn!("text cache unavailable: {e:#}");
             None
         }
     }

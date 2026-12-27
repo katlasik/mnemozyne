@@ -56,7 +56,7 @@ impl DbError {
             DbError::Duplicate => (StatusCode::CONFLICT, "duplicate".into()),
             DbError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
             DbError::Db(e) => {
-                eprintln!("database error: {e}");
+                tracing::error!("database error: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
             }
         }
@@ -79,7 +79,7 @@ async fn export(State(state): State<Arc<AppState>>, Query(f): Query<ListFilter>)
     match questions_jsonl(db::export(&state.db, &f).await?) {
         Ok(body) => Ok((EXPORT_HEADERS, body).into_response()),
         Err(e) => {
-            eprintln!("export failed: {e:#}");
+            tracing::error!("export failed: {e:#}");
             Ok(StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
     }
@@ -231,13 +231,13 @@ impl IntoResponse for ToolError {
 
 impl From<sqlx::Error> for ToolError {
     fn from(e: sqlx::Error) -> Self {
-        eprintln!("database error: {e}");
+        tracing::error!("database error: {e}");
         ToolError(StatusCode::INTERNAL_SERVER_ERROR, "database error")
     }
 }
 
 fn ollama_unavailable(e: anyhow::Error) -> ToolError {
-    eprintln!("ollama unavailable: {e:#}");
+    tracing::warn!("ollama unavailable: {e:#}");
     ToolError(StatusCode::SERVICE_UNAVAILABLE, "ollama unavailable")
 }
 

@@ -82,7 +82,9 @@ impl Jwt {
         match secret {
             Some(secret) => Jwt::new(secret.as_bytes()).context("check JWT_SECRET"),
             None => {
-                eprintln!("JWT_SECRET is not set — using a random secret; every login ends when the server restarts");
+                tracing::warn!(
+                    "JWT_SECRET is not set — using a random secret; every login ends when the server restarts"
+                );
                 Jwt::new(&rand::random::<[u8; GENERATED_SECRET_LEN]>())
             }
         }
@@ -178,7 +180,7 @@ fn dummy_hash() -> &'static str {
 /// Argon2 is deliberately slow; keep it off the async workers.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, StatusCode> {
     tokio::task::spawn_blocking(f).await.map_err(|e| {
-        eprintln!("password task failed: {e}");
+        tracing::error!("password task failed: {e}");
         StatusCode::INTERNAL_SERVER_ERROR
     })
 }
@@ -248,7 +250,7 @@ fn logged_in(
     name: String,
 ) -> Result<impl IntoResponse, StatusCode> {
     let token = state.jwt.issue(user_id).map_err(|e| {
-        eprintln!("{e:#}");
+        tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     Ok((status, [(header::SET_COOKIE, session_cookie(&token, state.cookie_secure))], Json(NameResponse { name })))
@@ -313,7 +315,7 @@ async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration
         return Ok(weak_password());
     }
     let hash = blocking(move || hash_password(&r.password)).await?.map_err(|e| {
-        eprintln!("{e:#}");
+        tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state, name))
@@ -368,7 +370,7 @@ async fn rename(
         Ok(false) => Err(StatusCode::UNAUTHORIZED),
         Err(NewUserError::NameTaken) => Ok(error_code(StatusCode::CONFLICT, "name_taken")),
         Err(NewUserError::EmailTaken) => {
-            eprintln!("renaming user {user_id} broke the e-mail index");
+            tracing::warn!("renaming user {user_id} broke the e-mail index");
             Err(StatusCode::INTERNAL_SERVER_ERROR)
         }
         Err(NewUserError::Db(e)) => Err(internal_error(e)),
@@ -390,7 +392,7 @@ async fn change_password(
     let hashed = blocking(move || verify_password(&p.current, &stored).then(|| hash_password(&p.new_password)));
     let Some(hash) = hashed.await? else { return Ok(error_code(StatusCode::UNAUTHORIZED, "wrong_password")) };
     let hash = hash.map_err(|e| {
-        eprintln!("{e:#}");
+        tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     let found = db::set_password_hash(&state.db, user_id, &hash).await.map_err(internal_error)?;

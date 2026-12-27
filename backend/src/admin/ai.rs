@@ -358,7 +358,7 @@ where
         .await;
         let failed = result.as_ref().is_err();
         if let Err(e) = &result {
-            eprintln!("auto-tagging question {id} failed: {e:#}");
+            tracing::warn!("auto-tagging question {id} failed: {e:#}");
             failures_in_a_row += 1;
         } else {
             failures_in_a_row = 0;
