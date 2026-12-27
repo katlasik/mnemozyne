@@ -172,8 +172,8 @@ impl Preparer {
                 self.added.notified().await;
                 continue;
             };
-            let verdicts = self.yields_to_verdicts.then_some(&mut verdicts);
-            if let Err(e) = self.prepare(&prep, judge, cache, verdicts).await {
+            let wait_for = self.yields_to_verdicts.then_some(&mut verdicts);
+            if let Err(e) = self.prepare(&prep, judge, cache, wait_for).await {
                 tracing::warn!("cannot prepare {prep:?}: {e:#}");
             }
             self.lock().1.remove(&prep);

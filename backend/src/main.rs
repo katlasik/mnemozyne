@@ -86,7 +86,7 @@ const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Jobs an LLM worker answers at once (ADR 0026): the server sends at most one preparation job at a time, so a verdict
 /// always finds a free slot instead of waiting behind a speech rewrite. Within Ollama's OLLAMA_NUM_PARALLEL.
-const JUDGE_JOBS_AT_ONCE: usize = 2;
+const LLM_JOBS_AT_ONCE: usize = 2;
 /// The Whisper worker transcribes one recording at a time (its model is behind a lock), leaving the rest to others.
 const WHISPER_JOBS_AT_ONCE: usize = 1;
 /// An LLM worker's limit for one Ollama call during a job. Shorter than the job queue's visibility timeout
@@ -282,7 +282,8 @@ async fn main() -> anyhow::Result<()> {
         _ => None,
     };
     let warm_up = dispatcher.as_ref().map(|dispatcher| {
-        let jobs = [&queues.whisper_jobs, &queues.judge_jobs, &queues.prepare_jobs].into_iter().flatten().cloned().collect();
+        let jobs = [&queues.whisper_jobs, &queues.judge_jobs, &queues.prepare_jobs];
+        let jobs = jobs.into_iter().flatten().cloned().collect();
         WarmUp::new(dispatcher.clone(), jobs)
     });
     let (stt, whisper): (Box<dyn SpeechToText>, _) = match (queues.whisper_jobs, &dispatcher) {
@@ -437,7 +438,7 @@ async fn work(config: Config) -> anyhow::Result<()> {
     let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
     wait_for_llm(&judge, prompts[0]).await;
     warm_up_prompts(&HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm), &prompts[1..]).await;
-    let jobs_at_once = JUDGE_JOBS_AT_ONCE;
+    let jobs_at_once = LLM_JOBS_AT_ONCE;
     serve(Worker { name, stt: None, judge: Some(Box::new(judge)), reply_prefix, jobs_at_once }, jobs).await
 }
 

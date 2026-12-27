@@ -209,7 +209,7 @@ impl Config {
             env: non_empty(raw.deploy_env),
         };
         if queues.any() && !aws {
-            bail!("WHISPER_JOBS_URL, JUDGE_JOBS_URL, PREPARE_JOBS_URL and DEPLOY_ENV need a build with the aws feature");
+            bail!("the job queues (*_JOBS_URL) and DEPLOY_ENV need a build with the aws feature");
         }
         let text_cache_table = non_empty(raw.text_cache_table);
         if text_cache_table.is_some() && !aws {
