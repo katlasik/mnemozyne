@@ -8,18 +8,18 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::{anyhow, bail, Context};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
-use tracing::Instrument;
+use tracing::{field::Empty, Instrument};
 
 use crate::{
     logging,
-    services::{BoxFuture, Judge, JobQueue, Received, SpeechToText},
+    services::{BoxFuture, Judge, JobQueue, Purpose, Received, SpeechToText},
 };
 
 /// How long the server waits for a reply before telling the player the answer could not be judged.
@@ -49,6 +49,9 @@ pub enum Task {
     /// One `Judge::complete` call. A job from a server older than the reply limit has none: it gets
     /// `UNSET_MAX_TOKENS`.
     Complete {
+        /// A job from a server older than the field has none: `Purpose::Unknown`.
+        #[serde(default)]
+        purpose: Purpose,
         prompt: String,
         schema: serde_json::Value,
         #[serde(default = "unset_max_tokens")]
@@ -63,6 +66,17 @@ const UNSET_MAX_TOKENS: u32 = crate::ADMIN_MAX_TOKENS;
 
 fn unset_max_tokens() -> u32 {
     UNSET_MAX_TOKENS
+}
+
+impl Task {
+    /// The `kind` on the worker's line for the job (ADR 0027).
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Transcribe { .. } => "transcribe",
+            Self::Complete { purpose, .. } => purpose.as_str(),
+            Self::WarmUp => "warm-up",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -118,7 +132,7 @@ impl Dispatcher {
                     continue;
                 }
             };
-            for Received { body, receipt } in received {
+            for Received { body, receipt, .. } in received {
                 match serde_json::from_str::<Reply>(&body) {
                     Ok(reply) => self.hand_over(reply),
                     Err(e) => tracing::warn!("dropping a malformed reply: {e}"),
@@ -203,9 +217,9 @@ pub struct QueuedJudge {
 }
 
 impl Judge for QueuedJudge {
-    fn complete(&self, prompt: String, schema: serde_json::Value, max_tokens: u32)
+    fn complete(&self, purpose: Purpose, prompt: String, schema: serde_json::Value, max_tokens: u32)
         -> BoxFuture<'_, anyhow::Result<String>> {
-        let task = Task::Complete { prompt, schema, max_tokens };
+        let task = Task::Complete { purpose, prompt, schema, max_tokens };
         Box::pin(async move {
             match self.timeout {
                 Some(timeout) => self.dispatcher.run_for(&self.jobs, task, timeout).await,
@@ -284,9 +298,9 @@ impl Worker {
     /// job well within the visibility timeout.
     pub async fn serve(self: Arc<Self>, queue: Arc<dyn JobQueue>, jobs: String, stopping: Arc<AtomicBool>) {
         let mut slots = tokio::task::JoinSet::new();
-        for _ in 0..self.jobs_at_once.max(1) {
+        for slot in 0..self.jobs_at_once.max(1) {
             let (worker, queue, jobs, stopping) = (self.clone(), queue.clone(), jobs.clone(), stopping.clone());
-            slots.spawn(async move { worker.serve_one_at_a_time(queue.as_ref(), &jobs, &stopping).await });
+            slots.spawn(async move { worker.serve_one_at_a_time(slot, queue.as_ref(), &jobs, &stopping).await });
         }
         while let Some(slot) = slots.join_next().await {
             if let Err(e) = slot {
@@ -295,12 +309,12 @@ impl Worker {
         }
     }
 
-    async fn serve_one_at_a_time(&self, queue: &dyn JobQueue, jobs: &str, stopping: &AtomicBool) {
+    async fn serve_one_at_a_time(&self, slot: usize, queue: &dyn JobQueue, jobs: &str, stopping: &AtomicBool) {
         while !stopping.load(Ordering::Relaxed) {
             match queue.receive(jobs, 1).await {
                 Ok(received) => {
                     for message in received {
-                        self.answer(queue, jobs, message).await;
+                        self.answer(slot, queue, jobs, message).await;
                     }
                 }
                 Err(e) => {
@@ -311,17 +325,40 @@ impl Worker {
         }
     }
 
-    /// Replies and deletes the job. A reply that cannot be sent (its server is gone) is dropped and the job still
-    /// counts as done (ADR 0004); a worker that dies mid-job leaves it to come back for another try.
-    async fn answer(&self, queue: &dyn JobQueue, jobs: &str, Received { body, receipt }: Received) {
+    /// Replies and deletes the job, and logs one line for it (ADR 0027): its kind, the slot that took it (`slot`), how
+    /// long it waited in the queue and ran, the LLM's token counts and times for a judge job, and ok or the error.
+    /// A reply that cannot be sent (its server is gone) is dropped and the job still counts as done (ADR 0004); a
+    /// worker that dies mid-job leaves it to come back for another try.
+    async fn answer(&self, slot: usize, queue: &dyn JobQueue, jobs: &str, received: Received) {
+        let Received { body, receipt, sent_at } = received;
+        let queued = sent_at.and_then(|sent_at| SystemTime::now().duration_since(sent_at).ok()).map(logging::secs);
         match serde_json::from_str::<Job>(&body) {
             Ok(job) => {
-                let span = tracing::info_span!("job", id = %job.id, req = %job.req);
-                let outcome = match self.run(job.task).instrument(span.clone()).await {
-                    Ok(text) => Outcome::Text(text),
+                // the LLM's numbers are recorded by `llm::HttpLlm` while the job runs
+                let span = tracing::info_span!(
+                    "job",
+                    id = %job.id,
+                    req = %job.req,
+                    kind = job.task.kind(),
+                    slot,
+                    prompt_tokens = Empty,
+                    cached_tokens = Empty,
+                    generated_tokens = Empty,
+                    prompt_time = Empty,
+                    generation_time = Empty,
+                );
+                let started = Instant::now();
+                let result = self.run(job.task).instrument(span.clone()).await;
+                let ran = logging::secs(started.elapsed());
+                let outcome = match result {
+                    Ok(text) => {
+                        span.in_scope(|| tracing::info!(queued, ran, result = "ok", "job"));
+                        Outcome::Text(text)
+                    }
                     Err(e) => {
-                        span.in_scope(|| tracing::error!("job failed: {e:#}"));
-                        Outcome::Error(format!("{e:#}"))
+                        let error = format!("{e:#}");
+                        span.in_scope(|| tracing::error!(queued, ran, result = "failed", error, "job"));
+                        Outcome::Error(error)
                     }
                 };
                 let reply = serde_json::to_string(&Reply { id: job.id, outcome }).expect("a reply always encodes");
@@ -344,8 +381,9 @@ impl Worker {
                 let stt = self.stt.as_ref().context("this worker does not transcribe")?;
                 stt.transcribe(decode_audio(&audio)?, hint).await
             }
-            Task::Complete { prompt, schema, max_tokens } => {
-                self.judge.as_ref().context("this worker does not judge")?.complete(prompt, schema, max_tokens).await
+            Task::Complete { purpose, prompt, schema, max_tokens } => {
+                let judge = self.judge.as_ref().context("this worker does not judge")?;
+                judge.complete(purpose, prompt, schema, max_tokens).await
             }
             Task::WarmUp => Ok(String::new()),
         }
@@ -374,7 +412,7 @@ impl MemoryQueue {
         let mut queues = self.0.lock().unwrap();
         let Some(messages) = queues.get_mut(queue) else { return Vec::new() };
         let n = max.min(messages.len());
-        messages.drain(..n).map(|body| Received { body, receipt: String::new() }).collect()
+        messages.drain(..n).map(|body| Received { body, receipt: String::new(), sent_at: None }).collect()
     }
 }
 
@@ -441,7 +479,8 @@ mod tests {
     struct EchoJudge;
 
     impl Judge for EchoJudge {
-        fn complete(&self, prompt: String, _: serde_json::Value, _: u32) -> BoxFuture<'_, anyhow::Result<String>> {
+        fn complete(&self, _: Purpose, prompt: String, _: serde_json::Value, _: u32)
+            -> BoxFuture<'_, anyhow::Result<String>> {
             Box::pin(async move {
                 match prompt.as_str() {
                     "" => bail!("empty prompt"),
@@ -454,6 +493,12 @@ mod tests {
         fn model(&self) -> &str {
             "echo"
         }
+    }
+
+    /// A judge job with the prompt "p".
+    fn verdict_task() -> Task {
+        let schema = serde_json::json!({});
+        Task::Complete { purpose: Purpose::Verdict, prompt: "p".into(), schema, max_tokens: MAX_TOKENS }
     }
 
     fn echo_worker() -> Worker {
@@ -489,9 +534,11 @@ mod tests {
 
     #[test]
     fn messages_have_a_stable_json_shape() {
-        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
+        let task = verdict_task();
         let job = Job { id: "7".into(), req: "q".into(), reply_to: "r".into(), task };
-        let task = serde_json::json!({ "kind": "complete", "prompt": "p", "schema": {}, "max_tokens": MAX_TOKENS });
+        let task = serde_json::json!({
+            "kind": "complete", "purpose": "verdict", "prompt": "p", "schema": {}, "max_tokens": MAX_TOKENS
+        });
         let expected = serde_json::json!({ "id": "7", "req": "q", "reply_to": "r", "task": task });
         assert_eq!(serde_json::to_value(&job).unwrap(), expected);
         let reply = Reply { id: "7".into(), outcome: Outcome::Text("t".into()) };
@@ -505,11 +552,20 @@ mod tests {
     }
 
     #[test]
-    fn a_judge_job_without_a_reply_limit_gets_the_largest() {
+    fn a_judge_job_without_a_reply_limit_or_purpose_gets_the_largest_limit_and_an_unknown_purpose() {
         let old = serde_json::json!({ "kind": "complete", "prompt": "p", "schema": {} });
         let task: Task = serde_json::from_value(old).unwrap();
-        let schema = serde_json::json!({});
-        assert_eq!(task, Task::Complete { prompt: "p".into(), schema, max_tokens: UNSET_MAX_TOKENS });
+        let (schema, max_tokens) = (serde_json::json!({}), UNSET_MAX_TOKENS);
+        let expected = Task::Complete { purpose: Purpose::Unknown, prompt: "p".into(), schema, max_tokens };
+        assert_eq!(task, expected);
+        assert_eq!(task.kind(), "llm");
+    }
+
+    #[test]
+    fn a_job_is_logged_with_the_kind_of_its_task() {
+        assert_eq!(verdict_task().kind(), "verdict");
+        assert_eq!(Task::Transcribe { audio: String::new(), hint: String::new() }.kind(), "transcribe");
+        assert_eq!(Task::WarmUp.kind(), "warm-up");
     }
 
     #[tokio::test]
@@ -518,7 +574,7 @@ mod tests {
         let dispatcher = start(worker, JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
-        let verdict = judge.complete("ok?".into(), serde_json::json!({}), MAX_TOKENS);
+        let verdict = judge.complete(Purpose::Verdict, "ok?".into(), serde_json::json!({}), MAX_TOKENS);
         let (verdict, transcript) = tokio::join!(verdict, stt.transcribe(vec![0.1; 3], "hint".into()));
         assert_eq!(verdict.unwrap(), "ok?");
         assert_eq!(transcript.unwrap(), "3 hint");
@@ -528,10 +584,10 @@ mod tests {
     async fn a_worker_with_two_slots_answers_a_job_while_another_is_stuck() {
         let dispatcher = start(Worker { jobs_at_once: 2, ..echo_worker() }, JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher, jobs: JOBS.into(), model: "m".into(), timeout: None };
-        let stuck = judge.complete(HANG.into(), serde_json::json!({}), MAX_TOKENS);
+        let stuck = judge.complete(Purpose::Verdict, HANG.into(), serde_json::json!({}), MAX_TOKENS);
         let quick = async {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            judge.complete("quick".into(), serde_json::json!({}), MAX_TOKENS).await
+            judge.complete(Purpose::Verdict, "quick".into(), serde_json::json!({}), MAX_TOKENS).await
         };
         tokio::select! {
             _ = stuck => panic!("the stuck job was answered"),
@@ -545,7 +601,8 @@ mod tests {
     async fn a_failed_job_comes_back_as_an_error() {
         let dispatcher = start(echo_worker(), JOB_TIMEOUT);
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
-        let failed = judge.complete(String::new(), serde_json::json!({}), MAX_TOKENS).await.unwrap_err();
+        let failed = judge.complete(Purpose::Verdict, String::new(), serde_json::json!({}), MAX_TOKENS).await;
+        let failed = failed.unwrap_err();
         assert!(failed.to_string().contains("empty prompt"));
         let stt = QueuedStt { dispatcher, jobs: JOBS.into() };
         assert!(stt.transcribe(vec![], String::new()).await.unwrap_err().to_string().contains("does not transcribe"));
@@ -556,7 +613,7 @@ mod tests {
         let queue = Arc::new(MemoryQueue::default());
         let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), Duration::from_millis(20));
         let judge = QueuedJudge { dispatcher: dispatcher.clone(), jobs: JOBS.into(), model: "m".into(), timeout: None };
-        let failed = judge.complete("p".into(), serde_json::json!({}), MAX_TOKENS).await.unwrap_err();
+        let failed = judge.complete(Purpose::Verdict, "p".into(), serde_json::json!({}), MAX_TOKENS).await.unwrap_err();
         assert!(failed.to_string().contains("no reply"));
         let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
         assert_eq!(job.reply_to, REPLIES);
@@ -584,19 +641,20 @@ mod tests {
             let job: Job = serde_json::from_str(&queue.take(JOBS, 1).pop().unwrap().body).unwrap();
             dispatcher.hand_over(Reply { id: job.id, outcome: Outcome::Text("late".into()) });
         };
-        let (reply, ()) = tokio::join!(judge.complete("p".into(), serde_json::json!({}), MAX_TOKENS), late_reply);
+        let reply = judge.complete(Purpose::Verdict, "p".into(), serde_json::json!({}), MAX_TOKENS);
+        let (reply, ()) = tokio::join!(reply, late_reply);
         assert_eq!(reply.unwrap(), "late");
     }
 
     #[tokio::test]
     async fn a_worker_replies_only_to_the_environments_queues() {
         let queue = MemoryQueue::default();
-        let task = || Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
+        let task = verdict_task;
         for reply_to in [REPLIES, "memory/mnemozyne-prod-replies-1", "memory/other"] {
             let job = Job { id: "1".into(), req: String::new(), reply_to: reply_to.into(), task: task() };
             queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
             let received = queue.take(JOBS, 1).pop().unwrap();
-            echo_worker().answer(&queue, JOBS, received).await;
+            echo_worker().answer(0, &queue, JOBS, received).await;
         }
         assert_eq!(queue.take(REPLIES, 10).len(), 1);
         assert!(queue.take("memory/mnemozyne-prod-replies-1", 10).is_empty());
@@ -613,7 +671,7 @@ mod tests {
     #[tokio::test]
     async fn a_stopping_worker_takes_no_more_jobs() {
         let queue = Arc::new(MemoryQueue::default());
-        let task = Task::Complete { prompt: "p".into(), schema: serde_json::json!({}), max_tokens: MAX_TOKENS };
+        let task = verdict_task();
         let job = Job { id: "1".into(), req: String::new(), reply_to: REPLIES.into(), task };
         queue.send(JOBS, serde_json::to_string(&job).unwrap()).await.unwrap();
         let worker = Worker { jobs_at_once: 2, ..echo_worker() };
@@ -643,7 +701,7 @@ mod tests {
             assert_eq!(sent.len(), 1, "{jobs}");
             let job = sent.pop().unwrap();
             assert_eq!(serde_json::from_str::<Job>(&job.body).unwrap().task, Task::WarmUp);
-            echo_worker().answer(queue.as_ref(), jobs, job).await;
+            echo_worker().answer(0, queue.as_ref(), jobs, job).await;
         }
         tokio::time::sleep(MemoryQueue::WAIT).await;
         warm_up.send();
