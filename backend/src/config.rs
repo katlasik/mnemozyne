@@ -4,6 +4,8 @@
 use anyhow::{bail, anyhow};
 use tryphon::{Config as _, ErrorPrintMode, Secret};
 
+use crate::logging::LogFormat;
+
 /// Bielik 4.5B v3.0 Instruct, a small model trained for Polish (8-bit, about 5 GB). Matches the justfile.
 const DEFAULT_OLLAMA_MODEL: &str = "SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0";
 /// Matches docker-compose.yml.
@@ -126,6 +128,8 @@ struct RawConfig {
     /// Set by ECS in every container; the task id names the server's reply queue.
     #[env("ECS_CONTAINER_METADATA_URI_V4")]
     task_metadata_url: Option<String>,
+    #[env("LOG_FORMAT")]
+    log_format: Option<String>,
 }
 
 #[derive(Debug)]
@@ -152,6 +156,7 @@ pub struct Config {
     pub queues: Queues,
     /// ECS's task metadata endpoint; `None` outside ECS.
     pub task_metadata_url: Option<String>,
+    pub log_format: LogFormat,
 }
 
 /// An empty variable counts as unset.
@@ -174,6 +179,11 @@ impl Config {
             Some("whisper") => Mode::WhisperWorker,
             Some("judge") => Mode::JudgeWorker,
             Some(other) => bail!("WORKER must be whisper, judge or unset, not {other:?}"),
+        };
+        let log_format = match non_empty(raw.log_format).as_deref() {
+            None | Some("text") => LogFormat::Text,
+            Some("json") => LogFormat::Json,
+            Some(other) => bail!("LOG_FORMAT must be text, json or unset, not {other:?}"),
         };
         let queues = Queues {
             whisper_jobs: non_empty(raw.whisper_jobs_url),
@@ -229,6 +239,7 @@ impl Config {
             mode,
             queues,
             task_metadata_url: non_empty(raw.task_metadata_url),
+            log_format,
         })
     }
 }
@@ -245,6 +256,7 @@ mod tests {
         assert_eq!(c.whisper_beam, 5);
         assert_eq!(c.bind, "127.0.0.1:3000");
         assert!(!c.cookie_secure);
+        assert_eq!(c.log_format, LogFormat::Text);
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
         assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
     }
@@ -303,6 +315,19 @@ mod tests {
     #[env_vars(COOKIE_SECURE = "true")]
     fn cookie_secure_can_be_turned_on() {
         assert!(Config::load().unwrap().cookie_secure);
+    }
+
+    #[test]
+    #[env_vars(LOG_FORMAT = "json")]
+    fn log_format_can_be_json() {
+        assert_eq!(Config::load().unwrap().log_format, LogFormat::Json);
+    }
+
+    #[test]
+    #[env_vars(LOG_FORMAT = "xml")]
+    fn unknown_log_format_is_an_error() {
+        let e = Config::load().unwrap_err().to_string();
+        assert!(e.contains("LOG_FORMAT"), "{e}");
     }
 
     fn load_built(aws: bool) -> anyhow::Result<Config> {
