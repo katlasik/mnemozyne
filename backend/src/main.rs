@@ -43,7 +43,8 @@ use tower_http::{
 use config::{Config, Mode};
 use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
-use services::{Judge, SpeechToText, TextCache};
+use logging::{rounded, secs};
+use services::{Judge, Purpose, SpeechToText, TextCache};
 use stt::{Transcriber, Whisper};
 
 /// ECS kills a task 30 s after asking it to stop; requests still running after this are given up, which leaves time
@@ -620,11 +621,11 @@ async fn warm_up_prompts(judge: &dyn Judge) {
     let probe = probe_question();
     let started = std::time::Instant::now();
     let schema = string_schema("sentence");
-    if let Err(e) = llm_json::<Sentence>(judge, &fact_prompt(&probe), schema, FACT_MAX_TOKENS).await {
+    if let Err(e) = llm_json::<Sentence>(judge, Purpose::Fact, &fact_prompt(&probe), schema, FACT_MAX_TOKENS).await {
         tracing::warn!("fact prompt warm-up failed: {e:#}");
     }
     let (prompt, max_tokens) = (speakable_prompt(&probe.question), speakable_max_tokens(&probe.question));
-    if let Err(e) = llm_json::<Speakable>(judge, &prompt, speakable_schema(), max_tokens).await {
+    if let Err(e) = llm_json::<Speakable>(judge, Purpose::Speech, &prompt, speakable_schema(), max_tokens).await {
         tracing::warn!("speech prompt warm-up failed: {e:#}");
     }
     tracing::info!("prompts read in {:?}", started.elapsed());
@@ -732,17 +733,6 @@ fn answer_result(judged: &Result<JudgeResponse, Failure>) -> &'static str {
         Err(Failure::Error) => "error",
         Err(Failure::Deadline) => "deadline",
     }
-}
-
-/// Seconds rounded to milliseconds, for a log field.
-fn secs(d: Duration) -> f64 {
-    rounded(d.as_secs_f64(), 3)
-}
-
-/// `x` rounded to `decimals` places, so a log field doesn't show float noise (`3.4000001`).
-fn rounded(x: f64, decimals: i32) -> f64 {
-    let scale = 10f64.powi(decimals);
-    (x * scale).round() / scale
 }
 
 /// Spoken answer: body is mono f32 little-endian PCM at 16 kHz. With `?game=<id>` and a logged-in
@@ -944,13 +934,15 @@ struct Speakable {
 
 async fn ask_judge(judge: &dyn Judge, q: &Question, answer: &str) -> anyhow::Result<Grade> {
     let schema = object_schema("verdict", serde_json::json!({ "type": "string", "enum": GRADES }));
-    Ok(llm_json::<Verdict>(judge, &judge_prompt(q, answer), schema, VERDICT_MAX_TOKENS).await?.verdict)
+    let prompt = judge_prompt(q, answer);
+    Ok(llm_json::<Verdict>(judge, Purpose::Verdict, &prompt, schema, VERDICT_MAX_TOKENS).await?.verdict)
 }
 
 /// One sentence stating the correct answer.
 async fn explain_mistake(judge: &dyn Judge, cache: &dyn TextCache, q: &Question) -> anyhow::Result<String> {
     let schema = string_schema("sentence");
-    Ok(cached_llm_json::<Sentence>(judge, cache, &fact_prompt(q), schema, FACT_MAX_TOKENS).await?.sentence)
+    let prompt = fact_prompt(q);
+    Ok(cached_llm_json::<Sentence>(judge, cache, Purpose::Fact, &prompt, schema, FACT_MAX_TOKENS).await?.sentence)
 }
 
 fn explanation(fact: &str, grade: Grade) -> String {
@@ -960,7 +952,8 @@ fn explanation(fact: &str, grade: Grade) -> String {
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(judge: &dyn Judge, cache: &dyn TextCache, text: &str) -> anyhow::Result<String> {
     let max_tokens = speakable_max_tokens(text);
-    Ok(cached_llm_json::<Speakable>(judge, cache, &speakable_prompt(text), speakable_schema(), max_tokens).await?.text)
+    let (prompt, schema) = (speakable_prompt(text), speakable_schema());
+    Ok(cached_llm_json::<Speakable>(judge, cache, Purpose::Speech, &prompt, schema, max_tokens).await?.text)
 }
 
 /// The reply limit of a speech rewrite, which grows with the text's length in characters.
@@ -1033,11 +1026,12 @@ fn string_schema(field: &str) -> serde_json::Value {
 /// and never has to pick words out of free text. A reply longer than `max_tokens` is an error.
 async fn llm_json<T: serde::de::DeserializeOwned>(
     judge: &dyn Judge,
+    purpose: Purpose,
     prompt: &str,
     schema: serde_json::Value,
     max_tokens: u32,
 ) -> anyhow::Result<T> {
-    let content = judge.complete(prompt.to_string(), schema, max_tokens).await?;
+    let content = judge.complete(purpose, prompt.to_string(), schema, max_tokens).await?;
     serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))
 }
 
@@ -1047,6 +1041,7 @@ async fn llm_json<T: serde::de::DeserializeOwned>(
 async fn cached_llm_json<T: serde::de::DeserializeOwned>(
     judge: &dyn Judge,
     cache: &dyn TextCache,
+    purpose: Purpose,
     prompt: &str,
     schema: serde_json::Value,
     max_tokens: u32,
@@ -1055,7 +1050,7 @@ async fn cached_llm_json<T: serde::de::DeserializeOwned>(
     if let Some(value) = cached_json(cache, &key).await {
         return Ok(value);
     }
-    let content = judge.complete(prompt.to_string(), schema, max_tokens).await?;
+    let content = judge.complete(purpose, prompt.to_string(), schema, max_tokens).await?;
     let value = serde_json::from_str(&content).with_context(|| format!("reply does not match the schema: {content}"))?;
     if let Err(e) = cache.put(&key, content).await {
         tracing::warn!("cannot cache text: {e:#}");
@@ -1246,18 +1241,12 @@ mod tests {
         assert_eq!(StatusCode::from(Failure::Deadline), StatusCode::SERVICE_UNAVAILABLE);
     }
 
-    #[test]
-    fn secs_rounds_to_milliseconds() {
-        assert_eq!(secs(Duration::from_micros(3_456_789)), 3.457);
-        assert_eq!(secs(Duration::ZERO), 0.0);
-        assert_eq!(rounded(3.449_999, 1), 3.4);
-    }
-
     /// A `Judge` that answers every prompt with the same reply.
     struct CannedJudge(&'static str);
 
     impl Judge for CannedJudge {
-        fn complete(&self, _: String, _: serde_json::Value, _: u32) -> services::BoxFuture<'_, anyhow::Result<String>> {
+        fn complete(&self, _: Purpose, _: String, _: serde_json::Value, _: u32)
+            -> services::BoxFuture<'_, anyhow::Result<String>> {
             Box::pin(async move { Ok(self.0.to_string()) })
         }
 
@@ -1284,21 +1273,22 @@ mod tests {
     async fn llm_json_reads_the_judges_reply_and_rejects_one_that_does_not_match() {
         let schema = string_schema("sentence");
         let (good, bad) = (CannedJudge(r#"{"sentence": "To Canberra."}"#), CannedJudge(r#"{"text": "To Canberra."}"#));
-        let reply = llm_json::<Sentence>(&good, "", schema.clone(), FACT_MAX_TOKENS).await;
+        let reply = llm_json::<Sentence>(&good, Purpose::Fact, "", schema.clone(), FACT_MAX_TOKENS).await;
         assert_eq!(reply.unwrap().sentence, "To Canberra.");
-        assert!(llm_json::<Sentence>(&bad, "", schema, FACT_MAX_TOKENS).await.is_err());
+        assert!(llm_json::<Sentence>(&bad, Purpose::Fact, "", schema, FACT_MAX_TOKENS).await.is_err());
     }
 
     /// `cached_llm_json` for a correct-answer sentence.
     async fn cached_sentence(judge: &dyn Judge, cache: &dyn TextCache, prompt: &str) -> anyhow::Result<Sentence> {
-        cached_llm_json(judge, cache, prompt, string_schema("sentence"), FACT_MAX_TOKENS).await
+        cached_llm_json(judge, cache, Purpose::Fact, prompt, string_schema("sentence"), FACT_MAX_TOKENS).await
     }
 
     /// Answers with a fixed reply and counts the calls.
     struct CountingJudge(&'static str, std::sync::atomic::AtomicUsize);
 
     impl Judge for CountingJudge {
-        fn complete(&self, _: String, _: serde_json::Value, _: u32) -> services::BoxFuture<'_, anyhow::Result<String>> {
+        fn complete(&self, _: Purpose, _: String, _: serde_json::Value, _: u32)
+            -> services::BoxFuture<'_, anyhow::Result<String>> {
             self.1.fetch_add(1, Ordering::Relaxed);
             Box::pin(async move { Ok(self.0.to_string()) })
         }

@@ -4,7 +4,7 @@ use anyhow::{bail, Context};
 
 use crate::{
     config::Llm,
-    services::{BoxFuture, Judge},
+    services::{BoxFuture, Judge, Purpose},
 };
 
 /// Ollama's context window in tokens. Its default (4096) truncates the speech prompt (~4.7k tokens) to its last ~2k,
@@ -85,7 +85,7 @@ impl HttpLlm {
 }
 
 impl Judge for HttpLlm {
-    fn complete(&self, prompt: String, schema: serde_json::Value, max_tokens: u32)
+    fn complete(&self, _: Purpose, prompt: String, schema: serde_json::Value, max_tokens: u32)
         -> BoxFuture<'_, anyhow::Result<String>> {
         Box::pin(async move { self.chat(&prompt, schema, max_tokens).await })
     }
