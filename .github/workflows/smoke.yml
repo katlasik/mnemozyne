@@ -36,20 +36,21 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      # The results table, for the issue
+      SMOKE_REPORT: smoke-report.md
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: Smoke test
         env:
           TEST_URL: ${{ vars.TEST_URL }}
-          SMOKE_REPORT: ${{ runner.temp }}/smoke.md
         run: scripts/smoke.sh "$TEST_URL"
       - name: Open or comment on the smoke issue
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SMOKE_REPORT: ${{ runner.temp }}/smoke.md
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TRIGGER: ${{ github.event_name }}
         run: |
           gh label create "$SMOKE_LABEL" --color D93F0B --force --description "The smoke test of test fails"
@@ -69,9 +70,6 @@ jobs:
       - name: Close the smoke issue
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SMOKE_REPORT: ${{ runner.temp }}/smoke.md
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           issue=$(gh issue list --label "$SMOKE_LABEL" --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$issue" ]; then
