@@ -97,6 +97,7 @@ flowchart LR
 | **Whisper worker** | ECS service, 1..N tasks of 4 vCPU / 8 GB, one always running, model in the image | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md) |
 | **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
+| **CloudWatch logs and dashboard** | A log group each for the app task, Whisper and the judge; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
@@ -122,6 +123,16 @@ flowchart LR
    Without the sentence, the player gets the verdict and the correct answer alone.
    The judge worker answers 2 jobs at once, so a verdict never waits behind a speech rewrite in progress
    ([0026](adr/0026-judge-worker-answers-two-jobs-at-once.md)).
+
+### Logs and metrics (being built, #85)
+
+The app and the workers log through `tracing`, one JSON object per line on test (`LOG_FORMAT=json`) and readable text
+elsewhere. Each `/api/answer`, `/api/judge` and `/api/tts` request gets an id that the app logs on every line about it
+and sends along in its SQS jobs, so the workers log it too. Every answer ends with one summary line (question, stage
+times, result, also on a missed deadline or an error) and every worker job with one line (kind, slot, queue wait, run
+time, Ollama's token counts). Transcripts stay out of the logs. The same lines carry CloudWatch's embedded metric
+format, so a dashboard shows verdict and transcription times, queue waits, deadline misses and errors without extra
+calls from the app ([0027](adr/0027-structured-logging-and-request-tracing.md)).
 
 ### Network
 
