@@ -736,7 +736,13 @@ fn answer_result(judged: &Result<JudgeResponse, Failure>) -> &'static str {
 
 /// Seconds rounded to milliseconds, for a log field.
 fn secs(d: Duration) -> f64 {
-    (d.as_secs_f64() * 1000.0).round() / 1000.0
+    rounded(d.as_secs_f64(), 3)
+}
+
+/// `x` rounded to `decimals` places, so a log field doesn't show float noise (`3.4000001`).
+fn rounded(x: f64, decimals: i32) -> f64 {
+    let scale = 10f64.powi(decimals);
+    (x * scale).round() / scale
 }
 
 /// Spoken answer: body is mono f32 little-endian PCM at 16 kHz. With `?game=<id>` and a logged-in
@@ -763,8 +769,8 @@ async fn answer_handler(
         tracing::info!(
             q = %q.id,
             question = %q.question,
-            audio = (audio_secs * 10.0).round() / 10.0,
-            rms = (f64::from(rms) * 1000.0).round() / 1000.0,
+            audio = rounded(audio_secs, 1),
+            rms = rounded(f64::from(rms), 3),
             transcribe = stages.transcribe.map(secs),
             verdict = stages.verdict.map(secs),
             explain = stages.explain.map(secs),
@@ -1244,6 +1250,7 @@ mod tests {
     fn secs_rounds_to_milliseconds() {
         assert_eq!(secs(Duration::from_micros(3_456_789)), 3.457);
         assert_eq!(secs(Duration::ZERO), 0.0);
+        assert_eq!(rounded(3.449_999, 1), 3.4);
     }
 
     /// A `Judge` that answers every prompt with the same reply.
