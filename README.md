@@ -311,6 +311,20 @@ Test starts with no questions, as locally ([Questions](#questions)). Open test's
 deploys don't lose them. Logins end with every deploy and every Fargate Spot replacement, because test has no fixed
 `JWT_SECRET` ([ADR 0018](docs/adr/0018-accounts-on-test.md)): just log in again.
 
+### 7. Smoke test
+
+`.github/workflows/smoke.yml` runs [`scripts/smoke.sh`](scripts/smoke.sh) against test after every deploy, hourly on
+weekdays in office hours and on demand ([ADR 0027](docs/adr/0027-smoke-test-in-github-actions.md)). It checks the
+status, a round of questions, a text verdict, speech and a spoken answer, each within a time limit, and keeps one issue
+labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from step 5):
+
+```sh
+gh variable set TEST_URL --body "https://<distribution domain>"
+```
+
+Against a local server: `scripts/smoke.sh http://localhost:3000`. It needs questions in the database; the judge's
+verdict isn't checked, only that it comes back in time.
+
 ## Claude on GitHub
 
 `.github/workflows/` runs Claude on issues and PRs: `mnemozyne-bot.yml` (it answers new issues from the maintainer and comments

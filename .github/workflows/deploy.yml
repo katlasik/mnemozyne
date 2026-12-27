@@ -3,7 +3,7 @@ name: Deploy test
 # Deploys each merge to main to test (ADR 0009, architecture.md "Build and deploy"): once the commit's images are in
 # ECR and the Terraform apply of the same commit has finished, it points the services at the commit's images and
 # uploads the frontend. Skipped until the AWS_ROLE_GITHUB_TEST variable exists (README, "AWS setup").
-# workflow_dispatch deploys the head of main again.
+# workflow_dispatch deploys the head of main again. smoke.yml then checks test (ADR 0027).
 on:
   workflow_run:
     workflows: [Build images]
