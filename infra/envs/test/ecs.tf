@@ -114,6 +114,8 @@ resource "aws_ecs_task_definition" "app" {
           value = "postgres://${aws_db_instance.main.username}@${aws_db_instance.main.address}:${local.postgres_port}/${aws_db_instance.main.db_name}?sslmode=require"
         },
         { name = "DEPLOY_ENV", value = local.env },
+        # ADR 0027: one JSON object per line, for CloudWatch Logs Insights
+        { name = "LOG_FORMAT", value = "json" },
         { name = "WHISPER_JOBS_URL", value = aws_sqs_queue.jobs["whisper"].url },
         { name = "JUDGE_JOBS_URL", value = aws_sqs_queue.jobs["judge"].url },
         { name = "TEXT_CACHE_TABLE", value = aws_dynamodb_table.text_cache.name },
@@ -163,6 +165,7 @@ resource "aws_ecs_task_definition" "worker" {
       environment = [
         { name = "DEPLOY_ENV", value = local.env },
         { name = local.jobs_url_variable[each.key], value = aws_sqs_queue.jobs[each.key].url },
+        { name = "LOG_FORMAT", value = "json" },
       ]
       logConfiguration = local.log_configuration[each.key]
     },

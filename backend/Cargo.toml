@@ -22,6 +22,9 @@ base64 = "0.22"
 aws-config = { version = "1", optional = true, features = ["behavior-version-latest"] }
 aws-sdk-sqs = { version = "1", optional = true }
 aws-sdk-dynamodb = { version = "1", optional = true }
+# logs as readable text, or one JSON object per line on AWS (ADR 0027)
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std", "ansi"] }
 
 [features]
 # SQS for the queued Whisper and judge jobs (ADR 0004, 0005) and DynamoDB for the text cache (ADR 0008) on AWS;

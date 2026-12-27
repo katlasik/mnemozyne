@@ -126,7 +126,7 @@ impl Preparer {
         let (waiting, known) = &mut *queue;
         for prep in preps {
             if known.len() >= MAX_PENDING {
-                eprintln!("too many texts to prepare, the rest are spoken as written");
+                tracing::warn!("too many texts to prepare, the rest are spoken as written");
                 break;
             }
             if known.insert(prep.clone()) {
@@ -163,7 +163,7 @@ impl Preparer {
                 continue;
             };
             if let Err(e) = self.prepare(&prep, judge, cache, &mut verdicts).await {
-                eprintln!("cannot prepare {prep:?}: {e:#}");
+                tracing::warn!("cannot prepare {prep:?}: {e:#}");
             }
             self.lock().1.remove(&prep);
         }
@@ -220,14 +220,15 @@ mod tests {
     use std::{sync::Arc, time::Duration};
 
     use super::*;
-    use crate::{cache::MemoryCache, services::BoxFuture, speakable_if_ready};
+    use crate::{cache::MemoryCache, services::{BoxFuture, Purpose}, speakable_if_ready};
 
     /// Answers the fact prompt with a sentence and every other prompt with a spoken form, and records the prompts.
     #[derive(Default)]
     struct ScriptedJudge(Mutex<Vec<String>>);
 
     impl Judge for ScriptedJudge {
-        fn complete(&self, prompt: String, _: serde_json::Value, _: u32) -> BoxFuture<'_, anyhow::Result<String>> {
+        fn complete(&self, _: Purpose, prompt: String, _: serde_json::Value, _: u32)
+            -> BoxFuture<'_, anyhow::Result<String>> {
             let reply = if prompt.contains("<input>") {
                 r#"{"names": [], "text": "mówione"}"#
             } else {
@@ -317,12 +318,12 @@ mod tests {
         /// Answers the first `n` prompts like `ScriptedJudge`, then never replies.
         struct StuckAfter(usize, ScriptedJudge);
         impl Judge for StuckAfter {
-            fn complete(&self, prompt: String, schema: serde_json::Value, max: u32)
+            fn complete(&self, purpose: Purpose, prompt: String, schema: serde_json::Value, max: u32)
                 -> BoxFuture<'_, anyhow::Result<String>> {
                 if self.1 .0.lock().unwrap().len() == self.0 {
                     return Box::pin(std::future::pending());
                 }
-                self.1.complete(prompt, schema, max)
+                self.1.complete(purpose, prompt, schema, max)
             }
 
             fn model(&self) -> &str {
@@ -346,7 +347,8 @@ mod tests {
     async fn a_question_the_llm_cannot_prepare_is_ready() {
         struct FailingJudge;
         impl Judge for FailingJudge {
-            fn complete(&self, _: String, _: serde_json::Value, _: u32) -> BoxFuture<'_, anyhow::Result<String>> {
+            fn complete(&self, _: Purpose, _: String, _: serde_json::Value, _: u32)
+                -> BoxFuture<'_, anyhow::Result<String>> {
                 Box::pin(async { anyhow::bail!("no reply") })
             }
 

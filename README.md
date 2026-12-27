@@ -152,6 +152,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
 | `DEPLOY_ENV`     | unset (required on the server with either job queue, and on workers); the environment, e.g. `test`. The server creates its own reply queue `mnemozyne-<env>-replies-<task id>` and deletes it on stop; workers reply only to queues with that prefix |
 | `TEXT_CACHE_TABLE` | unset = LLM text (spoken forms, explanations) is cached in memory until the server stops; on AWS, the DynamoDB table that keeps it (string partition key `key`, ADR 0008) |
+| `LOG_FORMAT`     | `text` (readable lines); `json` = one JSON object per line, for CloudWatch Logs Insights (test's ECS tasks, ADR 0027). Lines about an `/api/answer`, `/api/judge` or `/api/tts` request carry its request id (`span.req` in JSON), which its jobs take to the workers |
 | `ECS_CONTAINER_METADATA_URI_V4` | set by ECS; the server reads its task id there to name its reply queue (a random id outside ECS) |
 
 The queue settings and `TEXT_CACHE_TABLE` need a backend built with `--features aws`; other builds refuse them at

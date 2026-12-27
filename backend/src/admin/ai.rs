@@ -15,7 +15,7 @@ use sqlx::PgPool;
 
 use crate::{
     db::{self, TagInfo, MAX_TAG_CHARS},
-    fill_prompt, llm_json, AppState, ADMIN_MAX_TOKENS, Question,
+    fill_prompt, llm_json, services::Purpose, AppState, ADMIN_MAX_TOKENS, Question,
 };
 
 const AUTOTAG_PROMPT: &str = include_str!("../../prompts/autotag.txt");
@@ -136,7 +136,7 @@ fn autotag_schema(known: &[TagInfo]) -> serde_json::Value {
 /// Tags for the question, chosen by the LLM from `known`.
 pub async fn suggest_tags(state: &AppState, draft: &Draft, known: &[TagInfo]) -> anyhow::Result<TagSuggestion> {
     let (prompt, schema) = (autotag_prompt(draft, known), autotag_schema(known));
-    let reply: TagSuggestion = llm_json(state.judge.as_ref(), &prompt, schema, ADMIN_MAX_TOKENS).await?;
+    let reply: TagSuggestion = llm_json(state.judge.as_ref(), Purpose::Tags, &prompt, schema, ADMIN_MAX_TOKENS).await?;
     Ok(reply.checked(known))
 }
 
@@ -193,7 +193,8 @@ fn check_schema() -> serde_json::Value {
 
 pub async fn check(state: &AppState, draft: &Draft) -> anyhow::Result<CheckReport> {
     let judge = state.judge.as_ref();
-    let reply: CheckReport = llm_json(judge, &check_prompt(draft), check_schema(), ADMIN_MAX_TOKENS).await?;
+    let prompt = check_prompt(draft);
+    let reply: CheckReport = llm_json(judge, Purpose::Check, &prompt, check_schema(), ADMIN_MAX_TOKENS).await?;
     Ok(reply.checked(draft))
 }
 
@@ -240,7 +241,8 @@ fn rephrase_schema() -> serde_json::Value {
 
 pub async fn rephrase(state: &AppState, draft: &Draft) -> anyhow::Result<Rephrasings> {
     let judge = state.judge.as_ref();
-    let reply: Rephrasings = llm_json(judge, &rephrase_prompt(draft), rephrase_schema(), ADMIN_MAX_TOKENS).await?;
+    let prompt = rephrase_prompt(draft);
+    let reply: Rephrasings = llm_json(judge, Purpose::Rephrase, &prompt, rephrase_schema(), ADMIN_MAX_TOKENS).await?;
     Ok(reply.checked(draft))
 }
 
@@ -358,7 +360,7 @@ where
         .await;
         let failed = result.as_ref().is_err();
         if let Err(e) = &result {
-            eprintln!("auto-tagging question {id} failed: {e:#}");
+            tracing::warn!("auto-tagging question {id} failed: {e:#}");
             failures_in_a_row += 1;
         } else {
             failures_in_a_row = 0;

@@ -1,7 +1,13 @@
 //! The `JobQueue` on AWS: SQS, with credentials and region from the environment (the ECS task role).
 
+use std::time::{Duration, SystemTime};
+
 use anyhow::Context;
-use aws_sdk_sqs::{operation::delete_queue::DeleteQueueError, types::QueueAttributeName, Client};
+use aws_sdk_sqs::{
+    operation::delete_queue::DeleteQueueError,
+    types::{MessageSystemAttributeName, QueueAttributeName},
+    Client,
+};
 
 use crate::services::{BoxFuture, JobQueue, Received};
 
@@ -13,6 +19,11 @@ const MAX_MESSAGES: usize = 10;
 const REPLY_RETENTION_SECS: &str = "300";
 
 pub struct Sqs(Client);
+
+/// A message's SentTimestamp attribute (milliseconds since the epoch) as a time.
+fn sent_time(millis: &str) -> Option<SystemTime> {
+    Some(SystemTime::UNIX_EPOCH + Duration::from_millis(millis.parse().ok()?))
+}
 
 impl Sqs {
     pub async fn from_env() -> Self {
@@ -36,6 +47,7 @@ impl JobQueue for Sqs {
                 .queue_url(queue)
                 .max_number_of_messages(max.clamp(1, MAX_MESSAGES) as i32)
                 .wait_time_seconds(WAIT_SECS)
+                .message_system_attribute_names(MessageSystemAttributeName::SentTimestamp)
                 .send()
                 .await
                 .context("SQS receive failed")?;
@@ -43,7 +55,14 @@ impl JobQueue for Sqs {
                 .messages
                 .unwrap_or_default()
                 .into_iter()
-                .map(|m| Received { body: m.body.unwrap_or_default(), receipt: m.receipt_handle.unwrap_or_default() })
+                .map(|m| {
+                    let sent_at = m.attributes.as_ref().and_then(|a| a.get(&MessageSystemAttributeName::SentTimestamp));
+                    Received {
+                        sent_at: sent_at.map(String::as_str).and_then(sent_time),
+                        body: m.body.unwrap_or_default(),
+                        receipt: m.receipt_handle.unwrap_or_default(),
+                    }
+                })
                 .collect())
         })
     }
@@ -80,5 +99,16 @@ impl JobQueue for Sqs {
                 Err(e) => Err(e).with_context(|| format!("cannot delete the queue {queue}")),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sent_timestamp_is_read_as_milliseconds_since_the_epoch() {
+        assert_eq!(sent_time("1500"), Some(SystemTime::UNIX_EPOCH + Duration::from_millis(1500)));
+        assert_eq!(sent_time("soon"), None);
     }
 }
