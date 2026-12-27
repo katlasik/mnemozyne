@@ -82,8 +82,28 @@ resource "aws_security_group" "worker" {
   vpc_id      = aws_vpc.main.id
 }
 
+# Piper (ADR 0031): in only from the app task, on Piper's port
+resource "aws_security_group" "piper" {
+  name        = "${local.prefix}-piper"
+  description = "Piper: in only from the app task"
+  vpc_id      = aws_vpc.main.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "piper_from_app" {
+  security_group_id            = aws_security_group.piper.id
+  description                  = "Text to speech from the app task"
+  ip_protocol                  = "tcp"
+  from_port                    = local.piper_port
+  to_port                      = local.piper_port
+  referenced_security_group_id = aws_security_group.app.id
+}
+
 resource "aws_vpc_security_group_egress_rule" "all" {
-  for_each = { app = aws_security_group.app.id, worker = aws_security_group.worker.id }
+  for_each = {
+    app    = aws_security_group.app.id
+    worker = aws_security_group.worker.id
+    piper  = aws_security_group.piper.id
+  }
 
   security_group_id = each.value
   description       = "AWS APIs, ECR and the database"

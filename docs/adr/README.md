@@ -18,7 +18,7 @@ the git history.
 | [0006](0006-whisper-on-the-server.md) | Run Whisper on the server: large-v3-turbo on a 4 vCPU worker | Accepted (amended by [0028](0028-whisper-small-model.md)) |
 | [0007](0007-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted (amended by [0017](0017-judge-model-bielik-in-the-image.md)) |
 | [0008](0008-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
-| [0009](0009-test-environment.md) | One environment, test: always on, deployed on every merge | Accepted (amended by [0014](0014-fargate-spot.md), [0017](0017-judge-model-bielik-in-the-image.md)) |
+| [0009](0009-test-environment.md) | One environment, test: always on, deployed on every merge | Accepted (amended by [0014](0014-fargate-spot.md), [0017](0017-judge-model-bielik-in-the-image.md), [0031](0031-piper-in-its-own-service.md)) |
 | [0010](0010-test-database-on-rds.md) | Test's database is RDS PostgreSQL; the app starts with no questions | Accepted (amended by [0019](0019-one-day-of-rds-backups.md)) |
 | [0011](0011-entry-point-and-frontend.md) | Entry point: CloudFront for the frontend, API Gateway for the API; no password | Accepted (amended by [0018](0018-accounts-on-test.md)) |
 | [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md), [0021](0021-bot-reads-test-logs.md)) |
@@ -40,3 +40,4 @@ the git history.
 | [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted |
 | [0029](0029-smoke-test-in-github-actions.md) | Smoke test of test in GitHub Actions, after every deploy and hourly | Accepted |
 | [0030](0030-separate-worker-for-speech-preparation.md) | A separate worker prepares spoken text; the judge worker only judges | Accepted |
+| [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
