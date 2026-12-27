@@ -14,7 +14,7 @@ use axum::{
     Json, Router,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     db::{self, Account, GameDetail, GameSummary, NewUserError},
@@ -99,22 +99,13 @@ impl Jwt {
     }
 
     fn issue_at(&self, user_id: i64, now: i64) -> anyhow::Result<String> {
-        self.sign(&Claims { uid: user_id, exp: now + TOKEN_LIFETIME_SECS })
+        let claims = Claims { uid: user_id, exp: now + TOKEN_LIFETIME_SECS };
+        jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding).context("cannot sign token")
     }
 
     /// The user id in a valid, unexpired token.
     pub fn verify(&self, token: &str) -> Option<i64> {
-        self.check::<Claims>(token).map(|c| c.uid)
-    }
-
-    /// A token carrying `claims`, which must have an `exp`.
-    fn sign<T: Serialize>(&self, claims: &T) -> anyhow::Result<String> {
-        jsonwebtoken::encode(&Header::new(Algorithm::HS256), claims, &self.encoding).context("cannot sign token")
-    }
-
-    /// The claims of a valid, unexpired token of this kind.
-    fn check<T: DeserializeOwned>(&self, token: &str) -> Option<T> {
-        jsonwebtoken::decode::<T>(token, &self.decoding, &self.validation).ok().map(|t| t.claims)
+        jsonwebtoken::decode::<Claims>(token, &self.decoding, &self.validation).ok().map(|t| t.claims.uid)
     }
 }
 
