@@ -78,8 +78,9 @@ struct RawConfig {
     #[env("DATABASE_URL")]
     #[default(Secret(DEFAULT_DATABASE_URL.to_string()))]
     database_url: Secret<String>,
+    /// `small` is 5× faster than `large-v3-turbo` on a CPU and as accurate once it gets the prompt (ADR 0028).
     #[env("WHISPER_MODEL")]
-    #[default("models/ggml-large-v3-turbo-q5_0.bin")]
+    #[default("models/ggml-small-q5_1.bin")]
     whisper_model: String,
     /// Beam search is noticeably more accurate than greedy decoding (1) and cheap on clips this short.
     #[env("WHISPER_BEAM")]
