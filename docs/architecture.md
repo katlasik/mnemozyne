@@ -72,10 +72,13 @@ flowchart LR
 
   A -- jobs --> QW[[whisper-jobs]]
   A -- jobs --> QJ[[judge-jobs]]
+  A -- jobs --> QP[[prepare-jobs]]
   QW --> W["Whisper worker<br/>1..N"]
   QJ --> J["judge worker<br/>Ollama + Bielik, 1..N"]
+  QP --> PW["prepare worker<br/>Ollama + Bielik, 1..N"]
   W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
+  PW --> R
   R --> A
   L["cleanup Lambda<br/>every 15 min"] -. "deletes queues of<br/>tasks that are gone" .-> R
 
@@ -91,13 +94,14 @@ flowchart LR
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
 | **App task** | One Fargate Spot task, always on: the `app` container (the API, reached by Cloud Map) and `piper` (text to speech), sharing `localhost` | [0009](adr/0009-test-environment.md) |
 | **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md) |
-| **SQS job queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 1..N tasks of 4 vCPU / 8 GB, one always running, Whisper `small` in the image | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md) |
-| **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md) |
+| **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md) |
+| **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
-| **CloudWatch logs and dashboard** | A log group each for the app task, Whisper and the judge; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
+| **CloudWatch logs and dashboard** | A log group each for the app task, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
@@ -109,20 +113,22 @@ flowchart LR
 2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
-   app has the judge worker write them one at a time, never while a verdict waits, and stores them in the DynamoDB
-   cache ([0022](adr/0022-speech-text-prepared-before-the-game.md)). It prepares them question by question, the
+   app has the prepare worker write them one at a time and stores them in the DynamoDB cache
+   ([0022](adr/0022-speech-text-prepared-before-the-game.md), [0030](adr/0030-separate-worker-for-speech-preparation.md)).
+   The judge worker never sees them, so its Ollama keeps the judge prompt read. It prepares them question by question, the
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
    once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has Piper turn it into
-   audio. It never waits for the judge worker: a line that isn't prepared yet is spoken as written, and its spoken form
+   audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.
 4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
    [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
    reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
    Both have to arrive within 27 s of the request, before API Gateway's 30 s. Without a verdict the app answers 503.
    Without the sentence, the player gets the verdict and the correct answer alone.
-   The judge worker answers 2 jobs at once, so a verdict never waits behind a speech rewrite in progress
-   ([0026](adr/0026-judge-worker-answers-two-jobs-at-once.md)).
+   The judge worker answers 2 jobs at once, so a verdict never waits behind another job in progress
+   ([0026](adr/0026-judge-worker-answers-two-jobs-at-once.md)), and speech rewrites run on the prepare worker
+   ([0030](adr/0030-separate-worker-for-speech-preparation.md)).
 
 ### Logs and metrics (being built, #85)
 
@@ -162,7 +168,7 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)) | The judge worker |
+| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
@@ -179,7 +185,7 @@ flowchart LR
 Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). The app applies database migrations when
 it starts; the questions in RDS are kept. A service whose images have the same digests as the ones it runs keeps
 running: images are built with fixed file times, so a commit that doesn't change the backend doesn't restart the
-judge, which reads its prompts for about 10 minutes after a start.
+judge and prepare workers, which read their prompts for several minutes after a start.
 
 After every deploy, hourly on weekdays and on demand, `smoke.yml` runs `scripts/smoke.sh` against test: status,
 questions, a text verdict, speech and a spoken answer, each within a time limit. A failure doesn't fail the deploy; it

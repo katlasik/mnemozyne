@@ -147,16 +147,17 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
 | `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
 | `PUBLIC_URL`     | `http://localhost:5173` (the dev frontend); where players open the app. Links in mails (e-mail confirmation, password reset) start with it |
-| `WORKER`         | unset or empty = the game server; `whisper` or `judge` = a worker that answers the jobs on `WHISPER_JOBS_URL` or `JUDGE_JOBS_URL` (AWS, ADR 0004). On SIGTERM a worker finishes the jobs in hand and takes no more |
+| `WORKER`         | unset or empty = the game server; `whisper`, `judge` or `prepare` = a worker that answers the jobs on `WHISPER_JOBS_URL`, `JUDGE_JOBS_URL` or `PREPARE_JOBS_URL` (AWS, ADR 0004, 0030). On SIGTERM a worker finishes the jobs in hand and takes no more |
 | `WHISPER_JOBS_URL` | unset; on the server, the SQS queue that sends transcriptions to Whisper workers instead of running Whisper in the process |
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
+| `PREPARE_JOBS_URL` | unset = background jobs (spoken text prepared before the game) go to `JUDGE_JOBS_URL`; on the server, the SQS queue that sends them to prepare workers instead, so they don't share the judge workers' LLM with verdicts (needs `JUDGE_JOBS_URL`, ADR 0030) |
 | `DEPLOY_ENV`     | unset (required on the server with either job queue, and on workers); the environment, e.g. `test`. The server creates its own reply queue `mnemozyne-<env>-replies-<task id>` and deletes it on stop; workers reply only to queues with that prefix |
 | `TEXT_CACHE_TABLE` | unset = LLM text (spoken forms, explanations) is cached in memory until the server stops; on AWS, the DynamoDB table that keeps it (string partition key `key`, ADR 0008) |
 | `LOG_FORMAT`     | `text` (readable lines); `json` = one JSON object per line, for CloudWatch Logs Insights (test's ECS tasks, ADR 0027). Lines about an `/api/answer`, `/api/judge` or `/api/tts` request carry its request id (`span.req` in JSON), which its jobs take to the workers |
 | `ECS_CONTAINER_METADATA_URI_V4` | set by ECS; the server reads its task id there to name its reply queue (a random id outside ECS) |
 
 The queue settings and `TEXT_CACHE_TABLE` need a backend built with `--features aws`; other builds refuse them at
-startup. On the server, `OLLAMA_MODEL` names the judge workers' model too: it is part of the cache key.
+startup. On the server, `OLLAMA_MODEL` names the judge and prepare workers' model too: it is part of the cache key.
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.

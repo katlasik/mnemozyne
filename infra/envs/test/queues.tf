@@ -1,10 +1,11 @@
-# The job queues the app sends Whisper and judge work on (ADR 0004). The reply queues are created by the app tasks at
-# run time and are not managed here.
+# The job queues the app sends Whisper, judge and prepare work on (ADR 0004, 0030). The reply queues are created by
+# the app tasks at run time and are not managed here.
 
 locals {
-  workers = ["whisper", "judge"]
-  # Longer than the slowest job, a judge call that reads a whole prompt (WORKER_LLM_TIMEOUT in backend/src/main.rs,
-  # 600 s); the clock starts only when a worker takes a job, and the judge takes jobs only once its model is loaded
+  # prepare: the LLM jobs made in the background before a game, kept off the judge worker (ADR 0030)
+  workers = ["whisper", "judge", "prepare"]
+  # Longer than the slowest job, an LLM call that reads a whole prompt (WORKER_LLM_TIMEOUT in backend/src/main.rs,
+  # 600 s); the clock starts only when a worker takes a job, and an LLM worker takes jobs only once its model is loaded
   job_visibility_timeout = 660
   # The app gives up on a reply after 120 s, so older jobs are only warm-ups. Long enough for a cold worker to start.
   job_retention = 900

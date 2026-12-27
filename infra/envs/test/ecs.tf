@@ -1,5 +1,5 @@
-# Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API and Piper) and the Whisper and
-# judge workers, which scale between min_workers and max_workers on their job queues (scaling.tf, ADR 0004, 0020).
+# Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API and Piper) and the Whisper,
+# judge and prepare workers, which scale between min_workers and max_workers on their job queues (scaling.tf, ADR 0004, 0020).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
@@ -15,18 +15,21 @@ locals {
   # ADR 0009: the app task's size, for the API and Piper together
   app_cpu    = 1024
   app_memory = 2048
-  # ADR 0006, 0017: the workers' sizes, to be measured (architecture.md, "Open questions")
+  # ADR 0006, 0017, 0030: the workers' sizes, to be measured (architecture.md, "Open questions")
   worker_size = {
     whisper = { cpu = 4096, memory = 8192 }
     judge   = { cpu = 4096, memory = 16384 }
+    prepare = { cpu = 4096, memory = 16384 }
   }
+  # ADR 0030: the prepare worker runs the judge image (Ollama and the model) with WORKER=prepare
+  worker_image = { whisper = "whisper", judge = "judge", prepare = "judge" }
   # Fargate's longest stop timeout: a worker finishes the jobs in hand after the SIGTERM
   worker_stop_timeout = 120
   log_retention_days  = 7
   # The job queue setting each worker reads (backend/src/config.rs)
-  jobs_url_variable = { whisper = "WHISPER_JOBS_URL", judge = "JUDGE_JOBS_URL" }
+  jobs_url_variable = { whisper = "WHISPER_JOBS_URL", judge = "JUDGE_JOBS_URL", prepare = "PREPARE_JOBS_URL" }
   # One log group per task; Piper's lines go to the app task's, under their own stream prefix
-  container_log_group = { app = "app", piper = "app", whisper = "whisper", judge = "judge" }
+  container_log_group = { app = "app", piper = "app", whisper = "whisper", judge = "judge", prepare = "prepare" }
   log_configuration = {
     for container, group in local.container_log_group : container => {
       logDriver = "awslogs"
@@ -118,10 +121,12 @@ resource "aws_ecs_task_definition" "app" {
         { name = "LOG_FORMAT", value = "json" },
         { name = "WHISPER_JOBS_URL", value = aws_sqs_queue.jobs["whisper"].url },
         { name = "JUDGE_JOBS_URL", value = aws_sqs_queue.jobs["judge"].url },
+        # ADR 0030: what is prepared before a game goes to the prepare worker, not the judge worker
+        { name = "PREPARE_JOBS_URL", value = aws_sqs_queue.jobs["prepare"].url },
         { name = "TEXT_CACHE_TABLE", value = aws_dynamodb_table.text_cache.name },
         # ADR 0018: HTTPS only, and no JWT_SECRET, so logins end when the task is replaced
         { name = "COOKIE_SECURE", value = "true" },
-        # OLLAMA_MODEL is left at its default here and in the judge image: the text cache's keys name the model, so
+        # OLLAMA_MODEL is left at its default here and in the judge image (both LLM workers): the text cache's keys name the model, so
         # both must be the same (Dockerfile, target judge)
       ]
       # Only the password key of the secret RDS manages
@@ -155,14 +160,16 @@ resource "aws_ecs_task_definition" "worker" {
     cpu_architecture        = "ARM64"
   }
 
-  # WORKER and the model are set in the image
+  # The model is set in the image. The deploy keeps each container's image repository and changes only the tag.
   container_definitions = jsonencode([
     {
       name        = each.key
-      image       = "${data.aws_ecr_repository.image[each.key].repository_url}:${local.initial_image_tag}"
+      image       = "${data.aws_ecr_repository.image[local.worker_image[each.key]].repository_url}:${local.initial_image_tag}"
       essential   = true
       stopTimeout = local.worker_stop_timeout
       environment = [
+        # the image sets its own WORKER; the judge image also runs the prepare worker
+        { name = "WORKER", value = each.key },
         { name = "DEPLOY_ENV", value = local.env },
         { name = local.jobs_url_variable[each.key], value = aws_sqs_queue.jobs[each.key].url },
         { name = "LOG_FORMAT", value = "json" },

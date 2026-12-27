@@ -1,8 +1,9 @@
 //! Speech text prepared before it is needed (ADR 0022, 0023). A round's spoken texts depend only on its questions: the
 //! spoken form of each question, the sentence stating its correct answer and that sentence's spoken form. They are
 //! made in the background as soon as the round is picked, question by question in the round's order, one LLM call at
-//! a time and never while a verdict is waiting, and kept in the text cache. /api/tts then only reads the cache and
-//! never waits for the LLM, and a game starts once its first questions are prepared (`Preparer::ready`).
+//! a time, and kept in the text cache. When the LLM is shared with verdicts, never while a verdict is waiting; a
+//! worker of its own (ADR 0030) needn't wait. /api/tts then only reads the cache and never waits for the LLM, and a
+//! game starts once its first questions are prepared (`Preparer::ready`).
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -46,6 +47,8 @@ pub struct Preparer {
     steps_done: AtomicUsize,
     /// How many verdicts wait for the LLM. The workers take jobs in order, so preparing waits while any does.
     verdicts: watch::Sender<usize>,
+    /// Whether preparing shares the LLM with verdicts and so waits for them (`verdicts`).
+    yields_to_verdicts: bool,
 }
 
 /// Held while a verdict waits for the LLM (`Preparer::verdict`).
@@ -58,17 +61,24 @@ impl Drop for VerdictInFlight<'_> {
 }
 
 impl Default for Preparer {
+    /// One that shares the LLM with verdicts.
     fn default() -> Self {
+        Self::new(true)
+    }
+}
+
+impl Preparer {
+    /// `yields_to_verdicts`: the LLM that prepares also judges, so nothing is sent to it while a verdict waits.
+    pub fn new(yields_to_verdicts: bool) -> Self {
         Self {
             queue: Mutex::default(),
             added: Notify::new(),
             steps_done: AtomicUsize::new(0),
             verdicts: watch::Sender::new(0),
+            yields_to_verdicts,
         }
     }
-}
 
-impl Preparer {
     /// Queues a round's questions in their order, ahead of everything waiting: the newest round is the one a player
     /// is about to start, and earlier ones may have been abandoned (a reload, back to the start screen). When the queue
     /// is full, the texts queued last of the oldest rounds are dropped.
@@ -162,7 +172,8 @@ impl Preparer {
                 self.added.notified().await;
                 continue;
             };
-            if let Err(e) = self.prepare(&prep, judge, cache, &mut verdicts).await {
+            let wait_for = self.yields_to_verdicts.then_some(&mut verdicts);
+            if let Err(e) = self.prepare(&prep, judge, cache, wait_for).await {
                 tracing::warn!("cannot prepare {prep:?}: {e:#}");
             }
             self.lock().1.remove(&prep);
@@ -178,18 +189,18 @@ impl Preparer {
         prep: &Prep,
         judge: &dyn Judge,
         cache: &dyn TextCache,
-        verdicts: &mut watch::Receiver<usize>,
+        mut verdicts: Option<&mut watch::Receiver<usize>>,
     ) -> anyhow::Result<()> {
         match prep {
             Prep::Speech(text) => {
-                no_verdicts(verdicts).await;
+                no_verdicts(verdicts.as_deref_mut()).await;
                 speakable(judge, cache, text).await?;
             }
             Prep::Question(q) => {
-                no_verdicts(verdicts).await;
+                no_verdicts(verdicts.as_deref_mut()).await;
                 speakable(judge, cache, &q.question).await?;
                 self.step_done();
-                no_verdicts(verdicts).await;
+                no_verdicts(verdicts.as_deref_mut()).await;
                 let fact = explain_mistake(judge, cache, q).await?;
                 self.step_done();
                 // the frontend says the explanation, or the expected answer when there is none
@@ -199,7 +210,7 @@ impl Preparer {
                     vec![explanation(&fact, Grade::Wrong), explanation(&fact, Grade::TooGeneral)]
                 };
                 for text in spoken {
-                    no_verdicts(verdicts).await;
+                    no_verdicts(verdicts.as_deref_mut()).await;
                     speakable(judge, cache, &text).await?;
                     self.step_done();
                 }
@@ -209,10 +220,13 @@ impl Preparer {
     }
 }
 
-/// Waits until no verdict waits for the LLM: one sent then has only the call that follows ahead of it.
-async fn no_verdicts(verdicts: &mut watch::Receiver<usize>) {
-    // the sender lives in the `Preparer`, which outlives `run`
-    let _ = verdicts.wait_for(|n| *n == 0).await;
+/// Waits until no verdict waits for the LLM: one sent then has only the call that follows ahead of it. `None`: the
+/// LLM doesn't judge, so there is nothing to wait for.
+async fn no_verdicts(verdicts: Option<&mut watch::Receiver<usize>>) {
+    if let Some(verdicts) = verdicts {
+        // the sender lives in the `Preparer`, which outlives `run`
+        let _ = verdicts.wait_for(|n| *n == 0).await;
+    }
 }
 
 #[cfg(test)]
@@ -403,5 +417,14 @@ mod tests {
         .await
         .unwrap();
         worker.abort();
+    }
+
+    #[tokio::test]
+    async fn a_preparer_with_its_own_llm_does_not_wait_for_verdicts() {
+        let (preparer, judge, cache) = (Preparer::new(false), ScriptedJudge::default(), MemoryCache::default());
+        let _verdict = preparer.verdict();
+        preparer.add([Prep::Speech("Raz".into())]);
+        prepare_all(&preparer, &judge, &cache).await;
+        assert_eq!(judge.0.lock().unwrap().len(), 1);
     }
 }
