@@ -82,7 +82,9 @@ impl Jwt {
         match secret {
             Some(secret) => Jwt::new(secret.as_bytes()).context("check JWT_SECRET"),
             None => {
-                tracing::warn!("JWT_SECRET is not set — using a random secret; every login ends when the server restarts");
+                tracing::warn!(
+                    "JWT_SECRET is not set — using a random secret; every login ends when the server restarts"
+                );
                 Jwt::new(&rand::random::<[u8; GENERATED_SECRET_LEN]>())
             }
         }

@@ -7,7 +7,11 @@ use std::future::Future;
 
 use axum::{extract::Request, middleware::Next, response::Response};
 use tracing::{Instrument, Span};
-use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::{
+    filter::{LevelFilter, Targets},
+    layer::SubscriberExt,
+    util::SubscriberInitExt,
+};
 
 /// How the log lines look (LOG_FORMAT).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,8 +31,7 @@ tokio::task_local! {
 /// their debug output stays out of the log.
 pub fn init(format: LogFormat) {
     let filter = Targets::new().with_default(LevelFilter::WARN).with_target(env!("CARGO_CRATE_NAME"), LevelFilter::INFO);
-    let builder = tracing_subscriber::fmt().with_max_level(LevelFilter::INFO).with_target(false);
-    use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+    let builder = tracing_subscriber::fmt().with_target(false);
     match format {
         LogFormat::Text => builder.finish().with(filter).init(),
         LogFormat::Json => builder.json().flatten_event(true).with_span_list(false).finish().with(filter).init(),
