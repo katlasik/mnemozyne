@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 use tracing::{field::Empty, Instrument};
 
 use crate::{
-    logging,
+    logging::{self, JOB_LINE},
     services::{BoxFuture, Judge, JobQueue, Purpose, Received, SpeechToText},
 };
 
@@ -347,17 +347,18 @@ impl Worker {
                     prompt_time = Empty,
                     generation_time = Empty,
                 );
+                let worker = self.name();
                 let started = Instant::now();
                 let result = self.run(job.task).instrument(span.clone()).await;
                 let ran = logging::secs(started.elapsed());
                 let outcome = match result {
                     Ok(text) => {
-                        span.in_scope(|| tracing::info!(queued, ran, result = "ok", "job"));
+                        span.in_scope(|| tracing::info!(worker, queued, ran, result = "ok", "{JOB_LINE}"));
                         Outcome::Text(text)
                     }
                     Err(e) => {
                         let error = format!("{e:#}");
-                        span.in_scope(|| tracing::error!(queued, ran, result = "failed", error, "job"));
+                        span.in_scope(|| tracing::error!(worker, queued, ran, result = "failed", error, "{JOB_LINE}"));
                         Outcome::Error(error)
                     }
                 };
@@ -373,6 +374,11 @@ impl Worker {
         if let Err(e) = queue.delete(jobs, receipt).await {
             tracing::warn!("cannot delete a job: {e:#}");
         }
+    }
+
+    /// Which worker this is, the dimension of its job metrics (ADR 0027).
+    fn name(&self) -> &'static str {
+        if self.stt.is_some() { "whisper" } else { "judge" }
     }
 
     async fn run(&self, task: Task) -> anyhow::Result<String> {

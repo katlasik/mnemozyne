@@ -44,7 +44,7 @@ use tower_http::{
 use config::{Config, Mode};
 use jobs::{Dispatcher, QueuedJudge, QueuedStt, WarmUp, Worker};
 use llm::HttpLlm;
-use logging::{rounded, secs};
+use logging::{rounded, secs, ANSWER_LINE};
 use services::{Judge, Mailer, Purpose, SpeechToText, TextCache};
 use stt::{Transcriber, Whisper};
 
@@ -773,7 +773,7 @@ async fn answer_handler(
             explain = stages.explain.map(secs),
             total = secs(started.elapsed()),
             result,
-            "answer"
+            "{ANSWER_LINE}"
         )
     };
     let transcript = match state.stt.transcribe(audio, whisper_prompt(&q)).await {
