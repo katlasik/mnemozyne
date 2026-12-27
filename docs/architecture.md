@@ -21,7 +21,8 @@ correct-answer sentence.
 | **Piper** | Text to speech, with a Polish voice |
 | **Whisper** | Speech to text for the player's answer, with the `small` model ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)) |
 | **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
-| **Postgres** | The questions, added and edited on `/questions`; player accounts and their games; players' reports about questions ([0016](adr/0016-question-reports-in-postgres.md)) |
+| **Postgres** | The questions, added and edited on `/questions`; players (name, e-mail) and their games; players' reports about questions ([0016](adr/0016-question-reports-in-postgres.md)) |
+| **Accounts** | Sign-up, passwords, e-mail confirmation, password reset and login with Google: Amazon Cognito on AWS, in memory on one machine ([0031](adr/0031-accounts-in-cognito.md)) |
 
 The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
 server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
@@ -102,6 +103,7 @@ flowchart LR
 | **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
 | **CloudWatch logs and dashboard** | A log group each for the app task, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
+| **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0031](adr/0031-accounts-in-cognito.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
@@ -151,13 +153,13 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost. Anyone can play and browse the questions on `/questions`; adding, editing or deleting
-them needs a login, and anyone can register. The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
+them needs a login, and anyone can register with an e-mail address (confirmed with a code mailed by Cognito) or log
+in with Google ([0031](adr/0031-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
 replacement, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
 
 ### Questions
 
-The app starts with no questions; they are added by hand on `/questions` (logged in as `admin@mnemozyne.local` or
-any registered account) and kept in RDS, so they survive deploys
+The app starts with no questions; they are added by hand on `/questions` (logged in with any account) and kept in RDS, so they survive deploys
 ([0010](adr/0010-test-database-on-rds.md)).
 
 ## Build and deploy
