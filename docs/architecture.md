@@ -94,7 +94,7 @@ flowchart LR
 | **SQS job queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
-| **Whisper worker** | ECS service, 1..N tasks of 4 vCPU / 8 GB, one always running, model in the image | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md) |
+| **Whisper worker** | ECS service, 1..N tasks of 8 vCPU / 16 GB, one always running, model in the image; Whisper uses every core | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-worker-on-8-vcpu.md) |
 | **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
 | **CloudWatch logs and dashboard** | A log group each for the app task, Whisper and the judge; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
@@ -209,7 +209,8 @@ test's logs, ECS services, queues and alarms while debugging, and change nothing
   ([0018](adr/0018-accounts-on-test.md)).
 - **More than one app task**: possible since each task has its own reply queue
   ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)); test runs one, and scaling the app is a separate choice.
-- **Whisper worker size**: measure answer times and move to 2 vCPU if fast enough ([0006](adr/0006-whisper-on-the-server.md)).
+- **Whisper worker size**: 4 vCPU took 26 s per answer, so 8 vCPU now; measure again, and go to 16 vCPU if answers
+  still miss the 27 s ([0028](adr/0028-whisper-worker-on-8-vcpu.md)).
 - **Costs**: the estimates in the ADRs are not checked for `eu-north-1`.
 - **Custom domain**: needs an ACM certificate in `us-east-1`; check that the account's region lock allows it
   ([0011](adr/0011-entry-point-and-frontend.md)).

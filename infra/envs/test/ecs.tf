@@ -15,9 +15,9 @@ locals {
   # ADR 0009: the app task's size, for the API and Piper together
   app_cpu    = 1024
   app_memory = 2048
-  # ADR 0006, 0017: the workers' sizes, to be measured (architecture.md, "Open questions")
+  # ADR 0006, 0017, 0028: the workers' sizes (architecture.md, "Open questions"); 16 GB is Fargate's least for 8 vCPU
   worker_size = {
-    whisper = { cpu = 4096, memory = 8192 }
+    whisper = { cpu = 8192, memory = 16384 }
     judge   = { cpu = 4096, memory = 16384 }
   }
   # Fargate's longest stop timeout: a worker finishes the jobs in hand after the SIGTERM
