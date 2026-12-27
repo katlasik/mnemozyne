@@ -18,6 +18,7 @@ use axum::{
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use tracing::Instrument;
 
 use crate::{
     db::{self, Account, GameDetail, GameSummary, NewUserError, Recipient, UserLogin},
@@ -342,15 +343,18 @@ fn weak_password() -> Response {
     error_code(StatusCode::BAD_REQUEST, "weak_password")
 }
 
-/// Sends `mail` without making the request wait for it; a failure is only logged (the player can ask again).
-fn send_in_background(state: &Arc<AppState>, mail: Mail) {
+/// Sends `mail` to user `user_id` without making the request wait for it; a failure is only logged, by user id rather
+/// than address (the player can ask again).
+fn send_in_background(state: &Arc<AppState>, user_id: i64, mail: Mail) {
     let state = state.clone();
-    tokio::spawn(async move {
-        let to = mail.to.clone();
-        if let Err(e) = state.mailer.send(mail).await {
-            eprintln!("cannot send mail to {to}: {e:#}");
+    tokio::spawn(
+        async move {
+            if let Err(e) = state.mailer.send(mail).await {
+                tracing::error!("cannot send mail to user {user_id}: {e:#}");
+            }
         }
-    });
+        .in_current_span(),
+    );
 }
 
 /// The confirmation mail for `to`, with a link that works for `CONFIRMATION_LIFETIME_SECS` from `now`.
@@ -362,10 +366,10 @@ fn confirmation_mail(state: &AppState, to: &Recipient, now: i64) -> anyhow::Resu
 /// Signs and sends the confirmation mail to `to`.
 fn send_confirmation(state: &Arc<AppState>, to: &Recipient) -> Result<(), StatusCode> {
     let mail = confirmation_mail(state, to, chrono::Utc::now().timestamp()).map_err(|e| {
-        eprintln!("{e:#}");
+        tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    send_in_background(state, mail);
+    send_in_background(state, to.id, mail);
     Ok(())
 }
 
@@ -470,10 +474,10 @@ async fn forgot_password(State(state): State<Arc<AppState>>, Json(e): Json<Email
         return Ok(StatusCode::NO_CONTENT);
     };
     let mail = reset_mail(&state, &to, &hash, chrono::Utc::now().timestamp()).map_err(|e| {
-        eprintln!("{e:#}");
+        tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    send_in_background(&state, mail);
+    send_in_background(&state, to.id, mail);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -492,7 +496,7 @@ async fn reset_password(State(state): State<Arc<AppState>>, Json(r): Json<Passwo
         return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
     };
     let hash = blocking(move || hash_password(&r.password)).await?.map_err(|e| {
-        eprintln!("{e:#}");
+        tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     match db::reset_password_hash(&state.db, claims.reset, &stored, &hash).await.map_err(internal_error)? {

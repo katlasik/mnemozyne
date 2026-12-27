@@ -31,13 +31,14 @@ pub fn reset_password(to: &str, name: &str, link: &str) -> Mail {
     Mail { to: to.to_string(), subject: RESET_PASSWORD_SUBJECT.to_string(), body }
 }
 
-/// Prints every mail to the console instead of sending it, for local development: the link is in the log.
+/// Logs every mail instead of sending it, for local development and for test until SES is in place: the link is in the
+/// log, so this is the one place that logs a player's address at info level.
 pub struct LogMailer;
 
 impl Mailer for LogMailer {
     fn send(&self, mail: Mail) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
-            eprintln!("mail to {} (not sent, no mailer configured): {}\n{}", mail.to, mail.subject, mail.body);
+            tracing::info!("mail to {} (not sent, no mailer configured): {}\n{}", mail.to, mail.subject, mail.body);
             Ok(())
         })
     }
