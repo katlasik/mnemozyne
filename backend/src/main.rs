@@ -697,7 +697,46 @@ async fn judge_handler(
 ) -> Result<Json<JudgeResponse>, StatusCode> {
     let deadline = Instant::now() + ANSWER_DEADLINE;
     let q = find_question(&state, &req.id).await?;
-    Ok(Json(judge(&state, &q, &req.answer, deadline).await?))
+    Ok(Json(judge(&state, &q, &req.answer, deadline, &mut Stages::default()).await?))
+}
+
+/// How long each stage of an answer took, for its summary line (ADR 0027); `None` for a stage that didn't finish or
+/// wasn't needed.
+#[derive(Default)]
+struct Stages {
+    transcribe: Option<Duration>,
+    verdict: Option<Duration>,
+    explain: Option<Duration>,
+}
+
+/// Why an answer got no verdict. Both are 503 for the player; the summary line tells them apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Failure {
+    /// Whisper or the LLM failed.
+    Error,
+    /// No verdict by the deadline.
+    Deadline,
+}
+
+impl From<Failure> for StatusCode {
+    fn from(_: Failure) -> Self {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+/// The `result` field of an answer's summary line.
+fn answer_result(judged: &Result<JudgeResponse, Failure>) -> &'static str {
+    match judged {
+        Ok(verdict) if verdict.correct => "ok",
+        Ok(_) => "wrong",
+        Err(Failure::Error) => "error",
+        Err(Failure::Deadline) => "deadline",
+    }
+}
+
+/// Seconds rounded to milliseconds, for a log field.
+fn secs(d: Duration) -> f64 {
+    (d.as_secs_f64() * 1000.0).round() / 1000.0
 }
 
 /// Spoken answer: body is mono f32 little-endian PCM at 16 kHz. With `?game=<id>` and a logged-in
@@ -716,20 +755,37 @@ async fn answer_handler(
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
 
-    let (secs, rms) = (audio.len() as f32 / stt::SAMPLE_RATE as f32, stt::rms(&audio));
-    let transcript = state.stt.transcribe(audio, whisper_prompt(&q)).await.map_err(|e| {
-        tracing::error!("transcription failed: {e:#}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    let started = Instant::now();
+    let (audio_secs, rms) = (audio.len() as f64 / stt::SAMPLE_RATE as f64, stt::rms(&audio));
+    let mut stages = Stages::default();
+    // one summary line per answer, on failure too; what the player said stays out of the logs (ADR 0027)
+    let summary = |stages: &Stages, result: &str| {
+        tracing::info!(
+            q = %q.id,
+            question = %q.question,
+            audio = (audio_secs * 10.0).round() / 10.0,
+            rms = (f64::from(rms) * 1000.0).round() / 1000.0,
+            transcribe = stages.transcribe.map(secs),
+            verdict = stages.verdict.map(secs),
+            explain = stages.explain.map(secs),
+            total = secs(started.elapsed()),
+            result,
+            "answer"
+        )
+    };
+    let transcript = match state.stt.transcribe(audio, whisper_prompt(&q)).await {
+        Ok(transcript) => transcript,
+        Err(e) => {
+            tracing::error!("transcription failed: {e:#}");
+            summary(&stages, "error");
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    };
+    stages.transcribe = Some(started.elapsed());
 
-    let verdict = judge(&state, &q, &transcript, deadline).await?;
-    // one line per answer; what the player said stays out of the logs (ADR 0027)
-    tracing::info!(
-        "[{}] {} | expected: {} | {secs:.1} s, rms {rms:.3}",
-        if verdict.correct { "ok" } else { "wrong" },
-        q.question,
-        q.answer
-    );
+    let judged = judge(&state, &q, &transcript, deadline, &mut stages).await;
+    summary(&stages, answer_result(&judged));
+    let verdict = judged?;
     if let (Some(auth::AuthUser(user_id)), Some(game_id)) = (user, query.game) {
         // the player still gets the verdict when saving fails
         match db::save_answer(&state.db, user_id, game_id, &q, &transcript, verdict.correct).await {
@@ -781,13 +837,14 @@ fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
 }
 
 /// The judge is the LLM only — if it is unreachable or gives no verdict by `deadline` the answer cannot be judged
-/// (503).
+/// (503). Puts the time the verdict and the correct-answer sentence took into `stages`.
 async fn judge(
     state: &Arc<AppState>,
     q: &Question,
     answer: &str,
     deadline: Instant,
-) -> Result<JudgeResponse, StatusCode> {
+    stages: &mut Stages,
+) -> Result<JudgeResponse, Failure> {
     let grade = if answer.trim().is_empty() {
         Grade::Wrong
     } else {
@@ -798,15 +855,18 @@ async fn judge(
                 ask_judge(state.judge.as_ref(), &q, &answer).await
             }
         };
-        match in_background_until(deadline, verdict).await {
+        let started = Instant::now();
+        let verdict = in_background_until(deadline, verdict).await;
+        stages.verdict = verdict.is_some().then(|| started.elapsed());
+        match verdict {
             Some(Ok(grade)) => grade,
             Some(Err(e)) => {
                 tracing::error!("LLM unavailable: {e:#}");
-                return Err(StatusCode::SERVICE_UNAVAILABLE);
+                return Err(Failure::Error);
             }
             None => {
                 tracing::warn!("no verdict within {ANSWER_DEADLINE:?} of the request");
-                return Err(StatusCode::SERVICE_UNAVAILABLE);
+                return Err(Failure::Deadline);
             }
         }
     };
@@ -821,7 +881,10 @@ async fn judge(
                 explain_mistake(state.judge.as_ref(), state.text_cache.as_ref(), &q).await
             }
         };
-        match in_background_until(deadline, fact).await {
+        let started = Instant::now();
+        let fact = in_background_until(deadline, fact).await;
+        stages.explain = fact.is_some().then(|| started.elapsed());
+        match fact {
             Some(Ok(fact)) => Some(explanation(&fact, grade)).filter(|t| !t.is_empty()),
             Some(Err(e)) => {
                 tracing::warn!("explanation failed: {e:#}");
@@ -1165,6 +1228,22 @@ mod tests {
             serde_json::from_str(r#"{"names": [{"word": "Canberra", "spoken": "Kanberra"}], "text": "To Kanberra."}"#)
                 .unwrap();
         assert_eq!(speech.text, "To Kanberra.");
+    }
+
+    #[test]
+    fn answer_result_tells_wrong_answers_from_missed_deadlines_and_errors() {
+        let verdict = |correct| Ok(JudgeResponse { correct, expected: String::new(), explanation: None });
+        assert_eq!(answer_result(&verdict(true)), "ok");
+        assert_eq!(answer_result(&verdict(false)), "wrong");
+        assert_eq!(answer_result(&Err(Failure::Deadline)), "deadline");
+        assert_eq!(answer_result(&Err(Failure::Error)), "error");
+        assert_eq!(StatusCode::from(Failure::Deadline), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[test]
+    fn secs_rounds_to_milliseconds() {
+        assert_eq!(secs(Duration::from_micros(3_456_789)), 3.457);
+        assert_eq!(secs(Duration::ZERO), 0.0);
     }
 
     /// A `Judge` that answers every prompt with the same reply.
