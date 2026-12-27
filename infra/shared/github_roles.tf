@@ -228,6 +228,12 @@ resource "aws_iam_role_policy" "github_bot_read" {
         Action   = ["cloudwatch:DescribeAlarms"]
         Resource = "arn:aws:cloudwatch:${local.region}:${local.account_id}:alarm:${local.test_prefix}-*"
       },
+      {
+        # Test's dashboard of answer and job times (ADR 0027); dashboards are global, so no region
+        Effect   = "Allow"
+        Action   = ["cloudwatch:GetDashboard"]
+        Resource = "arn:aws:cloudwatch::${local.account_id}:dashboard/${local.test_prefix}*"
+      },
     ]
   })
 }
