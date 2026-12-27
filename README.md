@@ -157,7 +157,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `ECS_CONTAINER_METADATA_URI_V4` | set by ECS; the server reads its task id there to name its reply queue (a random id outside ECS) |
 
 The queue settings and `TEXT_CACHE_TABLE` need a backend built with `--features aws`; other builds refuse them at
-startup. On the server, `OLLAMA_MODEL` names the judge workers' model too: it is part of the cache key.
+startup. On the server, `OLLAMA_MODEL` names the judge and prepare workers' model too: it is part of the cache key.
 
 All variables are read once at startup by `backend/src/config.rs`; a bad value stops the server with one error
 listing every bad variable.
