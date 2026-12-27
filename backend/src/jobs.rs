@@ -284,6 +284,8 @@ impl WarmUp {
 
 /// Takes jobs from a queue and answers them with what it was given; a job it has nothing for gets an error reply.
 pub struct Worker {
+    /// Which worker this is (`whisper`, `judge`, `prepare`), the dimension of its job metrics (ADR 0027).
+    pub name: &'static str,
     pub stt: Option<Box<dyn SpeechToText>>,
     pub judge: Option<Box<dyn Judge>>,
     /// Replies go only to queues whose name starts with this, the environment's reply prefix (ADR 0004).
@@ -347,7 +349,7 @@ impl Worker {
                     prompt_time = Empty,
                     generation_time = Empty,
                 );
-                let worker = self.name();
+                let worker = self.name;
                 let started = Instant::now();
                 let result = self.run(job.task).instrument(span.clone()).await;
                 let ran = logging::secs(started.elapsed());
@@ -374,11 +376,6 @@ impl Worker {
         if let Err(e) = queue.delete(jobs, receipt).await {
             tracing::warn!("cannot delete a job: {e:#}");
         }
-    }
-
-    /// Which worker this is, the dimension of its job metrics (ADR 0027).
-    fn name(&self) -> &'static str {
-        if self.stt.is_some() { "whisper" } else { "judge" }
     }
 
     async fn run(&self, task: Task) -> anyhow::Result<String> {
@@ -508,7 +505,8 @@ mod tests {
     }
 
     fn echo_worker() -> Worker {
-        Worker { stt: None, judge: Some(Box::new(EchoJudge)), reply_prefix: PREFIX.into(), jobs_at_once: 1 }
+        let judge: Option<Box<dyn Judge>> = Some(Box::new(EchoJudge));
+        Worker { name: "judge", stt: None, judge, reply_prefix: PREFIX.into(), jobs_at_once: 1 }
     }
 
     /// A server side and one worker with `worker`'s services, sharing in-memory queues.

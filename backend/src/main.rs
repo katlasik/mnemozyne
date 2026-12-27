@@ -84,15 +84,15 @@ pub const ADMIN_MAX_TOKENS: u32 = 1024;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
-/// Jobs the judge worker answers at once (ADR 0026): the server sends at most one preparation job at a time, so a
-/// verdict always finds a free slot instead of waiting behind a speech rewrite. Within Ollama's OLLAMA_NUM_PARALLEL.
+/// Jobs an LLM worker answers at once (ADR 0026): the server sends at most one preparation job at a time, so a verdict
+/// always finds a free slot instead of waiting behind a speech rewrite. Within Ollama's OLLAMA_NUM_PARALLEL.
 const JUDGE_JOBS_AT_ONCE: usize = 2;
 /// The Whisper worker transcribes one recording at a time (its model is behind a lock), leaving the rest to others.
 const WHISPER_JOBS_AT_ONCE: usize = 1;
-/// The judge worker's limit for one Ollama call during a job. Shorter than the job queue's visibility timeout
+/// An LLM worker's limit for one Ollama call during a job. Shorter than the job queue's visibility timeout
 /// (infra/envs/test/queues.tf), so a job is never taken twice.
 const WORKER_LLM_TIMEOUT: Duration = Duration::from_secs(600);
-/// The judge worker's limit for one Ollama call while it reads the prompts at start (`warm_up_prompts`), before it
+/// An LLM worker's limit for one Ollama call while it reads the prompts at start (`warm_up_prompts`), before it
 /// takes jobs. On the worker's 4 CPU cores Ollama slows down as a prompt grows: the speech prompt (~4.7k tokens) takes
 /// about 10 min, longer than WORKER_LLM_TIMEOUT, and a prompt cut off by a timeout is not kept for later calls.
 const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -100,9 +100,9 @@ const WORKER_WARM_UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// for the LLM before that, so the player gets the app's answer instead of the gateway's 504: an answer must be judged
 /// within ANSWER_DEADLINE of the request. Speech never waits for the LLM (`tts_handler`).
 const ANSWER_DEADLINE: Duration = Duration::from_secs(27);
-/// How long the app waits for the judge worker's reply to a background job (`prepare`): longer than a worker takes
-/// to read the prompts at start and then do one job, so a background job is never given up while the worker still
-/// has it. Each one given up would stay in the queue, ahead of later verdicts.
+/// How long the app waits for an LLM worker's reply to a background job (`prepare`): longer than a worker takes to
+/// read the prompts at start and then do one job, so a background job is never given up while the worker still has
+/// it. Each one given up would stay in the queue, ahead of later jobs.
 const BACKGROUND_JOB_TIMEOUT: Duration = Duration::from_secs(45 * 60);
 const _: () =
     assert!(BACKGROUND_JOB_TIMEOUT.as_secs() > WORKER_WARM_UP_TIMEOUT.as_secs() + WORKER_LLM_TIMEOUT.as_secs());
@@ -165,7 +165,7 @@ struct AppState {
     mailer: Box<dyn Mailer>,
     /// Where players open the app (PUBLIC_URL); links in mails start with it.
     public_url: String,
-    /// Set once the LLM answered the warm-up question (`warm_up_judge`), or at once when judging is queued.
+    /// Set once the LLM answered the warm-up question (`wait_for_llm`), or at once when judging is queued.
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
     warm_up: Option<Arc<WarmUp>>,
@@ -282,7 +282,7 @@ async fn main() -> anyhow::Result<()> {
         _ => None,
     };
     let warm_up = dispatcher.as_ref().map(|dispatcher| {
-        let jobs = [&queues.whisper_jobs, &queues.judge_jobs].into_iter().flatten().cloned().collect();
+        let jobs = [&queues.whisper_jobs, &queues.judge_jobs, &queues.prepare_jobs].into_iter().flatten().cloned().collect();
         WarmUp::new(dispatcher.clone(), jobs)
     });
     let (stt, whisper): (Box<dyn SpeechToText>, _) = match (queues.whisper_jobs, &dispatcher) {
@@ -291,15 +291,18 @@ async fn main() -> anyhow::Result<()> {
         }
         _ => (Box::new(local_whisper(&config.whisper_model, config.whisper_beam)?), config.whisper_model),
     };
-    // the background judge prepares speech (`prepare`); on one machine it is the game's judge
+    // the background judge prepares speech (`prepare`): on the prepare workers when they have a queue (ADR 0030), else
+    // on the judge workers; on one machine it is the game's judge
+    let own_prepare_queue = queues.prepare_jobs.is_some();
     let (judge, background_judge): (Box<dyn Judge>, Option<Box<dyn Judge>>) = match (queues.judge_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
             let model = config.llm.model().to_string();
-            let queued = |timeout| {
+            let queued = |jobs: &String, timeout| {
                 let (dispatcher, jobs, model) = (dispatcher.clone(), jobs.clone(), model.clone());
                 QueuedJudge { dispatcher, jobs, model, timeout }
             };
-            (Box::new(queued(None)), Some(Box::new(queued(Some(BACKGROUND_JOB_TIMEOUT)))))
+            let background_jobs = queues.prepare_jobs.as_ref().unwrap_or(&jobs);
+            (Box::new(queued(&jobs, None)), Some(Box::new(queued(background_jobs, Some(BACKGROUND_JOB_TIMEOUT)))))
         }
         _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), None),
     };
@@ -319,7 +322,8 @@ async fn main() -> anyhow::Result<()> {
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
         warm_up,
-        preparer: prepare::Preparer::default(),
+        // with a worker of its own, preparing doesn't compete with verdicts for the LLM
+        preparer: prepare::Preparer::new(!own_prepare_queue),
     });
     {
         let state = state.clone();
@@ -354,7 +358,7 @@ async fn main() -> anyhow::Result<()> {
     if !queued_judge {
         let state = state.clone();
         tokio::spawn(async move {
-            warm_up_judge(state.judge.as_ref()).await;
+            wait_for_llm(state.judge.as_ref(), Purpose::Verdict).await;
             state.llm_ready.store(true, Ordering::Relaxed);
         });
     }
@@ -413,28 +417,32 @@ async fn stop_requested() {
     }
 }
 
-/// Worker mode (ADR 0005): answers the jobs on one queue with the services the server uses on one machine. The judge
-/// worker takes jobs only once its model is loaded and each prompt has been read once (`warm_up_prompts`), so a job's
-/// visibility timeout never covers the model loading and jobs reuse the prompts' processed beginnings.
+/// Worker mode (ADR 0005): answers the jobs on one queue with the services the server uses on one machine. An LLM
+/// worker takes jobs only once its model is loaded and each prompt it serves has been read once (`warm_up_prompts`),
+/// so a job's visibility timeout never covers the model loading and jobs reuse the prompts' processed beginnings.
+/// The judge worker serves the verdict and fact prompts, the prepare worker the fact and speech prompts (ADR 0030).
 async fn work(config: Config) -> anyhow::Result<()> {
     let queues = config.queues;
     let reply_prefix = queues.reply_prefix().context("the environment (DEPLOY_ENV) is not set")?;
-    let (worker, jobs) = match config.mode {
+    let (prompts, jobs, name): (&[Purpose], _, _) = match config.mode {
         Mode::WhisperWorker => {
             let stt = local_whisper(&config.whisper_model, config.whisper_beam)?;
             let jobs_at_once = WHISPER_JOBS_AT_ONCE;
-            let worker = Worker { stt: Some(Box::new(stt)), judge: None, reply_prefix, jobs_at_once };
-            (worker, queues.whisper_jobs)
+            let worker = Worker { name: "whisper", stt: Some(Box::new(stt)), judge: None, reply_prefix, jobs_at_once };
+            return serve(worker, queues.whisper_jobs).await;
         }
-        _ => {
-            let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
-            warm_up_judge(&judge).await;
-            warm_up_prompts(&HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm)).await;
-            let jobs_at_once = JUDGE_JOBS_AT_ONCE;
-            let worker = Worker { stt: None, judge: Some(Box::new(judge)), reply_prefix, jobs_at_once };
-            (worker, queues.judge_jobs)
-        }
+        Mode::PrepareWorker => (&[Purpose::Fact, Purpose::Speech], queues.prepare_jobs, "prepare"),
+        _ => (&[Purpose::Verdict, Purpose::Fact], queues.judge_jobs, "judge"),
     };
+    let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
+    wait_for_llm(&judge, prompts[0]).await;
+    warm_up_prompts(&HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm), &prompts[1..]).await;
+    let jobs_at_once = JUDGE_JOBS_AT_ONCE;
+    serve(Worker { name, stt: None, judge: Some(Box::new(judge)), reply_prefix, jobs_at_once }, jobs).await
+}
+
+/// Answers the jobs on `jobs` until SIGTERM, then finishes the ones in hand.
+async fn serve(worker: Worker, jobs: Option<String>) -> anyhow::Result<()> {
     let jobs = jobs.context("the worker's job queue is not set")?;
     let queue = jobs::connect().await?;
     tracing::info!("Mnemozyne worker: taking jobs from {jobs}");
@@ -603,13 +611,12 @@ fn probe_question() -> Question {
     Question { id: String::new(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() }
 }
 
-/// Asks the judge a warm-up question until the LLM answers (loading its model on the way).
-/// Only the first failure is logged, so a stopped Ollama does not flood the log.
-async fn warm_up_judge(judge: &dyn Judge) {
-    let probe = probe_question();
+/// Sends the `purpose` prompt for the warm-up question until the LLM answers (loading its model on the way), which
+/// also has it read that prompt. Only the first failure is logged, so a stopped Ollama does not flood the log.
+async fn wait_for_llm(judge: &dyn Judge, purpose: Purpose) {
     for attempt in 1.. {
-        match ask_judge(judge, &probe, "cztery").await {
-            Ok(_) => {
+        match read_prompt(judge, purpose).await {
+            Ok(()) => {
                 tracing::info!("LLM ready (model {})", judge.model());
                 return;
             }
@@ -620,22 +627,38 @@ async fn warm_up_judge(judge: &dyn Judge) {
     }
 }
 
-/// Has the LLM read the fact and speech prompts once (the judge prompt was read by `warm_up_judge`). Ollama keeps
+/// Has the LLM read each of the `purposes`' prompts once (the first prompt was read by `wait_for_llm`). Ollama keeps
 /// what it has processed of a prompt and reads only the part after what a new prompt shares with an earlier one;
 /// every prompt begins with its fixed instructions and ends with the text, so later calls process little more than
 /// the text. A failure is only logged: the first real call then reads the whole prompt.
-async fn warm_up_prompts(judge: &dyn Judge) {
-    let probe = probe_question();
+async fn warm_up_prompts(judge: &dyn Judge, purposes: &[Purpose]) {
     let started = std::time::Instant::now();
-    let schema = string_schema("sentence");
-    if let Err(e) = llm_json::<Sentence>(judge, Purpose::Fact, &fact_prompt(&probe), schema, FACT_MAX_TOKENS).await {
-        tracing::warn!("fact prompt warm-up failed: {e:#}");
-    }
-    let (prompt, max_tokens) = (speakable_prompt(&probe.question), speakable_max_tokens(&probe.question));
-    if let Err(e) = llm_json::<Speakable>(judge, Purpose::Speech, &prompt, speakable_schema(), max_tokens).await {
-        tracing::warn!("speech prompt warm-up failed: {e:#}");
+    for &purpose in purposes {
+        if let Err(e) = read_prompt(judge, purpose).await {
+            tracing::warn!("{} prompt warm-up failed: {e:#}", purpose.as_str());
+        }
     }
     tracing::info!("prompts read in {:?}", started.elapsed());
+}
+
+/// One call with the `purpose` prompt about the warm-up question. Only the game's prompts can be warmed up.
+async fn read_prompt(judge: &dyn Judge, purpose: Purpose) -> anyhow::Result<()> {
+    let probe = probe_question();
+    match purpose {
+        Purpose::Verdict => {
+            ask_judge(judge, &probe, &probe.answer).await?;
+        }
+        Purpose::Fact => {
+            let schema = string_schema("sentence");
+            llm_json::<Sentence>(judge, purpose, &fact_prompt(&probe), schema, FACT_MAX_TOKENS).await?;
+        }
+        Purpose::Speech => {
+            let (prompt, max_tokens) = (speakable_prompt(&probe.question), speakable_max_tokens(&probe.question));
+            llm_json::<Speakable>(judge, purpose, &prompt, speakable_schema(), max_tokens).await?;
+        }
+        other => anyhow::bail!("no warm-up for the {} prompt", other.as_str()),
+    }
+    Ok(())
 }
 
 /// 404 when the question is gone (e.g. deleted on the questions page mid-round).
