@@ -77,7 +77,7 @@ jobs:
       # in this step's log.
       - uses: dflook/terraform-apply@c2d5b9ce3fefcaefa4bbd484691457ad7842b4a3
         env:
-          # Finds the plan reviewed on the merged PR's comment to compare against
+          # On a push, finds the plan reviewed on the merged PR's comment to compare against
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           path: infra/${{ matrix.root }}
