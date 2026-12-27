@@ -3,7 +3,7 @@
 //! gets a request id: every line logged while it is handled carries it (`span.req` in JSON), and the jobs it sends
 //! take it along to the workers (`jobs::Job::req`).
 
-use std::future::Future;
+use std::{future::Future, time::Duration};
 
 use axum::{extract::Request, middleware::Next, response::Response};
 use tracing::{Instrument, Span};
@@ -65,6 +65,17 @@ pub fn in_this_request<T>(work: impl Future<Output = T>) -> impl Future<Output =
     in_request(current_request(), work.instrument(Span::current()))
 }
 
+/// Seconds rounded to milliseconds, for a log field.
+pub fn secs(d: Duration) -> f64 {
+    rounded(d.as_secs_f64(), 3)
+}
+
+/// `x` rounded to `decimals` places, so a log field doesn't show float noise (`3.4000001`).
+pub fn rounded(x: f64, decimals: i32) -> f64 {
+    let scale = 10f64.powi(decimals);
+    (x * scale).round() / scale
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,6 +89,13 @@ mod tests {
     async fn a_spawned_task_keeps_the_request_id() {
         let spawned = in_request("abc".into(), async { tokio::spawn(in_this_request(async { current_request() })).await });
         assert_eq!(spawned.await.unwrap(), "abc");
+    }
+
+    #[test]
+    fn secs_rounds_to_milliseconds() {
+        assert_eq!(secs(Duration::from_micros(3_456_789)), 3.457);
+        assert_eq!(secs(Duration::ZERO), 0.0);
+        assert_eq!(rounded(3.449_999, 1), 3.4);
     }
 
     #[test]

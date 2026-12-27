@@ -1,7 +1,9 @@
 //! The replaceable services the game reaches through traits (ADR 0005): configuration picks the implementation, and
 //! game code never sees whisper.cpp or an HTTP client. On one machine they run in or next to the server.
 
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, time::SystemTime};
+
+use serde::{Deserialize, Serialize};
 
 /// A future the traits return, so they can be used as `dyn` objects behind `Arc`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -12,12 +14,47 @@ pub trait SpeechToText: Send + Sync {
     fn transcribe(&self, audio: Vec<f32>, hint: String) -> BoxFuture<'_, anyhow::Result<String>>;
 }
 
+/// What an LLM call is for, so the judge worker's line for the job says which kind it was (ADR 0027).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    /// Judging a player's answer.
+    Verdict,
+    /// The sentence stating the correct answer.
+    Fact,
+    /// Rewriting a line into the words to say.
+    Speech,
+    /// Suggesting tags for questions (questions page).
+    Tags,
+    /// Checking a question draft (questions page).
+    Check,
+    /// Suggesting rephrasings of a question draft (questions page).
+    Rephrase,
+    /// A job from a server that doesn't say.
+    #[default]
+    Unknown,
+}
+
+impl Purpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Verdict => "verdict",
+            Self::Fact => "fact",
+            Self::Speech => "speech",
+            Self::Tags => "tags",
+            Self::Check => "check",
+            Self::Rephrase => "rephrase",
+            Self::Unknown => "llm",
+        }
+    }
+}
+
 /// The LLM: judges answers, rewrites lines for speech and writes explanations (ADR 0002, 0007).
 pub trait Judge: Send + Sync {
     /// One chat turn with `prompt` whose reply is constrained to the JSON `schema`; returns the reply as it came.
     /// A reply longer than `max_tokens` is an error, so a model stuck repeating itself can't hold the judge worker
     /// for minutes.
-    fn complete(&self, prompt: String, schema: serde_json::Value, max_tokens: u32)
+    fn complete(&self, purpose: Purpose, prompt: String, schema: serde_json::Value, max_tokens: u32)
         -> BoxFuture<'_, anyhow::Result<String>>;
 
     /// The model's name, for logs.
@@ -28,6 +65,8 @@ pub trait Judge: Send + Sync {
 pub struct Received {
     pub body: String,
     pub receipt: String,
+    /// When it was sent, for how long it waited in the queue; `None` when the queue doesn't say.
+    pub sent_at: Option<SystemTime>,
 }
 
 /// Queues that carry Whisper and judge jobs and their replies (ADR 0004): SQS on AWS, in memory in tests. A queue is
