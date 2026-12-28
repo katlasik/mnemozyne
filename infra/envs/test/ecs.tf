@@ -20,9 +20,10 @@ locals {
   piper_port   = 5005
   piper_cpu    = 1024
   piper_memory = 2048
-  # ADR 0006, 0017, 0030: the workers' sizes, to be measured (architecture.md, "Open questions")
+  # ADR 0017, 0030, 0032: the workers' sizes, to be measured (architecture.md, "Open questions"). 16 GB is Fargate's
+  # smallest memory for 8 vCPU.
   worker_size = {
-    whisper = { cpu = 4096, memory = 8192 }
+    whisper = { cpu = 8192, memory = 16384 }
     judge   = { cpu = 4096, memory = 16384 }
     prepare = { cpu = 4096, memory = 16384 }
   }
