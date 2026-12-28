@@ -20,6 +20,8 @@ pub struct Transcriber {
     // whisper.cpp state is not reentrant; requests are serialized through this lock
     state: Mutex<WhisperState>,
     beam_size: i32,
+    // whisper.cpp uses at most 4 threads unless told otherwise, which leaves a bigger worker's other vCPUs idle
+    threads: i32,
 }
 
 impl Transcriber {
@@ -27,7 +29,9 @@ impl Transcriber {
         let ctx = WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
             .with_context(|| format!("cannot load whisper model {model_path}"))?;
         let state = ctx.create_state().context("cannot create whisper state")?;
-        Ok(Self { state: Mutex::new(state), beam_size })
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let threads = i32::try_from(threads).context("too many CPU cores for whisper")?;
+        Ok(Self { state: Mutex::new(state), beam_size, threads })
     }
 
     /// Runs one throwaway inference so GPU kernels are compiled before the first real answer.
@@ -63,6 +67,7 @@ impl Transcriber {
             SamplingStrategy::Greedy { best_of: 1 }
         };
         let mut params = FullParams::new(strategy);
+        params.set_n_threads(self.threads);
         params.set_language(Some("pl"));
         params.set_initial_prompt(hint);
         params.set_no_context(true);

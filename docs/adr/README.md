@@ -37,7 +37,8 @@ the git history.
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
 | [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md)) |
 | [0027](0027-structured-logging-and-request-tracing.md) | Structured logging: `tracing` with JSON on AWS, a request id from the app through the workers, metrics from the log lines | Accepted |
-| [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted |
+| [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted (amended by [0032](0032-whisper-worker-on-8-vcpu.md)) |
 | [0029](0029-smoke-test-in-github-actions.md) | Smoke test of test in GitHub Actions, after every deploy and hourly | Accepted |
 | [0030](0030-separate-worker-for-speech-preparation.md) | A separate worker prepares spoken text; the judge worker only judges | Accepted |
 | [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
+| [0032](0032-whisper-worker-on-8-vcpu.md) | The Whisper worker runs on 8 vCPU and uses all of them | Accepted |
