@@ -1,13 +1,10 @@
-//! Accounts and saved games: JWT in a cookie, password hashing, the user extractor and the
-//! e-mail confirmation, password reset, `/api/auth/*`, `/api/me`, `/api/account*`, `/api/profile` and `/api/games*` routes.
+//! Accounts and saved games: JWT in a cookie, the user extractor, and the `/api/auth/*`, `/api/me`, `/api/account*`,
+//! `/api/profile` and `/api/games*` routes. Passwords and the mailed codes are the account service's (`Accounts`,
+//! ADR 0035); the app keeps the player's name and games and its own login cookie.
 
-use std::{sync::Arc, sync::OnceLock};
+use std::sync::Arc;
 
-use anyhow::{anyhow, Context};
-use argon2::{
-    password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
-    Argon2,
-};
+use anyhow::Context;
 use axum::{
     async_trait,
     extract::{FromRequestParts, Path, State},
@@ -17,13 +14,12 @@ use axum::{
     Json, Router,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use tracing::Instrument;
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::{self, Account, GameDetail, GameSummary, NewUserError, Recipient, UserLogin},
+    db::{self, Account, GameDetail, GameSummary, NewUserError},
     internal_error,
-    mail::{self, Mail},
+    services::Refusal,
     AppState,
 };
 
@@ -31,17 +27,12 @@ use crate::{
 const COOKIE_NAME: &str = "mnemozyne_token";
 /// How long a token (and its cookie) is valid; the player logs in again after that.
 const TOKEN_LIFETIME_SECS: i64 = 2 * 60 * 60;
-const MAX_NAME_CHARS: usize = 50;
+/// The longest player name, in characters.
+pub const MAX_NAME_CHARS: usize = 50;
 /// The longest address SMTP allows.
 const MAX_EMAIL_CHARS: usize = 254;
+/// Cognito's password policy asks for the same length (`infra/envs/test/accounts.tf`).
 const MIN_PASSWORD_CHARS: usize = 8;
-/// How long the link in a confirmation mail works.
-const CONFIRMATION_LIFETIME_SECS: i64 = 24 * 60 * 60;
-/// How long the link in a password reset mail works.
-const RESET_LIFETIME_SECS: i64 = 60 * 60;
-/// The shortest time between two mails to one account, so nobody can flood a mailbox through the app. The login
-/// page names it (`MAIL_GAP_MINUTES` in `LoginPage.tsx`); change both together.
-const MAIL_GAP_SECS: i64 = 5 * 60;
 /// Bytes of the secret generated when JWT_SECRET is unset.
 const GENERATED_SECRET_LEN: usize = 32;
 
@@ -79,25 +70,6 @@ struct Claims {
     exp: i64,
 }
 
-/// The token in a confirmation link. Its field differs from `Claims`, so it can't be used as a login token.
-#[derive(Serialize, Deserialize)]
-struct ConfirmationClaims {
-    /// The id of the user whose address it confirms.
-    confirm: i64,
-    exp: i64,
-}
-
-/// The token in a password reset link. `salt` is the salt of the password hash it was made for: a new password gets
-/// a new salt, so the link stops working once it is used or the password changes another way. Unlike the hash
-/// itself, the salt tells nothing about the password.
-#[derive(Serialize, Deserialize)]
-struct ResetClaims {
-    /// The id of the user whose password it resets.
-    reset: i64,
-    salt: String,
-    exp: i64,
-}
-
 impl Jwt {
     pub fn new(secret: &[u8]) -> anyhow::Result<Self> {
         let mut validation = Validation::new(Algorithm::HS256);
@@ -128,23 +100,13 @@ impl Jwt {
     }
 
     fn issue_at(&self, user_id: i64, now: i64) -> anyhow::Result<String> {
-        self.sign(&Claims { uid: user_id, exp: now + TOKEN_LIFETIME_SECS })
+        let claims = Claims { uid: user_id, exp: now + TOKEN_LIFETIME_SECS };
+        jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &self.encoding).context("cannot sign token")
     }
 
     /// The user id in a valid, unexpired token.
     pub fn verify(&self, token: &str) -> Option<i64> {
-        self.check::<Claims>(token).map(|c| c.uid)
-    }
-
-    /// A token carrying `claims`, which must have an `exp`. Different kinds of token use claim structs with
-    /// different required fields, so one kind never decodes as another.
-    pub fn sign<T: Serialize>(&self, claims: &T) -> anyhow::Result<String> {
-        jsonwebtoken::encode(&Header::new(Algorithm::HS256), claims, &self.encoding).context("cannot sign token")
-    }
-
-    /// The claims of a valid, unexpired token of this kind.
-    pub fn check<T: DeserializeOwned>(&self, token: &str) -> Option<T> {
-        jsonwebtoken::decode::<T>(token, &self.decoding, &self.validation).ok().map(|t| t.claims)
+        jsonwebtoken::decode::<Claims>(token, &self.decoding, &self.validation).ok().map(|t| t.claims.uid)
     }
 }
 
@@ -164,7 +126,7 @@ fn cleared_cookie(secure: bool) -> String {
 }
 
 /// The non-empty value of the cookie `name` from the request's `Cookie` header(s).
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -194,35 +156,6 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
     }
 }
 
-/// PHC string of `password` with a random salt.
-fn hash_password(password: &str) -> anyhow::Result<String> {
-    Ok(Argon2::default().hash_password(password.as_bytes()).map_err(|e| anyhow!("cannot hash password: {e}"))?.to_string())
-}
-
-/// False also when `hash` is not a valid PHC string.
-fn verify_password(password: &str, hash: &str) -> bool {
-    PasswordHash::new(hash).is_ok_and(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
-}
-
-/// The salt of a PHC string; `None` when it is not one.
-fn hash_salt(hash: &str) -> Option<String> {
-    PasswordHash::new(hash).ok()?.salt.map(|salt| salt.to_string())
-}
-
-/// A hash checked when the e-mail is unknown, so that a login takes as long as with a wrong password.
-fn dummy_hash() -> &'static str {
-    static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| hash_password("dummy password").unwrap_or_default())
-}
-
-/// Argon2 is deliberately slow; keep it off the async workers.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, StatusCode> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| {
-        tracing::error!("password task failed: {e}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })
-}
-
 #[derive(Deserialize)]
 struct Registration {
     email: String,
@@ -236,9 +169,12 @@ struct Credentials {
     password: String,
 }
 
+/// The code from the confirmation mail, with the login it unlocks.
 #[derive(Deserialize)]
-struct ConfirmationLink {
-    token: String,
+struct Confirmation {
+    email: String,
+    password: String,
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -248,7 +184,9 @@ struct EmailOnly {
 
 #[derive(Deserialize)]
 struct PasswordReset {
-    token: String,
+    email: String,
+    /// From the reset mail.
+    code: String,
     password: String,
 }
 
@@ -296,6 +234,11 @@ struct Profile {
     games: Vec<GameSummary>,
 }
 
+/// `Set-Cookie` value that logs in `user_id`.
+pub fn session_cookie_for(state: &AppState, user_id: i64) -> anyhow::Result<String> {
+    Ok(session_cookie(&state.jwt.issue(user_id)?, state.cookie_secure))
+}
+
 /// Status, the cookie for `user_id` and `{name}`.
 fn logged_in(
     status: StatusCode,
@@ -303,11 +246,11 @@ fn logged_in(
     user_id: i64,
     name: String,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let token = state.jwt.issue(user_id).map_err(|e| {
+    let cookie = session_cookie_for(state, user_id).map_err(|e| {
         tracing::error!("{e:#}");
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
-    Ok((status, [(header::SET_COOKIE, session_cookie(&token, state.cookie_secure))], Json(NameResponse { name })))
+    Ok((status, [(header::SET_COOKIE, cookie)], Json(NameResponse { name })))
 }
 
 /// A format check only (is it shaped like an address?), not a test that the mailbox exists:
@@ -326,7 +269,7 @@ fn plausible_email(email: &str) -> bool {
 }
 
 /// A player name (already trimmed) is 1 to `MAX_NAME_CHARS` characters long.
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME_CHARS).contains(&name.chars().count())
 }
 
@@ -343,60 +286,26 @@ fn weak_password() -> Response {
     error_code(StatusCode::BAD_REQUEST, "weak_password")
 }
 
-/// Sends `mail` to user `user_id` without making the request wait for it; a failure is only logged, by user id rather
-/// than address (the player can ask again).
-fn send_in_background(state: &Arc<AppState>, user_id: i64, mail: Mail) {
-    let state = state.clone();
-    tokio::spawn(
-        async move {
-            if let Err(e) = state.mailer.send(mail).await {
-                tracing::error!("cannot send mail to user {user_id}: {e:#}");
-            }
-        }
-        .in_current_span(),
-    );
-}
-
-/// The confirmation mail for `to`, with a link that works for `CONFIRMATION_LIFETIME_SECS` from `now`.
-fn confirmation_mail(state: &AppState, to: &Recipient, now: i64) -> anyhow::Result<Mail> {
-    let token = state.jwt.sign(&ConfirmationClaims { confirm: to.id, exp: now + CONFIRMATION_LIFETIME_SECS })?;
-    Ok(mail::confirm_email(&to.email, &to.name, &format!("{}/confirm?token={token}", state.public_url)))
-}
-
-/// Signs and sends the confirmation mail to `to`.
-fn send_confirmation(state: &Arc<AppState>, to: &Recipient) -> Result<(), StatusCode> {
-    let mail = confirmation_mail(state, to, chrono::Utc::now().timestamp()).map_err(|e| {
-        tracing::error!("{e:#}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    send_in_background(state, to.id, mail);
-    Ok(())
-}
-
-/// The reset mail for `to`, whose password hash is `hash`, with a link that works for `RESET_LIFETIME_SECS` from
-/// `now`.
-fn reset_mail(state: &AppState, to: &Recipient, hash: &str, now: i64) -> anyhow::Result<Mail> {
-    let salt = hash_salt(hash).with_context(|| format!("user {} has no valid password hash", to.id))?;
-    let token = state.jwt.sign(&ResetClaims { reset: to.id, salt, exp: now + RESET_LIFETIME_SECS })?;
-    Ok(mail::reset_password(&to.email, &to.name, &format!("{}/reset-password?token={token}", state.public_url)))
-}
-
-/// `204` once the account exists and its confirmation mail is on its way (the player is not logged in yet), or
-/// 409 `{"error": "email_taken" | "name_taken"}` when another account has the e-mail or the name.
-fn created_user(created: Result<i64, NewUserError>, state: &Arc<AppState>, email: String, name: String) -> Response {
-    match created {
-        Ok(id) => match send_confirmation(state, &Recipient { id, name, email }) {
-            Ok(()) => StatusCode::NO_CONTENT.into_response(),
-            Err(status) => status.into_response(),
-        },
-        Err(NewUserError::EmailTaken) => error_code(StatusCode::CONFLICT, "email_taken"),
-        Err(NewUserError::NameTaken) => error_code(StatusCode::CONFLICT, "name_taken"),
-        Err(NewUserError::Db(e)) => internal_error(e).into_response(),
+/// The response for a refusal of the account service.
+fn refused(refusal: Refusal) -> Response {
+    match refusal {
+        Refusal::WeakPassword => weak_password(),
+        Refusal::EmailTaken => error_code(StatusCode::CONFLICT, "email_taken"),
+        Refusal::NotConfirmed => error_code(StatusCode::FORBIDDEN, "email_not_confirmed"),
+        Refusal::InvalidCode => error_code(StatusCode::BAD_REQUEST, "invalid_code"),
+        Refusal::WrongCredentials => StatusCode::UNAUTHORIZED.into_response(),
     }
 }
 
-/// 400 for an implausible e-mail or an empty or too long name, 400 `{"error": "weak_password"}` for a password
-/// that breaks `valid_password`; 409 as in `created_user`.
+/// Logs a failure of the account service and turns it into 503: the service is down, not the app.
+fn accounts_down(e: anyhow::Error) -> StatusCode {
+    tracing::error!("account service failed: {e:#}");
+    StatusCode::SERVICE_UNAVAILABLE
+}
+
+/// `204` once the account exists and its confirmation code is on its way (the player is not logged in yet); 400 for
+/// an implausible e-mail or an empty or too long name, 400 `{"error": "weak_password"}` for a password that breaks
+/// `valid_password`, 409 `{"error": "email_taken" | "name_taken"}` when another account has the e-mail or the name.
 async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration>) -> Result<Response, StatusCode> {
     let email = r.email.trim().to_string();
     let name = r.name.trim().to_string();
@@ -406,103 +315,83 @@ async fn register(State(state): State<Arc<AppState>>, Json(r): Json<Registration
     if !valid_password(&r.password) {
         return Ok(weak_password());
     }
-    let hash = blocking(move || hash_password(&r.password)).await?.map_err(|e| {
-        tracing::error!("{e:#}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    Ok(created_user(db::create_user(&state.db, &email, &name, &hash).await, &state, email, name))
+    // checked first, so a taken name doesn't leave an account behind in the service
+    if db::name_taken(&state.db, &name).await.map_err(internal_error)? {
+        return Ok(error_code(StatusCode::CONFLICT, "name_taken"));
+    }
+    let account = match state.accounts.sign_up(&email, &r.password).await.map_err(accounts_down)? {
+        Ok(account) => account,
+        Err(refusal) => return Ok(refused(refusal)),
+    };
+    let taken = match db::create_user(&state.db, &account, &email, &name).await {
+        Ok(_) => return Ok(StatusCode::NO_CONTENT.into_response()),
+        Err(NewUserError::NameTaken) => "name_taken",
+        Err(NewUserError::EmailTaken) => "email_taken",
+        Err(NewUserError::Db(e)) => return Err(internal_error(e)),
+    };
+    // another registration took the name meanwhile (or a player has the e-mail with another account): undo the account
+    state.accounts.delete(&account).await.map_err(accounts_down)?;
+    Ok(error_code(StatusCode::CONFLICT, taken))
 }
 
-/// The user to log in if the password matches, and the hash to check it against. An unknown e-mail checks the
-/// dummy hash, so it takes as long as a wrong password and never matches.
-fn login_target(user: Option<UserLogin>) -> (Option<UserLogin>, String) {
-    match user {
-        Some(user) => {
-            let hash = user.password_hash.clone();
-            (Some(user), hash)
-        }
-        None => (None, dummy_hash().to_string()),
-    }
+/// Logs in through the account service: `200 {name}` with the login cookie, or the refusal as in `refused`.
+async fn log_in(state: &AppState, email: &str, password: &str) -> Result<Response, StatusCode> {
+    let account = match state.accounts.log_in(email, password).await.map_err(accounts_down)? {
+        Ok(account) => account,
+        Err(refusal) => return Ok(refused(refusal)),
+    };
+    let Some(player) = db::player(&state.db, &account).await.map_err(internal_error)? else {
+        tracing::error!("account {account} has no player");
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    Ok(logged_in(StatusCode::OK, state, player.id, player.name)?.into_response())
 }
 
 /// `200 {name}` with the login cookie; the same 401 for an unknown e-mail and a wrong password, and 403
 /// `{"error": "email_not_confirmed"}` for the right password of an account whose address isn't confirmed yet.
 async fn login(State(state): State<Arc<AppState>>, Json(c): Json<Credentials>) -> Result<Response, StatusCode> {
-    let user = db::find_user_by_email(&state.db, c.email.trim()).await.map_err(internal_error)?;
-    let (user, hash) = login_target(user);
-    let password_ok = blocking(move || verify_password(&c.password, &hash)).await?;
-    match user {
-        Some(user) if password_ok && !user.confirmed => Ok(error_code(StatusCode::FORBIDDEN, "email_not_confirmed")),
-        Some(user) if password_ok => Ok(logged_in(StatusCode::OK, &state, user.id, user.name)?.into_response()),
-        _ => Err(StatusCode::UNAUTHORIZED),
-    }
+    log_in(&state, c.email.trim(), &c.password).await
 }
 
-/// `200 {name}` with the login cookie when the link's token confirms the address; 400 `{"error": "invalid_link"}`
-/// for a token that is broken or expired, 409 `{"error": "already_confirmed"}` when the address already was
-/// confirmed (a link logs in only once).
-async fn confirm(State(state): State<Arc<AppState>>, Json(l): Json<ConfirmationLink>) -> Result<Response, StatusCode> {
-    let Some(claims) = state.jwt.check::<ConfirmationClaims>(&l.token) else {
-        return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
-    };
-    match db::confirm_email(&state.db, claims.confirm).await.map_err(internal_error)? {
-        Some(name) => Ok(logged_in(StatusCode::OK, &state, claims.confirm, name)?.into_response()),
-        None => Ok(error_code(StatusCode::CONFLICT, "already_confirmed")),
+/// Confirms the address with the mailed code and logs in: `200 {name}` with the login cookie; 400
+/// `{"error": "invalid_code"}` for a wrong or expired code, then as in `login`.
+async fn confirm(State(state): State<Arc<AppState>>, Json(c): Json<Confirmation>) -> Result<Response, StatusCode> {
+    let email = c.email.trim();
+    if let Err(refusal) = state.accounts.confirm(email, c.code.trim()).await.map_err(accounts_down)? {
+        return Ok(refused(refusal));
     }
+    log_in(&state, email, &c.password).await
 }
 
-/// Always `204`, so it doesn't tell which e-mails have accounts. Mails a new confirmation link only to an
-/// unconfirmed account that got no mail in the last `MAIL_GAP_SECS`.
+/// Always `204`, so it doesn't tell which e-mails have accounts; the service mails a new code to an unconfirmed
+/// account, and limits how often.
 async fn resend_confirmation(
     State(state): State<Arc<AppState>>,
     Json(e): Json<EmailOnly>,
 ) -> Result<StatusCode, StatusCode> {
-    let to = db::claim_confirmation_mail(&state.db, e.email.trim(), MAIL_GAP_SECS).await.map_err(internal_error)?;
-    if let Some(to) = to {
-        send_confirmation(&state, &to)?;
-    }
+    state.accounts.resend_code(e.email.trim()).await.map_err(accounts_down)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Always `204`, so it doesn't tell which e-mails have accounts. Mails a link that sets a new password to an account
-/// that got no mail in the last `MAIL_GAP_SECS`.
+/// Always `204`, so it doesn't tell which e-mails have accounts; the service mails a reset code to an account, and
+/// limits how often.
 async fn forgot_password(State(state): State<Arc<AppState>>, Json(e): Json<EmailOnly>) -> Result<StatusCode, StatusCode> {
-    let Some(to) = db::claim_reset_mail(&state.db, e.email.trim(), MAIL_GAP_SECS).await.map_err(internal_error)? else {
-        return Ok(StatusCode::NO_CONTENT);
-    };
-    let Some(hash) = db::password_hash(&state.db, to.id).await.map_err(internal_error)? else {
-        return Ok(StatusCode::NO_CONTENT);
-    };
-    let mail = reset_mail(&state, &to, &hash, chrono::Utc::now().timestamp()).map_err(|e| {
-        tracing::error!("{e:#}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    send_in_background(&state, to.id, mail);
+    state.accounts.forgot_password(e.email.trim()).await.map_err(accounts_down)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `200 {name}` with the login cookie once the link's token sets the new password (which also confirms the address);
-/// 400 `{"error": "invalid_link"}` for a token that is broken, expired or already used, 400
-/// `{"error": "weak_password"}` for a password that breaks `valid_password`.
+/// Sets the new password with the mailed code (which also confirms the address) and logs in: `200 {name}` with the
+/// login cookie; 400 `{"error": "invalid_code"}` for a wrong, expired or used code, 400 `{"error": "weak_password"}`
+/// for a password that breaks `valid_password`.
 async fn reset_password(State(state): State<Arc<AppState>>, Json(r): Json<PasswordReset>) -> Result<Response, StatusCode> {
-    let Some(claims) = state.jwt.check::<ResetClaims>(&r.token) else {
-        return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
-    };
     if !valid_password(&r.password) {
         return Ok(weak_password());
     }
-    let stored = db::password_hash(&state.db, claims.reset).await.map_err(internal_error)?;
-    let Some(stored) = stored.filter(|hash| hash_salt(hash).as_deref() == Some(claims.salt.as_str())) else {
-        return Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link"));
-    };
-    let hash = blocking(move || hash_password(&r.password)).await?.map_err(|e| {
-        tracing::error!("{e:#}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    match db::reset_password_hash(&state.db, claims.reset, &stored, &hash).await.map_err(internal_error)? {
-        Some(name) => Ok(logged_in(StatusCode::OK, &state, claims.reset, name)?.into_response()),
-        None => Ok(error_code(StatusCode::BAD_REQUEST, "invalid_link")),
+    let email = r.email.trim();
+    if let Err(refusal) = state.accounts.reset_password(email, r.code.trim(), &r.password).await.map_err(accounts_down)? {
+        return Ok(refused(refusal));
     }
+    log_in(&state, email, &r.password).await
 }
 
 async fn logout(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -514,7 +403,7 @@ async fn user_name(state: &AppState, user_id: i64) -> Result<String, StatusCode>
     db::user_name(&state.db, user_id).await.map_err(internal_error)?.ok_or(StatusCode::UNAUTHORIZED)
 }
 
-/// `{name, email}`; 401 if the token names a user that no longer exists.
+/// `{name, email, google}`; 401 if the token names a user that no longer exists.
 async fn me(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Account>, StatusCode> {
     db::account(&state.db, user_id).await.map_err(internal_error)?.map(Json).ok_or(StatusCode::UNAUTHORIZED)
 }
@@ -551,16 +440,13 @@ async fn change_password(
     if !valid_password(&p.new_password) {
         return Ok(weak_password());
     }
-    let stored = db::password_hash(&state.db, user_id).await.map_err(internal_error)?;
-    let stored = stored.ok_or(StatusCode::UNAUTHORIZED)?;
-    let hashed = blocking(move || verify_password(&p.current, &stored).then(|| hash_password(&p.new_password)));
-    let Some(hash) = hashed.await? else { return Ok(error_code(StatusCode::UNAUTHORIZED, "wrong_password")) };
-    let hash = hash.map_err(|e| {
-        tracing::error!("{e:#}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
-    let found = db::set_password_hash(&state.db, user_id, &hash).await.map_err(internal_error)?;
-    Ok(if found { StatusCode::NO_CONTENT } else { StatusCode::UNAUTHORIZED }.into_response())
+    let account = db::account(&state.db, user_id).await.map_err(internal_error)?.ok_or(StatusCode::UNAUTHORIZED)?;
+    let changed = state.accounts.change_password(&account.email, &p.current, &p.new_password).await;
+    Ok(match changed.map_err(accounts_down)? {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(Refusal::WrongCredentials) => error_code(StatusCode::UNAUTHORIZED, "wrong_password"),
+        Err(refusal) => refused(refusal),
+    })
 }
 
 /// `204`, deleting the player with their games and answers and dropping the login cookie; 400 when
@@ -570,10 +456,11 @@ async fn delete_account(
     AuthUser(user_id): AuthUser,
     Json(d): Json<Deletion>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let deleted = db::delete_user(&state.db, user_id, d.confirm_name.trim()).await.map_err(internal_error)?;
-    if !deleted {
-        return Err(StatusCode::BAD_REQUEST);
-    }
+    let account = db::account_to_delete(&state.db, user_id, d.confirm_name.trim()).await.map_err(internal_error)?;
+    let Some(account) = account else { return Err(StatusCode::BAD_REQUEST) };
+    // the account first: a player left without one could never log in again, while the reverse could register anew
+    state.accounts.delete(&account).await.map_err(accounts_down)?;
+    db::delete_user(&state.db, user_id).await.map_err(internal_error)?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie(state.cookie_secure))]))
 }
 
@@ -613,6 +500,7 @@ async fn game(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{accounts::MemoryAccounts, services::Accounts, tests::test_state_with_accounts};
 
     fn jwt(secret: &str) -> Jwt {
         Jwt::new(secret.as_bytes()).unwrap()
@@ -658,15 +546,6 @@ mod tests {
     }
 
     #[test]
-    fn a_password_verifies_only_against_its_own_hash() {
-        let hash = hash_password("tajne hasło").unwrap();
-        assert!(hash.starts_with("$argon2id$"), "{hash}");
-        assert!(verify_password("tajne hasło", &hash));
-        assert!(!verify_password("tajne haslo", &hash));
-        assert!(!verify_password("tajne hasło", "not a hash"));
-    }
-
-    #[test]
     fn only_address_shaped_emails_are_plausible() {
         assert!(plausible_email("ala@example.com"));
         assert!(plausible_email("Ala.Nowak+quiz@poczta.example.pl"));
@@ -675,16 +554,6 @@ mod tests {
         for bad in ["", "ala", "ala@", "@example.com", "ala@localhost", "ala@@example.com", "a@b@example.com"] {
             assert!(!plausible_email(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn an_unknown_email_is_checked_against_the_dummy_hash() {
-        let (user, hash) = login_target(None);
-        assert!(user.is_none());
-        assert_eq!(hash, dummy_hash());
-        let ala = UserLogin { id: 7, name: "Ala".into(), password_hash: "h".into(), confirmed: true };
-        let (user, hash) = login_target(Some(ala));
-        assert_eq!((user.map(|u| u.id), hash.as_str()), (Some(7), "h"));
     }
 
     #[test]
@@ -707,52 +576,6 @@ mod tests {
         assert!(!valid_name(&"a".repeat(MAX_NAME_CHARS + 1)));
     }
 
-    #[derive(Serialize, Deserialize)]
-    struct OtherClaims {
-        email: String,
-        exp: i64,
-    }
-
-    #[test]
-    fn one_kind_of_token_never_passes_as_another() {
-        let jwt = jwt("secret");
-        let exp = chrono::Utc::now().timestamp() + 60;
-        let other = jwt.sign(&OtherClaims { email: "ala@example.com".into(), exp }).unwrap();
-        assert_eq!(jwt.verify(&other), None);
-        assert_eq!(jwt.check::<OtherClaims>(&other).map(|c| c.email).as_deref(), Some("ala@example.com"));
-        assert!(jwt.check::<OtherClaims>(&jwt.issue(42).unwrap()).is_none());
-    }
-
-    #[test]
-    fn a_confirmation_token_never_passes_as_a_login_token_or_the_reverse() {
-        let jwt = jwt("secret");
-        let exp = chrono::Utc::now().timestamp() + 60;
-        let confirmation = jwt.sign(&ConfirmationClaims { confirm: 42, exp }).unwrap();
-        assert_eq!(jwt.verify(&confirmation), None);
-        assert_eq!(jwt.check::<ConfirmationClaims>(&confirmation).map(|c| c.confirm), Some(42));
-        assert!(jwt.check::<ConfirmationClaims>(&jwt.issue(42).unwrap()).is_none());
-    }
-
-    #[test]
-    fn a_new_hash_of_the_same_password_has_another_salt() {
-        let hash = hash_password("sekret12").unwrap();
-        let salt = hash_salt(&hash).unwrap();
-        assert!(hash.contains(&format!("${salt}$")), "{hash}");
-        assert_ne!(hash_salt(&hash_password("sekret12").unwrap()), Some(salt));
-        assert_eq!(hash_salt("not a hash"), None);
-    }
-
-    #[test]
-    fn a_reset_token_passes_as_no_other_kind() {
-        let jwt = jwt("secret");
-        let exp = chrono::Utc::now().timestamp() + 60;
-        let reset = jwt.sign(&ResetClaims { reset: 42, salt: "s".into(), exp }).unwrap();
-        assert_eq!(jwt.verify(&reset), None);
-        assert!(jwt.check::<ConfirmationClaims>(&reset).is_none());
-        assert_eq!(jwt.check::<ResetClaims>(&reset).map(|c| c.reset), Some(42));
-        assert!(jwt.check::<ResetClaims>(&jwt.sign(&ConfirmationClaims { confirm: 42, exp }).unwrap()).is_none());
-    }
-
     /// The status of a handler's response and the `error` code in its body, if any.
     async fn status_and_code(response: Result<Response, StatusCode>) -> (StatusCode, Option<String>) {
         let response = response.unwrap_or_else(IntoResponse::into_response);
@@ -762,89 +585,91 @@ mod tests {
         (status, body.and_then(|v| v["error"].as_str().map(str::to_string)))
     }
 
-    /// An unconfirmed account with the password `password`, and its id.
-    async fn new_user(pool: &sqlx::PgPool, password: &str) -> i64 {
-        db::create_user(pool, "ala@example.com", "Ala", &hash_password(password).unwrap()).await.ok().unwrap()
+    const EMAIL: &str = "ala@example.com";
+
+    fn registration(name: &str, password: &str) -> Json<Registration> {
+        Json(Registration { email: EMAIL.into(), name: name.into(), password: password.into() })
     }
 
-    fn confirmation_link(state: &AppState, user_id: i64, exp: i64) -> Json<ConfirmationLink> {
-        Json(ConfirmationLink { token: state.jwt.sign(&ConfirmationClaims { confirm: user_id, exp }).unwrap() })
+    fn confirmation(code: &str) -> Json<Confirmation> {
+        Json(Confirmation { email: EMAIL.into(), password: "sekret12".into(), code: code.into() })
     }
 
-    #[sqlx::test]
-    async fn a_confirmation_link_logs_in_once(pool: sqlx::PgPool) {
-        let state = crate::tests::test_state(pool.clone());
-        let id = new_user(&pool, "sekret12").await;
-        let exp = chrono::Utc::now().timestamp() + 60;
-
-        let response = confirm(State(state.clone()), confirmation_link(&state, id, exp)).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().starts_with("mnemozyne_token="));
-        assert!(db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
-
-        let again = confirm(State(state.clone()), confirmation_link(&state, id, exp)).await;
-        assert_eq!(status_and_code(again).await, (StatusCode::CONFLICT, Some("already_confirmed".into())));
+    fn sets_the_login_cookie(response: &Response) -> bool {
+        response.headers().get(header::SET_COOKIE).is_some_and(|c| c.to_str().unwrap().starts_with("mnemozyne_token="))
     }
 
     #[sqlx::test]
-    async fn a_broken_expired_or_foreign_confirmation_link_is_invalid(pool: sqlx::PgPool) {
-        let state = crate::tests::test_state(pool.clone());
-        let id = new_user(&pool, "sekret12").await;
-        let now = chrono::Utc::now().timestamp();
-        let invalid = (StatusCode::BAD_REQUEST, Some("invalid_link".to_string()));
+    async fn a_new_player_logs_in_once_the_mailed_code_confirms_the_address(pool: sqlx::PgPool) {
+        let accounts = MemoryAccounts::default();
+        let state = test_state_with_accounts(pool.clone(), accounts.clone());
 
-        let expired = confirm(State(state.clone()), confirmation_link(&state, id, now - 120)).await;
-        assert_eq!(status_and_code(expired).await, invalid);
-        let broken = confirm(State(state.clone()), Json(ConfirmationLink { token: "not a token".into() })).await;
-        assert_eq!(status_and_code(broken).await, invalid);
-        let login_token = Json(ConfirmationLink { token: state.jwt.issue(id).unwrap() });
-        assert_eq!(status_and_code(confirm(State(state.clone()), login_token).await).await, invalid);
-        assert!(!db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
-    }
+        let registered = register(State(state.clone()), registration("Ala", "sekret12")).await;
+        assert_eq!(status_and_code(registered).await, (StatusCode::NO_CONTENT, None));
+        let early = login(State(state.clone()), Json(Credentials { email: EMAIL.into(), password: "sekret12".into() }));
+        assert_eq!(status_and_code(early.await).await, (StatusCode::FORBIDDEN, Some("email_not_confirmed".into())));
+        let wrong = confirm(State(state.clone()), confirmation("000000x")).await;
+        assert_eq!(status_and_code(wrong).await, (StatusCode::BAD_REQUEST, Some("invalid_code".into())));
 
-    /// A reset link for the account's current password hash.
-    async fn reset_link(state: &AppState, user_id: i64, exp: i64, password: &str) -> Json<PasswordReset> {
-        let hash = db::password_hash(&state.db, user_id).await.unwrap().unwrap();
-        let token = state.jwt.sign(&ResetClaims { reset: user_id, salt: hash_salt(&hash).unwrap(), exp }).unwrap();
-        Json(PasswordReset { token, password: password.into() })
+        let code = accounts.code(EMAIL).unwrap();
+        let confirmed = confirm(State(state.clone()), confirmation(&code)).await.unwrap();
+        assert_eq!(confirmed.status(), StatusCode::OK);
+        assert!(sets_the_login_cookie(&confirmed));
+        let again = login(State(state.clone()), Json(Credentials { email: EMAIL.into(), password: "sekret12".into() }));
+        assert!(sets_the_login_cookie(&again.await.unwrap()));
     }
 
     #[sqlx::test]
-    async fn a_reset_link_sets_the_password_confirms_the_address_and_works_once(pool: sqlx::PgPool) {
-        let state = crate::tests::test_state(pool.clone());
-        let id = new_user(&pool, "stare hasło1").await;
-        let exp = chrono::Utc::now().timestamp() + 60;
-        let link = reset_link(&state, id, exp, "nowe hasło2").await;
-        let token = link.token.clone();
+    async fn a_taken_name_or_e_mail_or_a_weak_password_creates_no_account(pool: sqlx::PgPool) {
+        let accounts = MemoryAccounts::default();
+        let state = test_state_with_accounts(pool.clone(), accounts.clone());
+        db::create_user(&pool, "other", "ola@example.com", "Ola").await.unwrap();
 
-        let response = reset_password(State(state.clone()), link).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().starts_with("mnemozyne_token="));
-        let user = db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
-        assert!(user.confirmed);
-        assert!(verify_password("nowe hasło2", &user.password_hash));
-
-        let reused = Json(PasswordReset { token, password: "trzecie hasło3".into() });
-        let reused = reset_password(State(state.clone()), reused).await;
-        assert_eq!(status_and_code(reused).await, (StatusCode::BAD_REQUEST, Some("invalid_link".into())));
-        let user = db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
-        assert!(verify_password("nowe hasło2", &user.password_hash));
-    }
-
-    #[sqlx::test]
-    async fn a_reset_link_rejects_a_weak_password_and_dies_when_expired(pool: sqlx::PgPool) {
-        let state = crate::tests::test_state(pool.clone());
-        let id = new_user(&pool, "stare hasło1").await;
-        let now = chrono::Utc::now().timestamp();
-
-        let weak = reset_password(State(state.clone()), reset_link(&state, id, now + 60, "krótkie").await).await;
+        let weak = register(State(state.clone()), registration("Ala", "krótkie")).await;
         assert_eq!(status_and_code(weak).await, (StatusCode::BAD_REQUEST, Some("weak_password".into())));
-        let expired = reset_link(&state, id, now - 120, "nowe hasło2").await;
-        let expired = reset_password(State(state.clone()), expired).await;
-        assert_eq!(status_and_code(expired).await, (StatusCode::BAD_REQUEST, Some("invalid_link".into())));
-        let user = db::find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
-        assert!(verify_password("stare hasło1", &user.password_hash));
-        assert!(!user.confirmed);
+        let name = register(State(state.clone()), registration("oLA", "sekret12")).await;
+        assert_eq!(status_and_code(name).await, (StatusCode::CONFLICT, Some("name_taken".into())));
+        assert_eq!(accounts.code(EMAIL), None, "no account in the service");
+
+        register(State(state.clone()), registration("Ala", "sekret12")).await.unwrap();
+        let email = register(State(state.clone()), registration("Ala2", "sekret12")).await;
+        assert_eq!(status_and_code(email).await, (StatusCode::CONFLICT, Some("email_taken".into())));
+    }
+
+    #[sqlx::test]
+    async fn a_reset_code_sets_the_password_and_logs_in(pool: sqlx::PgPool) {
+        let accounts = MemoryAccounts::default();
+        let state = test_state_with_accounts(pool.clone(), accounts.clone());
+        register(State(state.clone()), registration("Ala", "sekret12")).await.unwrap();
+        accounts.confirm(EMAIL, &accounts.code(EMAIL).unwrap()).await.unwrap().unwrap();
+        forgot_password(State(state.clone()), Json(EmailOnly { email: EMAIL.into() })).await.unwrap();
+        let code = accounts.code(EMAIL).unwrap();
+        let reset = |code: &str, password: &str| {
+            Json(PasswordReset { email: EMAIL.into(), code: code.into(), password: password.into() })
+        };
+
+        let weak = reset_password(State(state.clone()), reset(&code, "krótkie")).await;
+        assert_eq!(status_and_code(weak).await, (StatusCode::BAD_REQUEST, Some("weak_password".into())));
+        let done = reset_password(State(state.clone()), reset(&code, "nowe hasło2")).await.unwrap();
+        assert!(sets_the_login_cookie(&done));
+        let reused = reset_password(State(state.clone()), reset(&code, "trzecie hasło3")).await;
+        assert_eq!(status_and_code(reused).await, (StatusCode::BAD_REQUEST, Some("invalid_code".into())));
+    }
+
+    #[sqlx::test]
+    async fn a_deleted_player_loses_the_account_too(pool: sqlx::PgPool) {
+        let accounts = MemoryAccounts::default();
+        let state = test_state_with_accounts(pool.clone(), accounts.clone());
+        register(State(state.clone()), registration("Ala", "sekret12")).await.unwrap();
+        accounts.confirm(EMAIL, &accounts.code(EMAIL).unwrap()).await.unwrap().unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM users").fetch_one(&pool).await.unwrap();
+
+        let wrong = delete_account(State(state.clone()), AuthUser(id), Json(Deletion { confirm_name: "Ola".into() }));
+        assert_eq!(wrong.await.err(), Some(StatusCode::BAD_REQUEST));
+        let deleted = delete_account(State(state.clone()), AuthUser(id), Json(Deletion { confirm_name: "ala".into() }));
+        assert!(deleted.await.is_ok());
+        assert!(!db::name_taken(&pool, "Ala").await.unwrap());
+        assert_eq!(accounts.log_in(EMAIL, "sekret12").await.unwrap(), Err(Refusal::WrongCredentials));
     }
 
     #[test]

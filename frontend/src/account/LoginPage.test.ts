@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { HttpError } from "./api";
-import { authErrorKey, plausibleEmail, strongPassword } from "./LoginPage";
+import { authErrorKey, googleErrorKey, plausibleEmail, strongPassword } from "./LoginPage";
 
 const valid = { email: "ola@example.com", name: "Ola", password: "sekret12" };
 
@@ -24,10 +24,23 @@ describe("authErrorKey", () => {
     expect(authErrorKey(new HttpError(400, "weak_password"), valid)).toBe("login.errors.weakPassword");
   });
 
+  it("tells a wrong or expired code from the mail", () => {
+    expect(authErrorKey(new HttpError(400, "invalid_code"), valid)).toBe("login.errors.invalidCode");
+  });
+
   it("falls back to a general message", () => {
     expect(authErrorKey(new HttpError(0), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(500), valid)).toBe("login.errors.failed");
     expect(authErrorKey(new HttpError(400), valid)).toBe("login.errors.failed");
+  });
+});
+
+describe("googleErrorKey", () => {
+  it("tells an e-mail that has a password account from other failures", () => {
+    expect(googleErrorKey(null)).toBe(null);
+    expect(googleErrorKey("google_email_taken")).toBe("login.errors.googleEmailTaken");
+    expect(googleErrorKey("google_failed")).toBe("login.errors.googleFailed");
+    expect(googleErrorKey("anything else")).toBe("login.errors.googleFailed");
   });
 });
 
