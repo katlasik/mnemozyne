@@ -97,7 +97,49 @@ pub trait TextCache: Send + Sync {
     fn put<'a>(&'a self, key: &'a str, text: String) -> BoxFuture<'a, anyhow::Result<()>>;
 }
 
-/// Sends e-mail to players: printed to the console locally, Amazon SES on AWS.
-pub trait Mailer: Send + Sync {
-    fn send(&self, mail: crate::mail::Mail) -> BoxFuture<'_, anyhow::Result<()>>;
+/// Why the account service turned a request down; the player can fix each of these.
+#[derive(Debug, PartialEq)]
+pub enum Refusal {
+    /// Another account has this e-mail.
+    EmailTaken,
+    /// The password breaks the service's password rule.
+    WeakPassword,
+    /// The e-mail or the password is wrong; the service doesn't say which.
+    WrongCredentials,
+    /// The password is right, but the address isn't confirmed yet.
+    NotConfirmed,
+    /// The code from the mail is wrong or expired.
+    InvalidCode,
+}
+
+/// What the account service did, or why it refused; the outer error is a failure of the service itself.
+pub type AccountResult<T> = anyhow::Result<Result<T, Refusal>>;
+
+/// Players' e-mails and passwords, the mailed codes that confirm an address or reset a password (ADR 0035): Cognito
+/// on AWS, in memory elsewhere. An account is named by the service's own id for it (Cognito's username), which
+/// `users.account` keeps; the player's name and games stay in Postgres.
+pub trait Accounts: Send + Sync {
+    /// Creates an unconfirmed account and mails it a confirmation code; the new account's id.
+    fn sign_up<'a>(&'a self, email: &'a str, password: &'a str) -> BoxFuture<'a, AccountResult<String>>;
+
+    /// Confirms the address with the mailed code; an address that already is confirmed counts as done.
+    fn confirm<'a>(&'a self, email: &'a str, code: &'a str) -> BoxFuture<'a, AccountResult<()>>;
+
+    /// Mails a new confirmation code if the account exists and is unconfirmed; tells nothing either way.
+    fn resend_code<'a>(&'a self, email: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    /// The account's id when the password is right and the address confirmed.
+    fn log_in<'a>(&'a self, email: &'a str, password: &'a str) -> BoxFuture<'a, AccountResult<String>>;
+
+    /// Mails a password reset code if the account exists; tells nothing either way.
+    fn forgot_password<'a>(&'a self, email: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    /// Sets a new password with the mailed code, which also confirms the address.
+    fn reset_password<'a>(&'a self, email: &'a str, code: &'a str, password: &'a str)
+        -> BoxFuture<'a, AccountResult<()>>;
+
+    fn change_password<'a>(&'a self, email: &'a str, current: &'a str, new: &'a str) -> BoxFuture<'a, AccountResult<()>>;
+
+    /// Deletes the account; one that is already gone counts as deleted.
+    fn delete<'a>(&'a self, account: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
 }

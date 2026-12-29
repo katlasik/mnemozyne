@@ -1,4 +1,4 @@
-# 0033. The app restarts after the database password rotates
+# 0034. The app restarts after the database password rotates
 
 - Status: Accepted
 - Date: 2026-12-29
