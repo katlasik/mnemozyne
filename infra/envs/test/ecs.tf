@@ -1,6 +1,6 @@
-# Test's ECS cluster on Fargate (ADR 0003): the always-on app task (the API), the always-on Piper service (ADR 0031)
-# and the Whisper, judge and prepare workers, which scale between their minimum and maximum on their job queues
-# (scaling.tf, ADR 0004, 0020, 0038). ADR 0038: only the judge runs on Fargate Spot, the rest on on-demand Fargate.
+# Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API), the always-on Piper service
+# (ADR 0031) and the Whisper, judge and prepare workers, which scale between their minimum and maximum on their job
+# queues (scaling.tf, ADR 0004, 0020, 0038).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
@@ -31,23 +31,7 @@ locals {
   worker_image = { whisper = "whisper", judge = "judge", prepare = "judge" }
   # Fargate's longest stop timeout: a worker finishes the jobs in hand after the SIGTERM
   worker_stop_timeout = 120
-  # ADR 0038: the account allows 30 vCPU on Fargate Spot and 30 on on-demand Fargate. The 16 vCPU judge runs alone on
-  # Spot; the app, Piper, Whisper and prepare take 14 vCPU on demand, 26 with both workers scaled out.
-  spot_capacity_provider      = "FARGATE_SPOT"
-  on_demand_capacity_provider = "FARGATE"
-  worker_capacity_provider = {
-    whisper = local.on_demand_capacity_provider
-    judge   = local.spot_capacity_provider
-    prepare = local.on_demand_capacity_provider
-  }
-  # ADR 0038: a second judge next to the running one would need 32 Spot vCPU, so a judge deploy stops the old task
-  # before it starts the new one; the other services start the new task first
-  worker_deployment = {
-    whisper = { minimum_healthy_percent = 100, maximum_percent = 200 }
-    judge   = { minimum_healthy_percent = 0, maximum_percent = 100 }
-    prepare = { minimum_healthy_percent = 100, maximum_percent = 200 }
-  }
-  log_retention_days = 7
+  log_retention_days  = 7
   # The job queue setting each worker reads (backend/src/config.rs)
   jobs_url_variable = { whisper = "WHISPER_JOBS_URL", judge = "JUDGE_JOBS_URL", prepare = "PREPARE_JOBS_URL" }
   # One log group per task
@@ -76,10 +60,10 @@ resource "aws_ecs_cluster" "main" {
 
 resource "aws_ecs_cluster_capacity_providers" "main" {
   cluster_name       = aws_ecs_cluster.main.name
-  capacity_providers = [local.spot_capacity_provider, local.on_demand_capacity_provider]
+  capacity_providers = ["FARGATE_SPOT", "FARGATE"]
 
   default_capacity_provider_strategy {
-    capacity_provider = local.on_demand_capacity_provider
+    capacity_provider = "FARGATE_SPOT"
     weight            = 1
   }
 }
@@ -253,7 +237,7 @@ resource "aws_ecs_service" "app" {
   desired_count = 1
 
   capacity_provider_strategy {
-    capacity_provider = local.on_demand_capacity_provider
+    capacity_provider = "FARGATE_SPOT"
     weight            = 1
   }
 
@@ -284,7 +268,7 @@ resource "aws_ecs_service" "piper" {
   desired_count = 1
 
   capacity_provider_strategy {
-    capacity_provider = local.on_demand_capacity_provider
+    capacity_provider = "FARGATE_SPOT"
     weight            = 1
   }
 
@@ -316,11 +300,8 @@ resource "aws_ecs_service" "worker" {
   # alarms add tasks above this (scaling.tf)
   desired_count = local.worker_scaling[each.key].min
 
-  deployment_minimum_healthy_percent = local.worker_deployment[each.key].minimum_healthy_percent
-  deployment_maximum_percent         = local.worker_deployment[each.key].maximum_percent
-
   capacity_provider_strategy {
-    capacity_provider = local.worker_capacity_provider[each.key]
+    capacity_provider = "FARGATE_SPOT"
     weight            = 1
   }
 
