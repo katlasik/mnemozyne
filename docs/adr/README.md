@@ -21,7 +21,7 @@ the git history.
 | [0009](0009-test-environment.md) | One environment, test: always on, deployed on every merge | Accepted (amended by [0014](0014-fargate-spot.md), [0017](0017-judge-model-bielik-in-the-image.md), [0031](0031-piper-in-its-own-service.md)) |
 | [0010](0010-test-database-on-rds.md) | Test's database is RDS PostgreSQL; the app starts with no questions | Accepted (amended by [0019](0019-one-day-of-rds-backups.md)) |
 | [0011](0011-entry-point-and-frontend.md) | Entry point: CloudFront for the frontend, API Gateway for the API; no password | Accepted (amended by [0018](0018-accounts-on-test.md)) |
-| [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md), [0021](0021-bot-reads-test-logs.md), [0032](0032-manual-terraform-apply-without-reviewed-plan.md)) |
+| [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md), [0021](0021-bot-reads-test-logs.md), [0033](0033-manual-terraform-apply-without-reviewed-plan.md)) |
 | [0013](0013-judge-model-qwen4-from-s3.md) | Judge with qwen4, kept in S3 instead of the image | Superseded by [0017](0017-judge-model-bielik-in-the-image.md) |
 | [0014](0014-fargate-spot.md) | Run the app and the workers on Fargate Spot | Accepted |
 | [0015](0015-drift-check-with-the-plan-role.md) | The weekly drift check runs as terraform-plan, which also trusts main | Accepted |
@@ -37,8 +37,9 @@ the git history.
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
 | [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md)) |
 | [0027](0027-structured-logging-and-request-tracing.md) | Structured logging: `tracing` with JSON on AWS, a request id from the app through the workers, metrics from the log lines | Accepted |
-| [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted |
+| [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted (amended by [0032](0032-whisper-worker-on-8-vcpu.md)) |
 | [0029](0029-smoke-test-in-github-actions.md) | Smoke test of test in GitHub Actions, after every deploy and hourly | Accepted |
 | [0030](0030-separate-worker-for-speech-preparation.md) | A separate worker prepares spoken text; the judge worker only judges | Accepted |
 | [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
-| [0032](0032-manual-terraform-apply-without-reviewed-plan.md) | A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix | Accepted |
+| [0032](0032-whisper-worker-on-8-vcpu.md) | The Whisper worker runs on 8 vCPU and uses all of them | Accepted |
+| [0033](0033-manual-terraform-apply-without-reviewed-plan.md) | A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix | Accepted |

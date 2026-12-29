@@ -1,4 +1,4 @@
-# 0032. A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix
+# 0033. A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix
 
 - Status: Accepted
 - Date: 2026-12-27

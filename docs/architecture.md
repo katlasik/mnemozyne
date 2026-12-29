@@ -96,7 +96,7 @@ flowchart LR
 | **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
-| **Whisper worker** | ECS service, 1..N tasks of 4 vCPU / 8 GB, one always running, Whisper `small` in the image | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md) |
+| **Whisper worker** | ECS service, 1..N tasks of 8 vCPU / 16 GB, one always running, Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md) |
 | **Judge worker** | ECS service, 1..N tasks of 4 vCPU / 16 GB, one always running: Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0020](adr/0020-workers-always-on.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
@@ -202,7 +202,7 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them if the plan is still the
 reviewed one. An apply that fails because another apply changed the state meanwhile is redone by running `Terraform` by
 hand on `main`: it applies the current plan without review and then starts `Deploy test`
-([0032](adr/0032-manual-terraform-apply-without-reviewed-plan.md)). Every Monday (and on
+([0033](adr/0033-manual-terraform-apply-without-reviewed-plan.md)). Every Monday (and on
 demand) `drift-check.yml` plans both roots as `terraform-plan` and keeps one issue labelled `drift` open while AWS
 differs from the code, listing the resources that differ ([0015](adr/0015-drift-check-with-the-plan-role.md)). The
 state bucket, the OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by
@@ -221,8 +221,8 @@ test's logs, ECS services, queues and alarms while debugging, and change nothing
   ([0018](adr/0018-accounts-on-test.md)).
 - **More than one app task**: possible since each task has its own reply queue
   ([0004](adr/0004-whisper-and-judge-requests-over-sqs.md)); test runs one, and scaling the app is a separate choice.
-- **Whisper worker size**: with `small`, measure answer times and move to 2 vCPU if fast enough
-  ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)).
+- **Whisper worker size**: 8 vCPU since [0032](adr/0032-whisper-worker-on-8-vcpu.md); compare the `transcribe` times
+  with the ~8.5 s on 4 vCPU and go back if they aren't clearly better.
 - **Costs**: the estimates in the ADRs are not checked for `eu-north-1`.
 - **Custom domain**: needs an ACM certificate in `us-east-1`; check that the account's region lock allows it
   ([0011](adr/0011-entry-point-and-frontend.md)).

@@ -3,7 +3,7 @@ name: Deploy test
 # Deploys each merge to main to test (ADR 0009, architecture.md "Build and deploy"): once the commit's images are in
 # ECR and the Terraform apply of the same commit has finished, it points the services at the commit's images and
 # uploads the frontend. Skipped until the AWS_ROLE_GITHUB_TEST variable exists (README, "AWS setup").
-# workflow_dispatch deploys the head of main again; a manual Terraform apply starts it that way (ADR 0032). smoke.yml
+# workflow_dispatch deploys the head of main again; a manual Terraform apply starts it that way (ADR 0033). smoke.yml
 # then checks test (ADR 0029).
 on:
   workflow_run:
@@ -66,7 +66,7 @@ jobs:
           fi
       # The deploy registers task definitions copied from the latest revisions, so the infrastructure must be the
       # commit's first. A commit that doesn't touch infra/ has no Terraform run. The latest apply of the commit
-      # counts, so a manual apply (ADR 0032) makes up for a failed push run.
+      # counts, so a manual apply (ADR 0033) makes up for a failed push run.
       - name: Wait for the Terraform apply of the commit
         if: steps.head.outputs.current == 'true'
         env:

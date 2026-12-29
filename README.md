@@ -299,7 +299,7 @@ exist after an apply, so it takes these steps once:
 **When a Terraform apply on `main` fails,** `Deploy test` refuses that commit. A temporary error (throttling, a
 timeout, no capacity) passes with "Re-run failed jobs" on the `Terraform` run, then `gh workflow run deploy.yml --ref
 main`. If another apply changed the state after the PR was planned, a re-run can't pass; apply the current plan without
-review instead, which also starts the deploy ([ADR 0032](docs/adr/0032-manual-terraform-apply-without-reviewed-plan.md)):
+review instead, which also starts the deploy ([ADR 0033](docs/adr/0033-manual-terraform-apply-without-reviewed-plan.md)):
 
 ```sh
 gh workflow run terraform.yml --ref main

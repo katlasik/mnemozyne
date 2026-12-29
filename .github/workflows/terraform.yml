@@ -2,7 +2,7 @@ name: Terraform
 
 # Plan on pull requests that touch infra/, apply on main (ADR 0012). Skipped until the repository variables exist.
 # workflow_dispatch on main applies the head of main again without a reviewed plan and then starts Deploy test, for an
-# apply that failed and can't succeed on a re-run (ADR 0032).
+# apply that failed and can't succeed on a re-run (ADR 0033).
 on:
   pull_request:
     paths: ['infra/**', '.github/workflows/terraform.yml']
@@ -73,7 +73,7 @@ jobs:
       # only if the plan equals the one reviewed on the PR, and fails otherwise. A temporary error (throttling, a
       # timeout, no capacity) passes with "Re-run failed jobs", followed by a manual run of Deploy test. When another
       # apply changed the state after a PR was planned (two infra PRs merged close together), a re-run can't help:
-      # run this workflow by hand on main, which applies the current plan with auto_approve (ADR 0032). Its plan is
+      # run this workflow by hand on main, which applies the current plan with auto_approve (ADR 0033). Its plan is
       # in this step's log.
       - uses: dflook/terraform-apply@c2d5b9ce3fefcaefa4bbd484691457ad7842b4a3
         env:
