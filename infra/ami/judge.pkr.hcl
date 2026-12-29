@@ -1,4 +1,4 @@
-# The judge's machine image (ADR 0034): the ECS GPU-optimized Amazon Linux AMI with the judge-gpu image already
+# The judge's machine image (ADR 0036): the ECS GPU-optimized Amazon Linux AMI with the judge-gpu image already
 # pulled, so a fresh Spot instance downloads only the layers a later commit changed. Built by .github/workflows/ami.yml.
 
 packer {

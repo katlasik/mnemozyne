@@ -14,7 +14,7 @@ locals {
   test_prefix = "mnemozyne-test"
   # The GitHub environment the bot's job runs in on main; the maintainer limits it to the main branch (ADR 0021)
   bot_environment = "bot-aws-read"
-  # The SSM parameter with the judge's newest AMI (ADR 0034), written by .github/workflows/ami.yml
+  # The SSM parameter with the judge's newest AMI (ADR 0036), written by .github/workflows/ami.yml
   judge_ami_parameter = "/mnemozyne/judge-ami-id"
 }
 
@@ -85,7 +85,7 @@ resource "aws_iam_role_policy" "github_build" {
   })
 }
 
-# Builds the judge's AMI (ADR 0034, .github/workflows/ami.yml): Packer launches a small instance from AWS's ECS GPU AMI,
+# Builds the judge's AMI (ADR 0036, .github/workflows/ami.yml): Packer launches a small instance from AWS's ECS GPU AMI,
 # pulls the judge-gpu image onto it and saves it as an AMI; the workflow then points the launch template's SSM
 # parameter at it and deletes older AMIs. The workflow derives this role's ARN from AWS_ACCOUNT_ID.
 resource "aws_iam_role" "github_ami" {

@@ -1,6 +1,6 @@
 name: Judge AMI
 
-# Builds the judge's machine image (ADR 0034, infra/ami/judge.pkr.hcl): the ECS GPU AMI with the commit's judge-gpu
+# Builds the judge's machine image (ADR 0036, infra/ami/judge.pkr.hcl): the ECS GPU AMI with the commit's judge-gpu
 # image pulled, then points the SSM parameter the launch template reads at it and deletes older AMIs. Runs after a
 # build on main that changed the Dockerfile (Ollama or the model may have changed), weekly for the base AMI's
 # security updates, and on demand. Signs in as github-ami (infra/shared/github_roles.tf).
