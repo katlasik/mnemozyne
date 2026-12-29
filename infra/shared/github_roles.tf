@@ -14,6 +14,8 @@ locals {
   test_prefix = "mnemozyne-test"
   # The GitHub environment the bot's job runs in on main; the maintainer limits it to the main branch (ADR 0021)
   bot_environment = "bot-aws-read"
+  # The SSM parameter with the judge's newest AMI (ADR 0036), written by .github/workflows/ami.yml
+  judge_ami_parameter = "/mnemozyne/judge-ami-id"
 }
 
 data "aws_caller_identity" "current" {}
@@ -78,6 +80,86 @@ resource "aws_iam_role_policy" "github_build" {
           "ecr:UploadLayerPart",
         ]
         Resource = [for repo in aws_ecr_repository.image : repo.arn]
+      },
+    ]
+  })
+}
+
+# Builds the judge's AMI (ADR 0036, .github/workflows/ami.yml): Packer launches a small instance from AWS's ECS GPU AMI,
+# pulls the judge-gpu image onto it and saves it as an AMI; the workflow then points the launch template's SSM
+# parameter at it and deletes older AMIs. The workflow derives this role's ARN from AWS_ACCOUNT_ID.
+resource "aws_iam_role" "github_ami" {
+  name               = "github-ami"
+  assume_role_policy = data.aws_iam_policy_document.github_main.json
+}
+
+resource "aws_iam_role_policy" "github_ami" {
+  name = "build-ami"
+  role = aws_iam_role.github_ami.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # What Packer's amazon-ebs builder needs (its documented minimal policy); EC2 has no resource-level
+        # permissions for most of these
+        Effect = "Allow"
+        Action = [
+          "ec2:AttachVolume",
+          "ec2:AuthorizeSecurityGroupIngress",
+          "ec2:CreateImage",
+          "ec2:CreateKeyPair",
+          "ec2:CreateSecurityGroup",
+          "ec2:CreateSnapshot",
+          "ec2:CreateTags",
+          "ec2:CreateVolume",
+          "ec2:DeleteKeyPair",
+          "ec2:DeleteSecurityGroup",
+          "ec2:DeleteSnapshot",
+          "ec2:DeleteVolume",
+          "ec2:DeregisterImage",
+          "ec2:DescribeImageAttribute",
+          "ec2:DescribeImages",
+          "ec2:DescribeInstanceStatus",
+          "ec2:DescribeInstances",
+          "ec2:DescribeRegions",
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeSnapshots",
+          "ec2:DescribeSubnets",
+          "ec2:DescribeTags",
+          "ec2:DescribeVolumes",
+          "ec2:DescribeVpcs",
+          "ec2:DetachVolume",
+          "ec2:ModifyImageAttribute",
+          "ec2:ModifyInstanceAttribute",
+          "ec2:RegisterImage",
+          "ec2:RunInstances",
+          "ec2:StopInstances",
+          "ec2:TerminateInstances",
+        ]
+        Resource = "*"
+      },
+      {
+        # The base AMI's id, published by AWS
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = "arn:aws:ssm:${local.region}::parameter/aws/service/ecs/optimized-ami/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:PutParameter"]
+        Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter${local.judge_ami_parameter}"
+      },
+      {
+        # Doesn't support resource-level permissions
+        Effect   = "Allow"
+        Action   = ["ecr:GetAuthorizationToken"]
+        Resource = "*"
+      },
+      {
+        # The runner picks the newest image; the build instance pulls it with the runner's token
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:DescribeImages", "ecr:GetDownloadUrlForLayer"]
+        Resource = aws_ecr_repository.image["judge-gpu"].arn
       },
     ]
   })

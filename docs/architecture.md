@@ -177,7 +177,9 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 
 Images are built for `linux/arm64` and tagged with the commit sha; the judge is built again for `linux/amd64` and
 pushed as `judge-gpu`. `.github/workflows/build.yml` builds each on GitHub's runners of its platform and pushes them
-to ECR on every merge to `main`, and on demand.
+to ECR on every merge to `main`, and on demand. `.github/workflows/ami.yml` then builds the judge's AMI with Packer
+(`infra/ami/judge.pkr.hcl`) when the commit changed the `Dockerfile`, weekly and on demand, and writes its id to the
+SSM parameter `/mnemozyne/judge-ami-id` ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
 
 ```mermaid
 flowchart LR
