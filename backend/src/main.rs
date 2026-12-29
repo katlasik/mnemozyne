@@ -175,7 +175,7 @@ struct AppState {
     /// The judge workers' queue; `None` when the judge runs in this process. A round starts only once a judge worker
     /// answered its warm-up (ADR 0037).
     judge_jobs: Option<String>,
-    /// Makes the spoken texts of each round picked before they are needed.
+    /// Makes the spoken texts of each round picked, saved question and backfill before they are needed.
     preparer: prepare::Preparer,
 }
 
@@ -1033,7 +1033,7 @@ async fn backfill(state: &AppState, always: bool) {
         Ok(questions) => questions,
         Err(e) => return tracing::error!("cannot read the questions to backfill: {e}"),
     };
-    tracing::info!("backfill: preparing the texts of {} questions not in the cache", questions.len());
+    tracing::info!("backfill: preparing the uncached texts of {} questions", questions.len());
     if !state.preparer.backfill(questions).await {
         return tracing::warn!("backfill: some questions could not be prepared; they are prepared when picked");
     }
