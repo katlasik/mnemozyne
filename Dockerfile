@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# The server images for AWS (ADR 0003, architecture.md "Build and deploy"), one target each, built for linux/arm64:
+# The server images for AWS (ADR 0003, architecture.md "Build and deploy"), one target each, built for linux/arm64
+# (judge also for linux/amd64, for the GPU instance, ADR 0034):
 #   app      the game server, API only: CloudFront serves the frontend (ADR 0011)
 #   whisper  the Whisper worker, with the Whisper model
 #   judge    the judge and prepare workers: Ollama and Bielik 4.5B in the image (ADR 0017, 0030)
