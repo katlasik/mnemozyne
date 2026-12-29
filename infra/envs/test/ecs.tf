@@ -1,6 +1,7 @@
 # Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API), the always-on Piper service
 # (ADR 0031) and the Whisper, judge and prepare workers, which scale between min_workers and max_workers on their job
-# queues (scaling.tf, ADR 0004, 0020).
+# queues (scaling.tf, ADR 0004, 0020). With judge_on_gpu the judge runs on a Spot GPU instance instead (gpu.tf, ADR
+# 0036).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
@@ -10,7 +11,7 @@
 locals {
   # Until the first deploy the services point at this tag, which is never pushed, so their tasks can't start yet
   initial_image_tag = "initial"
-  images            = ["app", "whisper", "judge", "piper"]
+  images            = ["app", "whisper", "judge", "judge-gpu", "piper"]
   # The app's port (BIND in the app image), registered in Cloud Map for the API's VPC link
   app_port = 3000
   # ADR 0009: the app task's size, kept from when it held Piper too until there are numbers (ADR 0031)
@@ -59,8 +60,9 @@ resource "aws_ecs_cluster" "main" {
 }
 
 resource "aws_ecs_cluster_capacity_providers" "main" {
-  cluster_name       = aws_ecs_cluster.main.name
-  capacity_providers = ["FARGATE_SPOT", "FARGATE"]
+  cluster_name = aws_ecs_cluster.main.name
+  # ADR 0036: and the judge's GPU instances, with judge_on_gpu (gpu.tf)
+  capacity_providers = concat(["FARGATE_SPOT", "FARGATE"], aws_ecs_capacity_provider.gpu[*].name)
 
   default_capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
@@ -290,8 +292,10 @@ resource "aws_ecs_service" "piper" {
   }
 }
 
+# With judge_on_gpu the judge runs as the judge-gpu service instead (gpu.tf); its Fargate task definition stays, so
+# switching back needs no deploy
 resource "aws_ecs_service" "worker" {
-  for_each = toset(local.workers)
+  for_each = toset([for worker in local.workers : worker if !(var.judge_on_gpu && worker == "judge")])
 
   name            = each.key
   cluster         = aws_ecs_cluster.main.id

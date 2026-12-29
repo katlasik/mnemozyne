@@ -27,8 +27,9 @@ env:
   CLUSTER: mnemozyne-test
   # The services; each one's task definition family is <cluster>-<service>. A container keeps its image repository
   # (the prepare worker runs mnemozyne/judge, ADR 0030) and gets the commit's tag. Piper is a
-  # service of its own (ADR 0031).
-  SERVICES: app piper whisper judge prepare
+  # service of its own (ADR 0031). Only one of judge and judge-gpu exists, depending on judge_on_gpu in
+  # infra/envs/test/gpu.tf (ADR 0036); the other is skipped.
+  SERVICES: app piper whisper judge judge-gpu prepare
   # infra/envs/test/frontend.tf: the bucket's name, the parameter holding the distribution's id, the assets prefix
   # and the stale tag
   FRONTEND_BUCKET: mnemozyne-test-frontend-${{ vars.AWS_ACCOUNT_ID }}
@@ -113,7 +114,7 @@ jobs:
       - name: Check that the commit's images exist
         if: steps.head.outputs.current == 'true'
         run: |
-          for image in app piper whisper judge; do
+          for image in app piper whisper judge judge-gpu; do
             aws ecr describe-images --repository-name "mnemozyne/$image" --image-ids imageTag="$SHA" >/dev/null
           done
       # A new revision per service: the latest one (Terraform's settings and tags, but managed=deploy) with every
@@ -141,6 +142,12 @@ jobs:
             done
           }
           for service in $SERVICES; do
+            status=$(aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
+              --query 'services[0].status' --output text)
+            if [ "$status" != ACTIVE ]; then
+              echo "$service: not in the cluster, skipped"
+              continue
+            fi
             family="$CLUSTER-$service"
             aws ecs describe-task-definition --task-definition "$family" --include TAGS > current.json
             latest=$(jq -r .taskDefinition.taskDefinitionArn current.json)
