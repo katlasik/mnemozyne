@@ -115,7 +115,7 @@ pub enum Refusal {
 /// What the account service did, or why it refused; the outer error is a failure of the service itself.
 pub type AccountResult<T> = anyhow::Result<Result<T, Refusal>>;
 
-/// Players' e-mails and passwords, the mailed codes that confirm an address or reset a password (ADR 0034): Cognito
+/// Players' e-mails and passwords, the mailed codes that confirm an address or reset a password (ADR 0035): Cognito
 /// on AWS, in memory elsewhere. An account is named by the service's own id for it (Cognito's username), which
 /// `users.account` keeps; the player's name and games stay in Postgres.
 pub trait Accounts: Send + Sync {

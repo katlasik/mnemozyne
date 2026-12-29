@@ -155,7 +155,7 @@ struct RawConfig {
     public_url: String,
 }
 
-/// The Cognito user pool that holds the accounts (ADR 0034).
+/// The Cognito user pool that holds the accounts (ADR 0035).
 #[derive(Debug, PartialEq)]
 pub struct Cognito {
     pub user_pool_id: String,
@@ -165,7 +165,7 @@ pub struct Cognito {
     pub google: Option<Google>,
 }
 
-/// Login with Google through the user pool's OAuth endpoints (ADR 0034).
+/// Login with Google through the user pool's OAuth endpoints (ADR 0035).
 #[derive(Debug, PartialEq)]
 pub struct Google {
     /// The pool's domain, e.g. `https://<prefix>.auth.eu-north-1.amazoncognito.com`, with no trailing slash.

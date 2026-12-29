@@ -22,7 +22,7 @@ correct-answer sentence.
 | **Whisper** | Speech to text for the player's answer, with the `small` model ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)) |
 | **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
 | **Postgres** | The questions, added and edited on `/questions`; players (name, e-mail) and their games; players' reports about questions ([0016](adr/0016-question-reports-in-postgres.md)) |
-| **Accounts** | Sign-up, passwords, e-mail confirmation, password reset and login with Google: Amazon Cognito on AWS, in memory on one machine ([0034](adr/0034-accounts-in-cognito.md)) |
+| **Accounts** | Sign-up, passwords, e-mail confirmation, password reset and login with Google: Amazon Cognito on AWS, in memory on one machine ([0035](adr/0035-accounts-in-cognito.md)) |
 
 The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
 server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
@@ -93,7 +93,8 @@ flowchart LR
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
 | **App task** | One Fargate Spot task, always on: the API, reached by Cloud Map | [0009](adr/0009-test-environment.md) |
 | **Piper** | ECS service, one Fargate Spot task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md) |
-| **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md) |
+| **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
+| **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
 | **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
@@ -102,7 +103,7 @@ flowchart LR
 | **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
 | **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
-| **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0034](adr/0034-accounts-in-cognito.md) |
+| **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0035](adr/0035-accounts-in-cognito.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
@@ -153,7 +154,7 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost. Anyone can play and browse the questions on `/questions`; adding, editing or deleting
 them needs a login, and anyone can register with an e-mail address (confirmed with a code mailed by Cognito) or log
-in with Google ([0034](adr/0034-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
+in with Google ([0035](adr/0035-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
 replacement, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
 
 ### Questions

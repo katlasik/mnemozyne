@@ -6,7 +6,7 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
-    # Zips the cleanup Lambda (cleanup.tf)
+    # Zips the cleanup and restart Lambdas (cleanup.tf, restart.tf)
     archive = {
       source  = "hashicorp/archive"
       version = "~> 2.7"

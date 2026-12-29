@@ -1,4 +1,4 @@
-# Players' accounts (ADR 0034): Cognito holds the e-mail, the password and the Google identity; the app keeps the
+# Players' accounts (ADR 0035): Cognito holds the e-mail, the password and the Google identity; the app keeps the
 # player's name and games in Postgres, keyed by Cognito's sub, and sets its own login cookie.
 
 locals {
@@ -42,7 +42,7 @@ resource "aws_cognito_user_pool" "players" {
     }
   }
 
-  # Cognito's own mail, about 50 a day, until SES and the domain exist (ADR 0034)
+  # Cognito's own mail, about 50 a day, until SES and the domain exist (ADR 0035)
   email_configuration {
     email_sending_account = "COGNITO_DEFAULT"
   }
