@@ -1,4 +1,4 @@
-//! The `Accounts` on AWS: a Cognito user pool (ADR 0032) whose app client has no secret. The e-mail is the username;
+//! The `Accounts` on AWS: a Cognito user pool (ADR 0033) whose app client has no secret. The e-mail is the username;
 //! an account is named by Cognito's own username (the `sub` for e-mail accounts). Credentials and region come from the
 //! environment (the ECS task role, which may only call `AdminDeleteUser`; the other calls need no permission).
 

@@ -20,9 +20,10 @@ locals {
   piper_port   = 5005
   piper_cpu    = 1024
   piper_memory = 2048
-  # ADR 0006, 0017, 0030: the workers' sizes, to be measured (architecture.md, "Open questions")
+  # ADR 0017, 0030, 0032: the workers' sizes, to be measured (architecture.md, "Open questions"). 16 GB is Fargate's
+  # smallest memory for 8 vCPU.
   worker_size = {
-    whisper = { cpu = 4096, memory = 8192 }
+    whisper = { cpu = 8192, memory = 16384 }
     judge   = { cpu = 4096, memory = 16384 }
     prepare = { cpu = 4096, memory = 16384 }
   }
@@ -152,7 +153,7 @@ resource "aws_ecs_task_definition" "app" {
         },
         # ADR 0018: HTTPS only, and no JWT_SECRET, so logins end when the task is replaced
         { name = "COOKIE_SECURE", value = "true" },
-        # ADR 0032: accounts in Cognito; the Google login comes back to the public URL
+        # ADR 0033: accounts in Cognito; the Google login comes back to the public URL
         { name = "PUBLIC_URL", value = "https://${aws_cloudfront_distribution.main.domain_name}" },
         { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.players.id },
         { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },

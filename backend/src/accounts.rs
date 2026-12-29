@@ -1,4 +1,4 @@
-//! The `Accounts` on one machine (ADR 0032): kept in memory, so they end when the server stops, with the codes logged
+//! The `Accounts` on one machine (ADR 0033): kept in memory, so they end when the server stops, with the codes logged
 //! instead of mailed. Cognito (`cognito.rs`) takes over when COGNITO_USER_POOL_ID is set.
 
 use std::{

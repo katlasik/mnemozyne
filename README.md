@@ -145,7 +145,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend); empty = serve only the API, every other path is a 404 (AWS, where CloudFront serves the frontend) |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
-| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` | unset = accounts are kept in memory and end when the server stops, and the confirmation and reset codes are logged instead of mailed; set both (AWS builds only) to keep accounts in that Cognito user pool, whose app client has no secret (ADR 0032) |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` | unset = accounts are kept in memory and end when the server stops, and the confirmation and reset codes are logged instead of mailed; set both (AWS builds only) to keep accounts in that Cognito user pool, whose app client has no secret (ADR 0033) |
 | `COGNITO_GOOGLE` | `false`; `true` shows "Zaloguj przez Google" and runs that login through the user pool's Google provider (needs `COGNITO_USER_POOL_ID` and `COGNITO_DOMAIN`, README "Login with Google") |
 | `COGNITO_DOMAIN` | unset (required with `COGNITO_GOOGLE`); the user pool's domain, `https://<prefix>.auth.<region>.amazoncognito.com` |
 | `PUBLIC_URL`     | `http://localhost:5173` (the dev frontend); where players open the app. Cognito sends the Google login back to `<PUBLIC_URL>/api/auth/google/callback` |
@@ -335,7 +335,7 @@ verdict isn't checked, only that it comes back in time.
 
 ### 8. Login with Google (optional)
 
-Accounts live in a Cognito user pool ([ADR 0032](docs/adr/0032-accounts-in-cognito.md)). E-mail and password work
+Accounts live in a Cognito user pool ([ADR 0033](docs/adr/0033-accounts-in-cognito.md)). E-mail and password work
 right after the first deploy. To also allow login with Google, do these steps once. `<test-url>` is the `url` output of
 `infra/envs/test`, and `<cognito-domain>` is the `COGNITO_DOMAIN` of the app task (ECS console, or
 `aws cognito-idp describe-user-pool --user-pool-id <id>` → `Domain`, as `https://<domain>.auth.eu-north-1.amazoncognito.com`).
@@ -425,7 +425,7 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 
 The app starts with no questions: log in and add them on the questions page at `/questions`, locally and on AWS
 ([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Any account may do that; locally, accounts live in memory, and
-the confirmation code is in the server's log ([ADR 0032](docs/adr/0032-accounts-in-cognito.md)). Each question has a text, a reference answer
+the confirmation code is in the server's log ([ADR 0033](docs/adr/0033-accounts-in-cognito.md)). Each question has a text, a reference answer
 and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
 hash of the text (hex), set when the question is added and kept when the text is edited later. Each game picks up
 to 40 at random (or the requested number, optionally only from some tags).

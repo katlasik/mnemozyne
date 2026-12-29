@@ -1,6 +1,6 @@
 //! Accounts and saved games: JWT in a cookie, the user extractor, and the `/api/auth/*`, `/api/me`, `/api/account*`,
 //! `/api/profile` and `/api/games*` routes. Passwords and the mailed codes are the account service's (`Accounts`,
-//! ADR 0032); the app keeps the player's name and games and its own login cookie.
+//! ADR 0033); the app keeps the player's name and games and its own login cookie.
 
 use std::sync::Arc;
 
