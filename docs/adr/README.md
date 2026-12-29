@@ -45,4 +45,5 @@ the git history.
 | [0033](0033-manual-terraform-apply-without-reviewed-plan.md) | A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix | Accepted |
 | [0034](0034-app-restarts-after-database-password-rotation.md) | The app restarts after the database password rotates | Accepted |
 | [0035](0035-accounts-in-cognito.md) | Accounts in Amazon Cognito, with e-mail and password or Google | Accepted |
-| [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Accepted |
+| [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Accepted (amended by [0037](0037-game-waits-for-the-judge.md)) |
+| [0037](0037-game-waits-for-the-judge.md) | A game also waits for a judge worker to be up | Accepted |

@@ -3,7 +3,8 @@
 # own time limit, and prints how long each one took. Exits non-zero on the first failed check.
 #
 #   scripts/smoke.sh <base url>                # e.g. http://localhost:3000
-#   SMOKE_WAIT=900 scripts/smoke.sh <base url> # first waits up to 15 min for the LLM and speech to be ready
+#   SMOKE_WAIT=900 scripts/smoke.sh <base url> # waits up to 15 min for the LLM and speech to be ready, and as long
+#                                              # again for the round's first question and a judge worker (ADR 0037)
 #
 # It doesn't check what the judge decides, only that a verdict comes back in time (#86). With SMOKE_REPORT set, the
 # results are also written there as a Markdown table, for the workflow's issue comment.
@@ -11,7 +12,8 @@ set -euo pipefail
 
 BASE_URL=${1:?usage: scripts/smoke.sh <base url>}
 BASE_URL=${BASE_URL%/}
-# How long to wait for /api/status to report the LLM and speech ready before the checks; 0 checks once
+# How long to wait for /api/status to report the LLM and speech ready before the checks, and for the round to be
+# ready after picking it; 0 checks the status once and doesn't wait for the round
 SMOKE_WAIT=${SMOKE_WAIT:-0}
 SMOKE_REPORT=${SMOKE_REPORT:-}
 # Marks the smoke test's requests in the logs
@@ -27,7 +29,9 @@ JUDGE_LIMIT=15
 TTS_LIMIT=5
 # The server's ANSWER_DEADLINE
 ANSWER_LIMIT=27
-# How often /api/status is asked while waiting
+# Each /api/questions/ready call while waiting for the round
+READY_LIMIT=10
+# How often /api/status and /api/questions/ready are asked while waiting
 WAIT_INTERVAL=15
 # curl's exit code when --max-time runs out
 CURL_TIMEOUT=28
@@ -90,6 +94,19 @@ call questions "$QUESTIONS_LIMIT" "$BASE_URL/api/questions"
 id=$(jq -r '.[0].id // empty' "$work/body")
 [ -n "$id" ] || fail questions "$seconds" "no question came back"
 record questions "$seconds" "ok, $(jq length "$work/body") questions"
+
+# The game starts once its first question is prepared and a judge worker is up, which after a pause takes a GPU
+# instance's cold start (ADR 0037)
+if [ "$SMOKE_WAIT" -gt 0 ]; then
+  waited=0
+  until call ready "$READY_LIMIT" "$BASE_URL/api/questions/ready?ids=$id" && jq -e '.ready >= 1' "$work/body" >/dev/null; do
+    if [ "$waited" -ge "$SMOKE_WAIT" ]; then fail ready "$waited" "round not ready: $(cat "$work/body")"; fi
+    echo "waiting for the round and the judge ($waited s): $(cat "$work/body")"
+    sleep "$WAIT_INTERVAL"
+    waited=$((waited + WAIT_INTERVAL))
+  done
+  record ready "$waited" "ok"
+fi
 
 call judge "$JUDGE_LIMIT" --header 'Content-Type: application/json' \
   --data "$(jq -n --arg id "$id" --arg answer "$ANSWER" '{id: $id, answer: $answer}')" "$BASE_URL/api/judge"

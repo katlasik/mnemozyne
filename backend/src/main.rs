@@ -172,6 +172,9 @@ struct AppState {
     llm_ready: AtomicBool,
     /// Wakes the Whisper and judge workers when a game opens; `None` when nothing is queued.
     warm_up: Option<Arc<WarmUp>>,
+    /// The judge workers' queue; `None` when the judge runs in this process. A round starts only once a judge worker
+    /// answered its warm-up (ADR 0037).
+    judge_jobs: Option<String>,
     /// Makes the spoken texts of each round picked before they are needed.
     preparer: prepare::Preparer,
 }
@@ -298,6 +301,7 @@ async fn main() -> anyhow::Result<()> {
     // the background judge prepares speech (`prepare`): on the prepare workers when they have a queue (ADR 0030), else
     // on the judge workers; on one machine it is the game's judge
     let own_prepare_queue = queues.prepare_jobs.is_some();
+    let judge_jobs = queues.judge_jobs.clone().filter(|_| dispatcher.is_some());
     let (judge, background_judge): (Box<dyn Judge>, Option<Box<dyn Judge>>) = match (queues.judge_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
             let model = config.llm.model().to_string();
@@ -327,6 +331,7 @@ async fn main() -> anyhow::Result<()> {
         // queued jobs wait in the queue while a judge worker starts, so games need not wait for it
         llm_ready: AtomicBool::new(queued_judge),
         warm_up,
+        judge_jobs,
         // with a worker of its own, preparing doesn't compete with verdicts for the LLM
         preparer: prepare::Preparer::new(!own_prepare_queue),
     });
@@ -581,7 +586,8 @@ struct RoundReady {
     percent: usize,
 }
 
-/// How far a picked round's spoken texts are prepared; the game starts once its first questions are.
+/// How far a picked round's spoken texts are prepared; the game starts once its first questions are and a judge
+/// worker is up (ADR 0037).
 async fn ready_handler(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ReadyQuery>,
@@ -590,7 +596,30 @@ async fn ready_handler(
     if ids.len() as i64 > MAX_ROUND_SIZE {
         return Err(StatusCode::BAD_REQUEST);
     }
-    Ok(Json(RoundReady { ready: state.preparer.ready(&ids), percent: state.preparer.percent(&ids) }))
+    let judge_up = match (&state.warm_up, &state.judge_jobs) {
+        (Some(warm_up), Some(jobs)) => {
+            let up = warm_up.answered_recently(jobs);
+            if !up {
+                // the judge may have stopped since the round was picked; sends nothing while a warm-up still waits
+                warm_up.send();
+            }
+            up
+        }
+        _ => true,
+    };
+    Ok(Json(round_ready(state.preparer.ready(&ids), state.preparer.percent(&ids), judge_up)))
+}
+
+/// The progress bar stops short of full while the judge is not up yet, so it doesn't look finished.
+const PERCENT_WITHOUT_JUDGE: usize = 99;
+
+/// What `ready_handler` answers: no question is ready while the judge is not up.
+fn round_ready(ready: usize, percent: usize, judge_up: bool) -> RoundReady {
+    if judge_up {
+        RoundReady { ready, percent }
+    } else {
+        RoundReady { ready: 0, percent: percent.min(PERCENT_WITHOUT_JUDGE) }
+    }
 }
 
 async fn tags_handler(State(state): State<Arc<AppState>>) -> Result<Json<Vec<db::TagCount>>, StatusCode> {
@@ -1297,8 +1326,16 @@ mod tests {
             google: None,
             llm_ready: AtomicBool::new(true),
             warm_up: None,
+            judge_jobs: None,
             preparer: prepare::Preparer::default(),
         })
+    }
+
+    #[test]
+    fn no_question_is_ready_while_the_judge_is_not_up() {
+        assert_eq!(round_ready(3, 100, true), RoundReady { ready: 3, percent: 100 });
+        assert_eq!(round_ready(3, 100, false), RoundReady { ready: 0, percent: PERCENT_WITHOUT_JUDGE });
+        assert_eq!(round_ready(1, 40, false), RoundReady { ready: 0, percent: 40 });
     }
 
     #[test]
