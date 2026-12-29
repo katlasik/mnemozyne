@@ -1,10 +1,10 @@
-# The judge on a Spot GPU instance that runs only while there are games (ADR 0034). With judge_on_gpu, the judge-gpu
+# The judge on a Spot GPU instance that runs only while there are games (ADR 0036). With judge_on_gpu, the judge-gpu
 # service replaces the Fargate judge: an Auto Scaling group of 0..1 Spot GPU instances, launched from the AMI that
 # .github/workflows/ami.yml builds, joins the cluster as a capacity provider. When the service wants its task the group
 # launches an instance; when it wants none (scaling.tf) the instance is terminated.
 
 variable "judge_on_gpu" {
-  description = "Run the judge on a Spot GPU instance (ADR 0034) instead of Fargate"
+  description = "Run the judge on a Spot GPU instance (ADR 0036) instead of Fargate"
   type        = bool
   default     = false
 }
@@ -13,9 +13,9 @@ locals {
   gpu_name = "${local.prefix}-judge-gpu"
   # Written by .github/workflows/ami.yml; the launch template resolves it at each launch, so Terraform never reads it
   judge_ami_parameter = "/mnemozyne/judge-ami-id"
-  # ADR 0034: g4dn.xlarge first (1× T4 16 GB, 4 vCPU / 16 GB), the others when Spot has none of it
+  # ADR 0036: g4dn.xlarge first (1× T4 16 GB, 4 vCPU / 16 GB), the others when Spot has none of it
   gpu_instance_types = ["g4dn.xlarge", "g4dn.2xlarge", "g5.xlarge"]
-  # ADR 0034: one instance at most, which also caps the cost
+  # ADR 0036: one instance at most, which also caps the cost
   gpu_max_instances = 1
   # Below the ~15 GB ECS can give a task on the smallest of the types; the model sits in the GPU's memory
   gpu_task_memory = 12288
@@ -204,7 +204,7 @@ resource "aws_ecs_service" "judge_gpu" {
   name            = "judge-gpu"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.judge_gpu[0].arn
-  # ADR 0034: none until a game starts it (the app, or jobs waiting, scaling.tf)
+  # ADR 0036: none until a game starts it (the app, or jobs waiting, scaling.tf)
   desired_count = 0
 
   capacity_provider_strategy {

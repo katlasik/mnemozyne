@@ -3,7 +3,8 @@ name: Deploy test
 # Deploys each merge to main to test (ADR 0009, architecture.md "Build and deploy"): once the commit's images are in
 # ECR and the Terraform apply of the same commit has finished, it points the services at the commit's images and
 # uploads the frontend. Skipped until the AWS_ROLE_GITHUB_TEST variable exists (README, "AWS setup").
-# workflow_dispatch deploys the head of main again. smoke.yml then checks test (ADR 0029).
+# workflow_dispatch deploys the head of main again; a manual Terraform apply starts it that way (ADR 0033). smoke.yml
+# then checks test (ADR 0029).
 on:
   workflow_run:
     workflows: [Build images]
@@ -27,7 +28,7 @@ env:
   # The services; each one's task definition family is <cluster>-<service>. A container keeps its image repository
   # (the prepare worker runs mnemozyne/judge, ADR 0030) and gets the commit's tag. Piper is a
   # service of its own (ADR 0031). Only one of judge and judge-gpu exists, depending on judge_on_gpu in
-  # infra/envs/test/gpu.tf (ADR 0034); the other is skipped.
+  # infra/envs/test/gpu.tf (ADR 0036); the other is skipped.
   SERVICES: app piper whisper judge judge-gpu prepare
   # infra/envs/test/frontend.tf: the bucket's name, the parameter holding the distribution's id, the assets prefix
   # and the stale tag
@@ -65,21 +66,26 @@ jobs:
           else echo "current=false" >> "$GITHUB_OUTPUT"; echo "main has moved on to $head, skipping $SHA"
           fi
       # The deploy registers task definitions copied from the latest revisions, so the infrastructure must be the
-      # commit's first. A commit that doesn't touch infra/ has no Terraform run.
+      # commit's first. A commit that doesn't touch infra/ has no Terraform run. The latest apply of the commit
+      # counts, so a manual apply (ADR 0033) makes up for a failed push run.
       - name: Wait for the Terraform apply of the commit
         if: steps.head.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           while true; do
-            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow terraform.yml --commit "$SHA" --event push \
-              --json status,conclusion)
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow terraform.yml --commit "$SHA" \
+              --json status,conclusion,event,createdAt \
+              --jq 'map(select(.event == "push" or .event == "workflow_dispatch"))')
             if [ "$(jq 'map(select(.status != "completed")) | length' <<< "$runs")" -eq 0 ]; then break; fi
             echo "Terraform is still running"
             sleep 30
           done
-          failed=$(jq 'map(select(.conclusion != "success" and .conclusion != "skipped")) | length' <<< "$runs")
-          if [ "$failed" -ne 0 ]; then echo "::error::The Terraform apply of $SHA failed"; exit 1; fi
+          latest=$(jq -r 'sort_by(.createdAt) | last | .conclusion // "none"' <<< "$runs")
+          case $latest in
+            none | success | skipped) ;;
+            *) echo "::error::The latest Terraform apply of $SHA ended with $latest"; exit 1 ;;
+          esac
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         if: steps.head.outputs.current == 'true'
         with:

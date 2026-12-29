@@ -1,5 +1,5 @@
 # Workers scale on their job queues, not on CPU (ADR 0004). ADR 0020: each worker keeps min_workers tasks running, so
-# a game never waits for a cold worker; the judge on the GPU keeps none (ADR 0034). A job waiting in a queue adds a
+# a game never waits for a cold worker; the judge on the GPU keeps none (ADR 0036). A job waiting in a queue adds a
 # task, up to max_workers; no job sent for 15 minutes takes the service back to its minimum.
 
 locals {
@@ -17,7 +17,7 @@ locals {
 }
 
 # Keyed by worker (its job queue). The judge's service and limits depend on judge_on_gpu (gpu.tf): on the GPU it
-# stops when idle (ADR 0034).
+# stops when idle (ADR 0036).
 resource "aws_appautoscaling_target" "worker" {
   for_each = toset(local.workers)
 
