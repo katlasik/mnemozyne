@@ -43,3 +43,4 @@ the git history.
 | [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
 | [0032](0032-whisper-worker-on-8-vcpu.md) | The Whisper worker runs on 8 vCPU and uses all of them | Accepted |
 | [0033](0033-manual-terraform-apply-without-reviewed-plan.md) | A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix | Accepted |
+| [0034](0034-app-restarts-after-database-password-rotation.md) | The app restarts after the database password rotates | Accepted |
