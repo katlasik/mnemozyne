@@ -117,7 +117,9 @@ flowchart LR
    ([0022](adr/0022-speech-text-prepared-before-the-game.md), [0030](adr/0030-separate-worker-for-speech-preparation.md)).
    The judge worker never sees them, so its Ollama keeps the judge prompt read. It prepares them question by question, the
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
-   once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md)).
+   once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md))
+   and a judge worker has answered its warm-up, which after a pause means waiting for the GPU instance to start
+   ([0035](adr/0035-game-waits-for-the-judge.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.

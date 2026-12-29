@@ -251,34 +251,57 @@ pub async fn task_id(http: &reqwest::Client, metadata_url: &str) -> anyhow::Resu
     Ok(queue_name(&metadata.task_arn).to_string())
 }
 
+/// How long a warm-up waits for its reply: long enough for a GPU judge instance to launch and load its model
+/// (ADR 0034), so a cold start sends one warm-up, not one every `JOB_TIMEOUT`.
+const WARM_UP_TIMEOUT: Duration = Duration::from_secs(8 * 60);
+/// A queue whose warm-up was answered this recently still has a worker: it is shorter than the 15 minutes without a
+/// job after which the idle alarm stops the workers (ADR 0004).
+const ANSWERED_RECENTLY: Duration = Duration::from_secs(10 * 60);
+
 /// Wakes the workers when a game opens (ADR 0004): a job on each queue makes its scaling start a worker while the
 /// player reads the first question. One warm-up per queue at a time, so a burst of new games sends no pile of them.
 pub struct WarmUp {
     dispatcher: Arc<Dispatcher>,
-    /// Each job queue, and whether a warm-up sent there still waits for its reply.
-    queues: Vec<(String, AtomicBool)>,
+    queues: Vec<WarmUpQueue>,
+}
+
+struct WarmUpQueue {
+    jobs: String,
+    /// A warm-up sent here still waits for its reply.
+    pending: AtomicBool,
+    /// When a worker last answered a warm-up sent here.
+    answered: Mutex<Option<Instant>>,
 }
 
 impl WarmUp {
     pub fn new(dispatcher: Arc<Dispatcher>, queues: Vec<String>) -> Arc<Self> {
-        Arc::new(Self { dispatcher, queues: queues.into_iter().map(|q| (q, AtomicBool::new(false))).collect() })
+        let queues = queues.into_iter().map(|jobs| WarmUpQueue { jobs, pending: false.into(), answered: None.into() });
+        Arc::new(Self { dispatcher, queues: queues.collect() })
     }
 
     /// Sends the warm-up jobs in the background.
     pub fn send(self: &Arc<Self>) {
         for i in 0..self.queues.len() {
-            if self.queues[i].1.swap(true, Ordering::Relaxed) {
+            if self.queues[i].pending.swap(true, Ordering::Relaxed) {
                 continue;
             }
             let this = self.clone();
             tokio::spawn(async move {
-                let (jobs, pending) = &this.queues[i];
-                if let Err(e) = this.dispatcher.run(jobs, Task::WarmUp).await {
-                    tracing::warn!("warm-up: {e:#}");
+                let queue = &this.queues[i];
+                match this.dispatcher.run_for(&queue.jobs, Task::WarmUp, WARM_UP_TIMEOUT).await {
+                    Ok(_) => *queue.answered.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now()),
+                    Err(e) => tracing::warn!("warm-up: {e:#}"),
                 }
-                pending.store(false, Ordering::Relaxed);
+                queue.pending.store(false, Ordering::Relaxed);
             });
         }
+    }
+
+    /// A worker answered a warm-up sent to `jobs` within `ANSWERED_RECENTLY`, so one is up and has its model loaded.
+    pub fn answered_recently(&self, jobs: &str) -> bool {
+        let queue = self.queues.iter().find(|q| q.jobs == jobs);
+        let answered = queue.and_then(|q| *q.answered.lock().unwrap_or_else(|p| p.into_inner()));
+        answered.is_some_and(|at| at.elapsed() < ANSWERED_RECENTLY)
     }
 }
 
@@ -711,5 +734,21 @@ mod tests {
         warm_up.send();
         tokio::time::sleep(MemoryQueue::POLL).await;
         assert_eq!(queue.take("w", 10).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_queue_counts_as_up_once_its_warm_up_is_answered() {
+        let queue = Arc::new(MemoryQueue::default());
+        let dispatcher = Dispatcher::start(queue.clone(), REPLIES.into(), JOB_TIMEOUT);
+        let warm_up = WarmUp::new(dispatcher, vec!["w".into(), "j".into()]);
+        warm_up.send();
+        tokio::time::sleep(MemoryQueue::POLL).await;
+        assert!(!warm_up.answered_recently("j"));
+        let job = queue.take("j", 10).pop().unwrap();
+        echo_worker().answer(0, queue.as_ref(), "j", job).await;
+        tokio::time::sleep(MemoryQueue::WAIT).await;
+        assert!(warm_up.answered_recently("j"));
+        assert!(!warm_up.answered_recently("w"));
+        assert!(!warm_up.answered_recently("unknown"));
     }
 }
