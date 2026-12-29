@@ -170,13 +170,14 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)); `amd64` too, for the GPU instance ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
+| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)); `judge-gpu` is the same target for `amd64`, for the GPU instance ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
 | Judge AMI | The ECS GPU-optimized Amazon Linux AMI with the judge image pulled; rebuilt when the image's base changes and weekly | The judge's GPU instances ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
-Images are built for `linux/arm64` and tagged with the commit sha. `.github/workflows/build.yml` builds them on
-GitHub's arm64 runners and pushes them to ECR on every merge to `main`, and on demand.
+Images are built for `linux/arm64` and tagged with the commit sha; the judge is built again for `linux/amd64` and
+pushed as `judge-gpu`. `.github/workflows/build.yml` builds each on GitHub's runners of its platform and pushes them
+to ECR on every merge to `main`, and on demand.
 
 ```mermaid
 flowchart LR
