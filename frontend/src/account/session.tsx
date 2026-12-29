@@ -1,4 +1,4 @@
-// Who is logged in: asked from the server once on load, then updated by login, a confirmation link and logout.
+// Who is logged in: asked from the server once on load, then updated by login (also after a mailed code) and logout.
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 

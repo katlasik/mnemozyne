@@ -1,5 +1,5 @@
 # One repository per image (Dockerfile targets app, whisper and judge; piper/), tagged with the commit sha. judge-gpu
-# is the judge target built for linux/amd64, for the GPU instance (ADR 0034).
+# is the judge target built for linux/amd64, for the GPU instance (ADR 0036).
 
 locals {
   images = ["app", "whisper", "judge", "judge-gpu", "piper"]

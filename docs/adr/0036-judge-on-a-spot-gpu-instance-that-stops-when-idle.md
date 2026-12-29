@@ -1,4 +1,4 @@
-# 0034. The judge runs on a Spot GPU instance that stops when idle
+# 0036. The judge runs on a Spot GPU instance that stops when idle
 
 - Status: Accepted
 - Date: 2026-12-29

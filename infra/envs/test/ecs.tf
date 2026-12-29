@@ -153,6 +153,12 @@ resource "aws_ecs_task_definition" "app" {
         },
         # ADR 0018: HTTPS only, and no JWT_SECRET, so logins end when the task is replaced
         { name = "COOKIE_SECURE", value = "true" },
+        # ADR 0035: accounts in Cognito; the Google login comes back to the public URL
+        { name = "PUBLIC_URL", value = "https://${aws_cloudfront_distribution.main.domain_name}" },
+        { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.players.id },
+        { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },
+        { name = "COGNITO_DOMAIN", value = "https://${aws_cognito_user_pool_domain.players.domain}.auth.${data.aws_region.current.region}.amazoncognito.com" },
+        { name = "COGNITO_GOOGLE", value = tostring(local.google_login) },
         # OLLAMA_MODEL is left at its default here and in the judge image (both LLM workers): the text cache's keys name the model, so
         # both must be the same (Dockerfile, target judge)
       ]
