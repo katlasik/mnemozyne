@@ -1,4 +1,4 @@
-# 0033. The Whisper worker runs on 8 vCPU and uses all of them
+# 0032. The Whisper worker runs on 8 vCPU and uses all of them
 
 - Status: Accepted
 - Date: 2026-12-28

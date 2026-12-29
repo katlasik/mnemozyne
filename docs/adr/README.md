@@ -14,20 +14,20 @@ the git history.
 | [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted |
 | [0003](0003-ecs-fargate-in-eu-north-1.md) | Run on ECS Fargate (ARM) in eu-north-1, with Whisper and the judge scaling to zero | Accepted |
 | [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS, with the audio inline and a reply queue per app task | Accepted (amended by [0020](0020-workers-always-on.md)) |
-| [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md), [0024](0024-standalone-desktop-build.md), [0033](0033-accounts-in-cognito.md)) |
+| [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md), [0024](0024-standalone-desktop-build.md), [0034](0034-accounts-in-cognito.md)) |
 | [0006](0006-whisper-on-the-server.md) | Run Whisper on the server: large-v3-turbo on a 4 vCPU worker | Accepted (amended by [0028](0028-whisper-small-model.md)) |
 | [0007](0007-judge-with-local-model.md) | Judge answers with a small local model in Ollama | Accepted (amended by [0017](0017-judge-model-bielik-in-the-image.md)) |
 | [0008](0008-cached-llm-text-in-dynamodb.md) | Cache LLM-generated text in DynamoDB | Accepted |
 | [0009](0009-test-environment.md) | One environment, test: always on, deployed on every merge | Accepted (amended by [0014](0014-fargate-spot.md), [0017](0017-judge-model-bielik-in-the-image.md), [0031](0031-piper-in-its-own-service.md)) |
 | [0010](0010-test-database-on-rds.md) | Test's database is RDS PostgreSQL; the app starts with no questions | Accepted (amended by [0019](0019-one-day-of-rds-backups.md)) |
 | [0011](0011-entry-point-and-frontend.md) | Entry point: CloudFront for the frontend, API Gateway for the API; no password | Accepted (amended by [0018](0018-accounts-on-test.md)) |
-| [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md), [0021](0021-bot-reads-test-logs.md)) |
+| [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md), [0021](0021-bot-reads-test-logs.md), [0033](0033-manual-terraform-apply-without-reviewed-plan.md)) |
 | [0013](0013-judge-model-qwen4-from-s3.md) | Judge with qwen4, kept in S3 instead of the image | Superseded by [0017](0017-judge-model-bielik-in-the-image.md) |
 | [0014](0014-fargate-spot.md) | Run the app and the workers on Fargate Spot | Accepted |
 | [0015](0015-drift-check-with-the-plan-role.md) | The weekly drift check runs as terraform-plan, which also trusts main | Accepted |
 | [0016](0016-question-reports-in-postgres.md) | Keep players' reports about questions in Postgres | Accepted |
 | [0017](0017-judge-model-bielik-in-the-image.md) | Judge with Bielik 4.5B, baked into the judge image | Accepted |
-| [0018](0018-accounts-on-test.md) | Accounts on test: open registration, secure cookie, logins end on restart | Accepted (amended by [0033](0033-accounts-in-cognito.md)) |
+| [0018](0018-accounts-on-test.md) | Accounts on test: open registration, secure cookie, logins end on restart | Accepted (amended by [0034](0034-accounts-in-cognito.md)) |
 | [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
 | [0020](0020-workers-always-on.md) | Keep one Whisper and one judge task running all the time | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md)) |
 | [0021](0021-bot-reads-test-logs.md) | The bot reads test's logs through a read-only OIDC role | Accepted |
@@ -42,4 +42,5 @@ the git history.
 | [0030](0030-separate-worker-for-speech-preparation.md) | A separate worker prepares spoken text; the judge worker only judges | Accepted |
 | [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
 | [0032](0032-whisper-worker-on-8-vcpu.md) | The Whisper worker runs on 8 vCPU and uses all of them | Accepted |
-| [0033](0033-accounts-in-cognito.md) | Accounts in Amazon Cognito, with e-mail and password or Google | Accepted |
+| [0033](0033-manual-terraform-apply-without-reviewed-plan.md) | A manual Terraform apply on `main` without a reviewed plan, for applies a re-run can't fix | Accepted |
+| [0034](0034-accounts-in-cognito.md) | Accounts in Amazon Cognito, with e-mail and password or Google | Accepted |
