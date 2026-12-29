@@ -29,6 +29,7 @@ JUDGE_LIMIT=15
 TTS_LIMIT=5
 # The server's ANSWER_DEADLINE
 ANSWER_LIMIT=27
+# Each /api/questions/ready call while waiting for the round
 READY_LIMIT=10
 # How often /api/status and /api/questions/ready are asked while waiting
 WAIT_INTERVAL=15
