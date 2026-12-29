@@ -43,5 +43,5 @@ the git history.
 | [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
 | [0032](0032-whisper-worker-on-8-vcpu.md) | The Whisper worker runs on 8 vCPU and uses all of them | Accepted |
 | [0033](0033-app-restarts-after-database-password-rotation.md) | The app restarts after the database password rotates | Accepted |
-| [0034](0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Accepted |
+| [0034](0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Accepted (amended by [0035](0035-game-waits-for-the-judge.md)) |
 | [0035](0035-game-waits-for-the-judge.md) | A game also waits for a judge worker to be up | Accepted |
