@@ -56,9 +56,10 @@ one local player plays without an account ([0024](adr/0024-standalone-desktop-bu
 ## On AWS: the test environment
 
 Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)), on Fargate Spot
-([0014](adr/0014-fargate-spot.md)). The app task and Piper run all the time, and so does one task of the Whisper and
-prepare workers, which add tasks while jobs wait ([0020](adr/0020-workers-always-on.md)). The judge runs only while
-jobs come ([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
+([0014](adr/0014-fargate-spot.md)). The app task, Piper and one Whisper task run all the time
+([0020](adr/0020-workers-always-on.md)). The judge runs only while jobs come. Everything fits in the account's Fargate
+Spot quota of 30 vCPU: 26 while a game runs, so Whisper and the judge run one task each at most, and their deploys
+stop the old task before they start the new one ([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
 
 ```mermaid
 flowchart LR
@@ -72,13 +73,10 @@ flowchart LR
 
   A -- jobs --> QW[[whisper-jobs]]
   A -- jobs --> QJ[[judge-jobs]]
-  A -- jobs --> QP[[prepare-jobs]]
-  QW --> W["Whisper worker<br/>1..N"]
+  QW --> W["Whisper worker<br/>1"]
   QJ --> J["judge worker<br/>Ollama + Bielik, 0..1"]
-  QP --> PW["prepare worker<br/>Ollama + Bielik, 1..N"]
   W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
-  PW --> R
   R --> A
   L["cleanup Lambda<br/>every 15 min"] -. "deletes queues of<br/>tasks that are gone" .-> R
 
@@ -96,14 +94,13 @@ flowchart LR
 | **Piper** | ECS service, one Fargate Spot task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md) |
 | **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
 | **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
-| **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
+| **SQS job queues** | `whisper-jobs` and `judge-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
-| **Whisper worker** | ECS service, 1..N tasks of 8 vCPU / 16 GB, one always running, Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md) |
-| **Judge worker** | ECS service, 0..1 Fargate Spot tasks of 16 vCPU / 32 GB, Ollama on a thread per vCPU; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job. Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
-| **Prepare worker** | ECS service, 1..N Fargate Spot tasks of 4 vCPU / 16 GB, one always running, the judge's image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
+| **Whisper worker** | ECS service, one Fargate Spot task of 8 vCPU / 16 GB, always running (one at most, within the Spot vCPU quota), Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md) |
+| **Judge worker** | ECS service, 0..1 Fargate Spot tasks of 16 vCPU / 32 GB, Ollama on a thread per vCPU; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job. Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Verdicts, correct-answer sentences, the questions page's suggestions and the spoken texts prepared before the game | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to the worker's minimum (1, the judge 0) after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
-| **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
+| **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper and the judge; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
 | **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0035](adr/0035-accounts-in-cognito.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
@@ -116,9 +113,9 @@ flowchart LR
 2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
-   app has the prepare worker write them one at a time and stores them in the DynamoDB cache
-   ([0022](adr/0022-speech-text-prepared-before-the-game.md), [0030](adr/0030-separate-worker-for-speech-preparation.md)).
-   The judge worker never sees them, so its Ollama keeps the judge prompt read. It prepares them question by question, the
+   app has the judge worker write them one at a time, never while a verdict waits, and stores them in the DynamoDB
+   cache ([0022](adr/0022-speech-text-prepared-before-the-game.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
+   It prepares them question by question, the
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
    once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md))
    and a judge worker has answered its warm-up, which after a pause means waiting for the judge's task to start
@@ -132,8 +129,7 @@ flowchart LR
    Both have to arrive within 27 s of the request, before API Gateway's 30 s. Without a verdict the app answers 503.
    Without the sentence, the player gets the verdict and the correct answer alone.
    The judge worker answers 2 jobs at once, so a verdict never waits behind another job in progress
-   ([0026](adr/0026-judge-worker-answers-two-jobs-at-once.md)), and speech rewrites run on the prepare worker
-   ([0030](adr/0030-separate-worker-for-speech-preparation.md)).
+   ([0026](adr/0026-judge-worker-answers-two-jobs-at-once.md)).
 
 ### Logs and metrics (being built, #85)
 
@@ -173,7 +169,7 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
+| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)) | The judge worker |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
@@ -190,7 +186,7 @@ flowchart LR
 Every merge to `main` deploys test ([0009](adr/0009-test-environment.md)). The app applies database migrations when
 it starts; the questions in RDS are kept. A service whose images have the same digests as the ones it runs keeps
 running: images are built with fixed file times, so a commit that doesn't change the backend doesn't restart the
-judge and prepare workers, which read their prompts for several minutes after a start.
+judge worker, which reads its prompts for several minutes after a start.
 
 After every deploy, hourly on weekdays and on demand, `smoke.yml` runs `scripts/smoke.sh` against test: status,
 questions, a text verdict, speech and a spoken answer, each within a time limit. A failure doesn't fail the deploy; it
