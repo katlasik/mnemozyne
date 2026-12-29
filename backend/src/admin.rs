@@ -19,6 +19,7 @@ use serde_json::ser::Formatter;
 use crate::{
     auth::AuthUser,
     db::{self, AdminQuestion, DbError, ImportLine, ImportReport, ListFilter, Page, QuestionInput, TagInfo, TagInput},
+    prepare::Prep,
     AppState, Question,
 };
 use ai::{CheckReport, Draft, JobStatus, Rephrasings, TagSuggestion, JOB};
@@ -40,6 +41,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/admin/questions/export", get(export))
         .route("/api/admin/questions/import", post(import).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES)))
         .route("/api/admin/questions/autotag", post(autotag))
+        .route("/api/admin/questions/prepare", post(prepare_all))
         .route("/api/admin/questions/check", post(check))
         .route("/api/admin/questions/rephrase", post(rephrase))
         .route("/api/admin/questions/:id", put(update).delete(delete))
@@ -150,7 +152,12 @@ fn import_lines(file: &str) -> Result<Vec<ImportLine>, Vec<BadLine>> {
 /// imported when any line is bad: the answer is then a 400 with the first `MAX_REPORTED_LINES` bad lines.
 async fn import(_user: AuthUser, State(state): State<Arc<AppState>>, body: String) -> Result<Response, DbError> {
     match import_lines(&body) {
-        Ok(lines) => Ok(Json::<ImportReport>(db::import(&state.db, lines).await?).into_response()),
+        Ok(lines) => {
+            let report = db::import(&state.db, lines).await?;
+            // the added and changed questions are somewhere among all of them
+            crate::start_backfill(state);
+            Ok(Json::<ImportReport>(report).into_response())
+        }
         Err(bad) => {
             let body = serde_json::json!({
                 "error": "invalid lines",
@@ -167,7 +174,9 @@ async fn create(
     State(state): State<Arc<AppState>>,
     Json(input): Json<QuestionInput>,
 ) -> Result<(StatusCode, Json<AdminQuestion>), DbError> {
-    Ok((StatusCode::CREATED, Json(db::create(&state.db, input).await?)))
+    let saved = db::create(&state.db, input).await?;
+    prepare(&state, &saved);
+    Ok((StatusCode::CREATED, Json(saved)))
 }
 
 async fn update(
@@ -176,7 +185,21 @@ async fn update(
     Path(id): Path<String>,
     Json(input): Json<QuestionInput>,
 ) -> Result<Json<AdminQuestion>, DbError> {
-    Ok(Json(db::update(&state.db, &id, input).await?))
+    let saved = db::update(&state.db, &id, input).await?;
+    prepare(&state, &saved);
+    Ok(Json(saved))
+}
+
+/// Queues a saved question's texts, so a round that picks it finds them in the cache (ADR 0038).
+fn prepare(state: &AppState, q: &AdminQuestion) {
+    let question = Question { id: q.id.clone(), question: q.question.clone(), answer: q.answer.clone() };
+    state.preparer.add([Prep::Question(question)]);
+}
+
+/// Prepares, in the background and behind everything else, the texts of every question not in the cache yet.
+async fn prepare_all(_user: AuthUser, State(state): State<Arc<AppState>>) -> StatusCode {
+    crate::start_backfill(state);
+    StatusCode::ACCEPTED
 }
 
 async fn delete(

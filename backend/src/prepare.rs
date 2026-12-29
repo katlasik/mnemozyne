@@ -3,7 +3,9 @@
 //! made in the background as soon as the round is picked, question by question in the round's order, one LLM call at
 //! a time, and kept in the text cache. When the LLM is shared with verdicts, never while a verdict is waiting; a
 //! worker of its own (ADR 0030) needn't wait. /api/tts then only reads the cache and never waits for the LLM, and a
-//! game starts once its first questions are prepared (`Preparer::ready`).
+//! game starts once its first questions are prepared (`Preparer::ready`). A question is also queued when it is saved,
+//! and every question in a backfill (`Preparer::backfill`) behind everything else (ADR 0038), so a round mostly finds
+//! its texts in the cache already.
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -38,10 +40,29 @@ pub enum Prep {
     Question(Question),
 }
 
+/// What waits to be prepared.
+#[derive(Default)]
+struct Queue {
+    /// Waiting in order.
+    waiting: VecDeque<Prep>,
+    /// Everything waiting or being prepared, so nothing is queued twice.
+    known: HashSet<Prep>,
+    /// A backfill's questions, taken only when nothing is `waiting`.
+    backlog: VecDeque<Prep>,
+    /// The text being prepared came from `backlog`.
+    backlog_busy: bool,
+}
+
+impl Queue {
+    /// The backfill's questions not finished yet.
+    fn backlog_left(&self) -> usize {
+        self.backlog.len() + usize::from(self.backlog_busy)
+    }
+}
+
 /// The queue of texts to prepare and the verdicts in flight; `run` works through the queue.
 pub struct Preparer {
-    /// Waiting in order, and everything waiting or being prepared, so nothing is queued twice.
-    queue: Mutex<(VecDeque<Prep>, HashSet<Prep>)>,
+    queue: Mutex<Queue>,
     added: Notify,
     /// How many of its steps the text being prepared has behind it.
     steps_done: AtomicUsize,
@@ -49,6 +70,10 @@ pub struct Preparer {
     verdicts: watch::Sender<usize>,
     /// Whether preparing shares the LLM with verdicts and so waits for them (`verdicts`).
     yields_to_verdicts: bool,
+    /// `Queue::backlog_left`, for `backfill` to wait on.
+    backlog_left: watch::Sender<usize>,
+    /// How many of the backfill's questions the LLM could not prepare.
+    backlog_failed: AtomicUsize,
 }
 
 /// Held while a verdict waits for the LLM (`Preparer::verdict`).
@@ -76,6 +101,8 @@ impl Preparer {
             steps_done: AtomicUsize::new(0),
             verdicts: watch::Sender::new(0),
             yields_to_verdicts,
+            backlog_left: watch::Sender::new(0),
+            backlog_failed: AtomicUsize::new(0),
         }
     }
 
@@ -84,7 +111,7 @@ impl Preparer {
     /// is full, the texts queued last of the oldest rounds are dropped.
     pub fn round(&self, questions: &[Question]) {
         let mut queue = self.lock();
-        let (waiting, known) = &mut *queue;
+        let Queue { waiting, known, .. } = &mut *queue;
         let round: Vec<Prep> = questions.iter().cloned().map(Prep::Question).collect();
         let (moved, rest): (VecDeque<Prep>, VecDeque<Prep>) =
             waiting.drain(..).partition(|prep| round.contains(prep));
@@ -107,7 +134,7 @@ impl Preparer {
     /// or the LLM could not make them and they are spoken as written.
     pub fn ready(&self, ids: &[String]) -> usize {
         let queue = self.lock();
-        let pending = |id: &String| queue.1.iter().any(|prep| matches!(prep, Prep::Question(q) if &q.id == id));
+        let pending = |id: &String| queue.known.iter().any(|prep| matches!(prep, Prep::Question(q) if &q.id == id));
         ids.iter().take_while(|id| !pending(id)).count()
     }
 
@@ -116,9 +143,9 @@ impl Preparer {
         let queue = self.lock();
         let is = |prep: &Prep, id: &String| matches!(prep, Prep::Question(q) if &q.id == id);
         let steps = |id: &String| {
-            if !queue.1.iter().any(|prep| is(prep, id)) {
+            if !queue.known.iter().any(|prep| is(prep, id)) {
                 QUESTION_STEPS
-            } else if queue.0.iter().any(|prep| is(prep, id)) {
+            } else if queue.waiting.iter().any(|prep| is(prep, id)) {
                 0
             } else {
                 self.steps_done.load(Ordering::Relaxed)
@@ -130,10 +157,10 @@ impl Preparer {
         }
     }
 
-    /// Queues what isn't already waiting or being prepared.
+    /// Queues what isn't already waiting or being prepared, behind what is waiting but ahead of a backfill.
     pub fn add(&self, preps: impl IntoIterator<Item = Prep>) {
         let mut queue = self.lock();
-        let (waiting, known) = &mut *queue;
+        let Queue { waiting, known, .. } = &mut *queue;
         for prep in preps {
             if known.len() >= MAX_PENDING {
                 tracing::warn!("too many texts to prepare, the rest are spoken as written");
@@ -147,7 +174,53 @@ impl Preparer {
         self.added.notify_one();
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, (VecDeque<Prep>, HashSet<Prep>)> {
+    /// Queues `questions` behind everything else, in place of an earlier backfill's that are still waiting, and
+    /// resolves once all of them are prepared: `true` when the LLM could prepare every one. One whose texts are in the
+    /// cache only costs cache reads.
+    pub async fn backfill(&self, questions: Vec<Question>) -> bool {
+        let mut left = self.backlog_left.subscribe();
+        {
+            let mut queue = self.lock();
+            queue.backlog = questions.into_iter().map(Prep::Question).collect();
+            self.backlog_failed.store(0, Ordering::Relaxed);
+            self.backlog_left.send_replace(queue.backlog_left());
+        }
+        self.added.notify_one();
+        // the sender lives in `self`
+        let _ = left.wait_for(|n| *n == 0).await;
+        self.backlog_failed.load(Ordering::Relaxed) == 0
+    }
+
+    /// The next text to prepare: what is waiting, else the backfill's next question not already known.
+    fn next(&self) -> Option<Prep> {
+        let mut queue = self.lock();
+        self.steps_done.store(0, Ordering::Relaxed);
+        if let Some(prep) = queue.waiting.pop_front() {
+            return Some(prep);
+        }
+        while let Some(prep) = queue.backlog.pop_front() {
+            if queue.known.insert(prep.clone()) {
+                queue.backlog_busy = true;
+                return Some(prep);
+            }
+        }
+        self.backlog_left.send_replace(queue.backlog_left());
+        None
+    }
+
+    /// `prep` is done: it can be queued again, and counts as finished for the backfill it came from.
+    fn finished(&self, prep: &Prep, failed: bool) {
+        let mut queue = self.lock();
+        queue.known.remove(prep);
+        if std::mem::take(&mut queue.backlog_busy) {
+            if failed {
+                self.backlog_failed.fetch_add(1, Ordering::Relaxed);
+            }
+            self.backlog_left.send_replace(queue.backlog_left());
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
         // each change is a push, a pop or a remove, so the queue stays consistent even if a holder panicked
         self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -163,20 +236,16 @@ impl Preparer {
     pub async fn run(&self, judge: &dyn Judge, cache: &dyn TextCache) {
         let mut verdicts = self.verdicts.subscribe();
         loop {
-            let next = {
-                let mut queue = self.lock();
-                self.steps_done.store(0, Ordering::Relaxed);
-                queue.0.pop_front()
-            };
-            let Some(prep) = next else {
+            let Some(prep) = self.next() else {
                 self.added.notified().await;
                 continue;
             };
             let wait_for = self.yields_to_verdicts.then_some(&mut verdicts);
-            if let Err(e) = self.prepare(&prep, judge, cache, wait_for).await {
+            let prepared = self.prepare(&prep, judge, cache, wait_for).await;
+            if let Err(e) = &prepared {
                 tracing::warn!("cannot prepare {prep:?}: {e:#}");
             }
-            self.lock().1.remove(&prep);
+            self.finished(&prep, prepared.is_err());
         }
     }
 
@@ -257,6 +326,20 @@ mod tests {
         }
     }
 
+    /// Never answers.
+    struct FailingJudge;
+
+    impl Judge for FailingJudge {
+        fn complete(&self, _: Purpose, _: String, _: serde_json::Value, _: u32)
+            -> BoxFuture<'_, anyhow::Result<String>> {
+            Box::pin(async { anyhow::bail!("no reply") })
+        }
+
+        fn model(&self) -> &str {
+            "failing"
+        }
+    }
+
     fn canberra() -> Question {
         Question { id: "c".into(), question: "Stolica Australii?".into(), answer: "Canberra".into() }
     }
@@ -264,7 +347,7 @@ mod tests {
     /// Runs `preparer` until it has nothing left to do.
     async fn prepare_all(preparer: &Preparer, judge: &ScriptedJudge, cache: &MemoryCache) {
         let done = async {
-            while !preparer.lock().1.is_empty() {
+            while !preparer.lock().known.is_empty() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         };
@@ -292,7 +375,7 @@ mod tests {
 
     fn waiting_ids(preparer: &Preparer) -> Vec<String> {
         let queue = preparer.lock();
-        queue.0.iter().map(|prep| if let Prep::Question(q) = prep { q.id.clone() } else { String::new() }).collect()
+        queue.waiting.iter().map(|prep| if let Prep::Question(q) = prep { q.id.clone() } else { String::new() }).collect()
     }
 
     #[test]
@@ -359,17 +442,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_question_the_llm_cannot_prepare_is_ready() {
-        struct FailingJudge;
-        impl Judge for FailingJudge {
-            fn complete(&self, _: Purpose, _: String, _: serde_json::Value, _: u32)
-                -> BoxFuture<'_, anyhow::Result<String>> {
-                Box::pin(async { anyhow::bail!("no reply") })
-            }
-
-            fn model(&self) -> &str {
-                "failing"
-            }
-        }
         let (preparer, cache) = (Preparer::default(), MemoryCache::default());
         preparer.round(&[canberra()]);
         tokio::select! {
@@ -426,5 +498,42 @@ mod tests {
         preparer.add([Prep::Speech("Raz".into())]);
         prepare_all(&preparer, &judge, &cache).await;
         assert_eq!(judge.0.lock().unwrap().len(), 1);
+    }
+
+    /// Runs `preparer` until a backfill of `questions` is done; whether every one was prepared.
+    async fn backfill_all(preparer: &Preparer, judge: &dyn Judge, cache: &MemoryCache, questions: Vec<Question>)
+        -> bool {
+        tokio::select! {
+            _ = preparer.run(judge, cache) => unreachable!("run never returns"),
+            done = tokio::time::timeout(Duration::from_secs(5), preparer.backfill(questions)) => done.expect("backfill"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_backfill_comes_after_the_queued_texts() {
+        let (preparer, judge, cache) = (Preparer::default(), ScriptedJudge::default(), MemoryCache::default());
+        preparer.add([Prep::Speech("Raz".into())]);
+        assert!(backfill_all(&preparer, &judge, &cache, vec![question("a"), question("b")]).await);
+        let prompts = judge.0.lock().unwrap();
+        let asked = |text: &str| prompts.iter().position(|p| p.contains(text)).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(asked("Raz"), 0, "the queued text goes first");
+        assert!(asked("Pytanie a?") < asked("Pytanie b?"));
+    }
+
+    #[tokio::test]
+    async fn a_backfill_asks_the_llm_only_for_what_is_not_cached() {
+        let (preparer, judge, cache) = (Preparer::default(), ScriptedJudge::default(), MemoryCache::default());
+        let questions = vec![question("a"), question("b")];
+        assert!(backfill_all(&preparer, &judge, &cache, questions.clone()).await);
+        let asked = judge.0.lock().unwrap().len();
+        assert!(backfill_all(&preparer, &judge, &cache, questions).await);
+        assert_eq!(judge.0.lock().unwrap().len(), asked);
+    }
+
+    #[tokio::test]
+    async fn a_backfill_reports_a_question_the_llm_cannot_prepare() {
+        let (preparer, cache) = (Preparer::default(), MemoryCache::default());
+        assert!(!backfill_all(&preparer, &FailingJudge, &cache, vec![question("a")]).await);
+        assert!(backfill_all(&preparer, &FailingJudge, &cache, Vec::new()).await, "nothing to prepare");
     }
 }
