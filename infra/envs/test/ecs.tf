@@ -1,7 +1,7 @@
 # Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API), the always-on Piper service
 # (ADR 0031) and the Whisper, judge and prepare workers, which scale between min_workers and max_workers on their job
 # queues (scaling.tf, ADR 0004, 0020). With judge_on_gpu the judge runs on a Spot GPU instance instead (gpu.tf, ADR
-# 0034).
+# 0036).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
@@ -61,7 +61,7 @@ resource "aws_ecs_cluster" "main" {
 
 resource "aws_ecs_cluster_capacity_providers" "main" {
   cluster_name = aws_ecs_cluster.main.name
-  # ADR 0034: and the judge's GPU instances, with judge_on_gpu (gpu.tf)
+  # ADR 0036: and the judge's GPU instances, with judge_on_gpu (gpu.tf)
   capacity_providers = concat(["FARGATE_SPOT", "FARGATE"], aws_ecs_capacity_provider.gpu[*].name)
 
   default_capacity_provider_strategy {
@@ -155,6 +155,12 @@ resource "aws_ecs_task_definition" "app" {
         },
         # ADR 0018: HTTPS only, and no JWT_SECRET, so logins end when the task is replaced
         { name = "COOKIE_SECURE", value = "true" },
+        # ADR 0035: accounts in Cognito; the Google login comes back to the public URL
+        { name = "PUBLIC_URL", value = "https://${aws_cloudfront_distribution.main.domain_name}" },
+        { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.players.id },
+        { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.app.id },
+        { name = "COGNITO_DOMAIN", value = "https://${aws_cognito_user_pool_domain.players.domain}.auth.${data.aws_region.current.region}.amazoncognito.com" },
+        { name = "COGNITO_GOOGLE", value = tostring(local.google_login) },
         # OLLAMA_MODEL is left at its default here and in the judge image (both LLM workers): the text cache's keys name the model, so
         # both must be the same (Dockerfile, target judge)
       ]

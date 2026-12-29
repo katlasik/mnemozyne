@@ -346,16 +346,6 @@ pub async fn get_question(pool: &PgPool, id: &str) -> Result<Option<Question>, s
         .await
 }
 
-#[derive(Debug, sqlx::FromRow)]
-pub struct UserLogin {
-    pub id: i64,
-    pub name: String,
-    /// PHC string.
-    pub password_hash: String,
-    /// Whether the address is confirmed; an unconfirmed account can't log in.
-    pub confirmed: bool,
-}
-
 /// A game on the profile page.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct GameSummary {
@@ -391,6 +381,15 @@ pub struct Account {
     pub name: String,
     /// Private.
     pub email: String,
+    /// Logs in with Google, so has no password.
+    pub google: bool,
+}
+
+/// The player behind an account (ADR 0035).
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+pub struct Player {
+    pub id: i64,
+    pub name: String,
 }
 
 /// Unique indexes on `users` (migration `20261215000000_users_and_games.sql`).
@@ -417,76 +416,35 @@ impl From<sqlx::Error> for NewUserError {
     }
 }
 
-/// Adds an unconfirmed user whose confirmation mail is being sent now, and returns their id. `email` and `name` are
-/// stored as given and must be unique ignoring case.
-pub async fn create_user(pool: &PgPool, email: &str, name: &str, password_hash: &str) -> Result<i64, NewUserError> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO users (email, name, password_hash, mail_sent_at) VALUES ($1, $2, $3, now()) RETURNING id",
-    )
-    .bind(email)
-    .bind(name)
-    .bind(password_hash)
-    .fetch_one(pool)
-    .await?)
+/// Adds the player for a new `account` (the account service's id for it) and returns their id. `email` and `name`
+/// are stored as given and must be unique ignoring case.
+pub async fn create_user(pool: &PgPool, account: &str, email: &str, name: &str) -> Result<i64, NewUserError> {
+    insert_user(pool, account, email, name, false).await
 }
 
-/// The user with this e-mail, ignoring case.
-pub async fn find_user_by_email(pool: &PgPool, email: &str) -> Result<Option<UserLogin>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT id, name, password_hash, email_confirmed_at IS NOT NULL AS confirmed FROM users
-         WHERE lower(email) = lower($1)",
-    )
-    .bind(email)
-    .fetch_optional(pool)
-    .await
+/// `create_user` for a player who logs in with Google.
+pub async fn create_google_user(pool: &PgPool, account: &str, email: &str, name: &str) -> Result<i64, NewUserError> {
+    insert_user(pool, account, email, name, true).await
 }
 
-/// Marks the user's address confirmed and returns their name; `None` when it already was, or the user is gone.
-pub async fn confirm_email(pool: &PgPool, user_id: i64) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar("UPDATE users SET email_confirmed_at = now() WHERE id = $1 AND email_confirmed_at IS NULL RETURNING name")
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
+async fn insert_user(pool: &PgPool, account: &str, email: &str, name: &str, google: bool) -> Result<i64, NewUserError> {
+    Ok(sqlx::query_scalar("INSERT INTO users (account, email, name, google) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(account)
+        .bind(email)
+        .bind(name)
+        .bind(google)
+        .fetch_one(pool)
+        .await?)
 }
 
-/// Where to send a mail to a user, and whom it greets.
-#[derive(Debug, PartialEq, sqlx::FromRow)]
-pub struct Recipient {
-    pub id: i64,
-    pub name: String,
-    pub email: String,
+/// The player behind `account`.
+pub async fn player(pool: &PgPool, account: &str) -> Result<Option<Player>, sqlx::Error> {
+    sqlx::query_as("SELECT id, name FROM users WHERE account = $1").bind(account).fetch_optional(pool).await
 }
 
-/// The user with this e-mail (ignoring case), if no mail went to them in the last `gap_secs` seconds, and, with
-/// `unconfirmed_only`, if their address isn't confirmed; records that one goes now. `None` when there is no such
-/// user or it is too soon, so a caller can't flood a mailbox. Confirmations and resets share the gap.
-async fn claim_mail(
-    pool: &PgPool,
-    email: &str,
-    gap_secs: i64,
-    unconfirmed_only: bool,
-) -> Result<Option<Recipient>, sqlx::Error> {
-    sqlx::query_as(
-        "UPDATE users SET mail_sent_at = now()
-         WHERE lower(email) = lower($1) AND (NOT $3 OR email_confirmed_at IS NULL)
-           AND (mail_sent_at IS NULL OR mail_sent_at <= now() - make_interval(secs => $2))
-         RETURNING id, name, email",
-    )
-    .bind(email)
-    .bind(gap_secs as f64)
-    .bind(unconfirmed_only)
-    .fetch_optional(pool)
-    .await
-}
-
-/// `claim_mail` for a new confirmation link, which only an unconfirmed user gets.
-pub async fn claim_confirmation_mail(pool: &PgPool, email: &str, gap_secs: i64) -> Result<Option<Recipient>, sqlx::Error> {
-    claim_mail(pool, email, gap_secs, true).await
-}
-
-/// `claim_mail` for a password reset link, which any user can get.
-pub async fn claim_reset_mail(pool: &PgPool, email: &str, gap_secs: i64) -> Result<Option<Recipient>, sqlx::Error> {
-    claim_mail(pool, email, gap_secs, false).await
+/// Whether a player has this name, ignoring case.
+pub async fn name_taken(pool: &PgPool, name: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE lower(name) = lower($1))").bind(name).fetch_one(pool).await
 }
 
 pub async fn user_name(pool: &PgPool, user_id: i64) -> Result<Option<String>, sqlx::Error> {
@@ -494,7 +452,7 @@ pub async fn user_name(pool: &PgPool, user_id: i64) -> Result<Option<String>, sq
 }
 
 pub async fn account(pool: &PgPool, user_id: i64) -> Result<Option<Account>, sqlx::Error> {
-    sqlx::query_as("SELECT name, email FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
+    sqlx::query_as("SELECT name, email, google FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
 }
 
 /// Gives the user a new player name, stored as given; the same uniqueness rule as `create_user`, so only
@@ -504,45 +462,18 @@ pub async fn rename_user(pool: &PgPool, user_id: i64, name: &str) -> Result<bool
     Ok(updated.rows_affected() > 0)
 }
 
-/// The user's password hash; `None` when the user does not exist.
-pub async fn password_hash(pool: &PgPool, user_id: i64) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1").bind(user_id).fetch_optional(pool).await
-}
-
-/// Replaces the user's password hash; false when the user does not exist.
-pub async fn set_password_hash(pool: &PgPool, user_id: i64, hash: &str) -> Result<bool, sqlx::Error> {
-    let updated =
-        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1").bind(user_id).bind(hash).execute(pool).await?;
-    Ok(updated.rows_affected() > 0)
-}
-
-/// Replaces the user's password hash if it still is `old_hash` (so a reset link works once), and confirms their
-/// address, since only its owner could open the link; the user's name, or `None` when the hash changed meanwhile.
-pub async fn reset_password_hash(
-    pool: &PgPool,
-    user_id: i64,
-    old_hash: &str,
-    new_hash: &str,
-) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "UPDATE users SET password_hash = $3, email_confirmed_at = COALESCE(email_confirmed_at, now())
-         WHERE id = $1 AND password_hash = $2 RETURNING name",
-    )
-    .bind(user_id)
-    .bind(old_hash)
-    .bind(new_hash)
-    .fetch_optional(pool)
-    .await
-}
-
-/// Deletes the user, with their games and answers, if `name` is their player name ignoring case;
-/// false (nothing deleted) otherwise.
-pub async fn delete_user(pool: &PgPool, user_id: i64, name: &str) -> Result<bool, sqlx::Error> {
-    let deleted = sqlx::query("DELETE FROM users WHERE id = $1 AND lower(name) = lower($2)")
+/// The user's account, if `name` is their player name ignoring case; `None` when it isn't or the user is gone.
+pub async fn account_to_delete(pool: &PgPool, user_id: i64, name: &str) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT account FROM users WHERE id = $1 AND lower(name) = lower($2)")
         .bind(user_id)
         .bind(name)
-        .execute(pool)
-        .await?;
+        .fetch_optional(pool)
+        .await
+}
+
+/// Deletes the user with their games and answers; false when the user is gone.
+pub async fn delete_user(pool: &PgPool, user_id: i64) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM users WHERE id = $1").bind(user_id).execute(pool).await?;
     Ok(deleted.rows_affected() > 0)
 }
 
@@ -980,93 +911,51 @@ mod tests {
         if count(pool).await.unwrap() == 0 {
             insert(pool, &[("a1", "Q1?", "A1"), ("a2", "Q2?", "A2")]).await;
         }
-        create_user(pool, &format!("{name}@example.com"), name, "hash").await.unwrap()
+        create_user(pool, &format!("{name}@example.com"), &format!("{name}@example.com"), name).await.unwrap()
     }
 
     #[sqlx::test]
-    async fn create_user_stores_the_email_name_and_hash(pool: PgPool) {
-        let id = create_user(&pool, "Ala.Nowak@Example.com", "Ala", "$argon2id$x").await.unwrap();
-        let login = find_user_by_email(&pool, "Ala.Nowak@Example.com").await.unwrap().unwrap();
-        assert_eq!((login.id, login.name.as_str(), login.password_hash.as_str()), (id, "Ala", "$argon2id$x"));
+    async fn create_user_stores_the_account_email_and_name(pool: PgPool) {
+        let id = create_user(&pool, "sub-1", "Ala.Nowak@Example.com", "Ala").await.unwrap();
+        assert_eq!(super::player(&pool, "sub-1").await.unwrap(), Some(Player { id, name: "Ala".into() }));
+        assert_eq!(super::player(&pool, "sub-2").await.unwrap(), None);
         assert_eq!(user_name(&pool, id).await.unwrap().as_deref(), Some("Ala"));
         let me = account(&pool, id).await.unwrap().unwrap();
-        assert_eq!((me.name.as_str(), me.email.as_str()), ("Ala", "Ala.Nowak@Example.com"));
+        assert_eq!((me.name.as_str(), me.email.as_str(), me.google), ("Ala", "Ala.Nowak@Example.com", false));
         assert!(user_name(&pool, id + 1).await.unwrap().is_none());
         assert!(account(&pool, id + 1).await.unwrap().is_none());
     }
 
     #[sqlx::test]
-    async fn a_user_is_found_by_email_ignoring_case(pool: PgPool) {
-        let id = create_user(&pool, "Ala.Nowak@Example.com", "Ala", "h").await.unwrap();
-        assert_eq!(find_user_by_email(&pool, "ala.nowak@EXAMPLE.COM").await.unwrap().map(|u| u.id), Some(id));
-        assert!(find_user_by_email(&pool, "ola@example.com").await.unwrap().is_none());
+    async fn a_name_is_taken_ignoring_case(pool: PgPool) {
+        create_user(&pool, "sub-1", "ala@example.com", "Ala").await.unwrap();
+        assert!(name_taken(&pool, "aLA").await.unwrap());
+        assert!(!name_taken(&pool, "Ola").await.unwrap());
     }
 
     #[sqlx::test]
-    async fn a_new_user_is_unconfirmed_until_confirmed_once(pool: PgPool) {
-        let id = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
-        assert!(!find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
-        assert_eq!(confirm_email(&pool, id).await.unwrap().as_deref(), Some("Ala"));
-        assert!(find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap().confirmed);
-        assert_eq!(confirm_email(&pool, id).await.unwrap(), None, "a second confirmation");
-        assert_eq!(confirm_email(&pool, id + 1).await.unwrap(), None, "a missing user");
-    }
-
-    #[sqlx::test]
-    async fn the_admin_account_from_the_migrations_is_confirmed(pool: PgPool) {
-        assert!(find_user_by_email(&pool, "admin@mnemozyne.local").await.unwrap().unwrap().confirmed);
-    }
-
-    #[sqlx::test]
-    async fn a_confirmation_mail_waits_for_the_gap_and_never_goes_to_a_confirmed_user(pool: PgPool) {
-        let id = create_user(&pool, "Ala@Example.com", "Ala", "h").await.unwrap();
-        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 300).await.unwrap(), None, "just registered");
-        let ala = Recipient { id, name: "Ala".into(), email: "Ala@Example.com".into() };
-        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 0).await.unwrap(), Some(ala));
-        assert_eq!(claim_confirmation_mail(&pool, "ola@example.com", 0).await.unwrap(), None, "unknown e-mail");
-        confirm_email(&pool, id).await.unwrap();
-        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 0).await.unwrap(), None, "confirmed");
-    }
-
-    #[sqlx::test]
-    async fn a_reset_mail_goes_to_any_user_and_shares_the_gap_with_confirmations(pool: PgPool) {
-        let id = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
-        assert_eq!(claim_reset_mail(&pool, "ala@example.com", 300).await.unwrap(), None, "the confirmation just went");
-        assert_eq!(claim_reset_mail(&pool, "ALA@example.com", 0).await.unwrap().map(|r| r.id), Some(id));
-        assert_eq!(claim_confirmation_mail(&pool, "ala@example.com", 300).await.unwrap(), None, "the reset just went");
-        confirm_email(&pool, id).await.unwrap();
-        assert_eq!(claim_reset_mail(&pool, "ala@example.com", 0).await.unwrap().map(|r| r.id), Some(id), "confirmed");
-        assert_eq!(claim_reset_mail(&pool, "ola@example.com", 0).await.unwrap(), None, "unknown e-mail");
-    }
-
-    #[sqlx::test]
-    async fn a_reset_replaces_only_the_hash_it_was_made_for_and_confirms_the_address(pool: PgPool) {
-        let id = create_user(&pool, "ala@example.com", "Ala", "old").await.unwrap();
-        assert_eq!(reset_password_hash(&pool, id, "other", "new").await.unwrap(), None);
-        assert_eq!(reset_password_hash(&pool, id, "old", "new").await.unwrap().as_deref(), Some("Ala"));
-        let login = find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
-        assert_eq!((login.password_hash.as_str(), login.confirmed), ("new", true));
-        assert_eq!(reset_password_hash(&pool, id, "old", "newer").await.unwrap(), None, "the link was used");
+    async fn the_accounts_made_before_cognito_are_gone(pool: PgPool) {
+        assert!(!name_taken(&pool, "admin").await.unwrap());
     }
 
     #[sqlx::test]
     async fn an_email_differing_only_in_case_is_taken(pool: PgPool) {
-        create_user(&pool, "ala@example.com", "Ala", "h1").await.unwrap();
-        let again = create_user(&pool, "ALA@Example.com", "Ola", "h2").await;
+        create_user(&pool, "ala@example.com", "ala@example.com", "Ala").await.unwrap();
+        let again = create_user(&pool, "ALA@Example.com", "ALA@Example.com", "Ola").await;
         assert!(matches!(again, Err(NewUserError::EmailTaken)), "{again:?}");
     }
 
     #[sqlx::test]
     async fn a_player_name_differing_only_in_case_is_taken(pool: PgPool) {
-        create_user(&pool, "ala@example.com", "Ola", "h1").await.unwrap();
-        let again = create_user(&pool, "ola@example.com", "oLA", "h2").await;
+        create_user(&pool, "ala@example.com", "ala@example.com", "Ola").await.unwrap();
+        let again = create_user(&pool, "ola@example.com", "ola@example.com", "oLA").await;
         assert!(matches!(again, Err(NewUserError::NameTaken)), "{again:?}");
     }
 
     #[sqlx::test]
     async fn a_rename_to_another_players_name_in_any_case_is_taken(pool: PgPool) {
-        let ala = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
-        create_user(&pool, "ola@example.com", "Ola", "h").await.unwrap();
+        let ala = create_user(&pool, "ala@example.com", "ala@example.com", "Ala").await.unwrap();
+        create_user(&pool, "ola@example.com", "ola@example.com", "Ola").await.unwrap();
         let renamed = rename_user(&pool, ala, "oLA").await;
         assert!(matches!(renamed, Err(NewUserError::NameTaken)), "{renamed:?}");
         assert_eq!(user_name(&pool, ala).await.unwrap().as_deref(), Some("Ala"));
@@ -1074,23 +963,12 @@ mod tests {
 
     #[sqlx::test]
     async fn a_player_may_change_the_case_of_their_own_name(pool: PgPool) {
-        let ala = create_user(&pool, "ala@example.com", "Ala", "h").await.unwrap();
+        let ala = create_user(&pool, "ala@example.com", "ala@example.com", "Ala").await.unwrap();
         assert!(rename_user(&pool, ala, "ALA").await.unwrap());
         assert_eq!(user_name(&pool, ala).await.unwrap().as_deref(), Some("ALA"));
         assert!(rename_user(&pool, ala, "Alicja").await.unwrap());
         assert_eq!(user_name(&pool, ala).await.unwrap().as_deref(), Some("Alicja"));
         assert!(!rename_user(&pool, ala + 1, "Ktoś").await.unwrap());
-    }
-
-    #[sqlx::test]
-    async fn a_password_is_changed(pool: PgPool) {
-        let ala = create_user(&pool, "ala@example.com", "Ala", "h1").await.unwrap();
-        assert!(set_password_hash(&pool, ala, "h2").await.unwrap());
-        assert_eq!(password_hash(&pool, ala).await.unwrap().as_deref(), Some("h2"));
-        let login = find_user_by_email(&pool, "ala@example.com").await.unwrap().unwrap();
-        assert_eq!(login.password_hash, "h2");
-        assert_eq!(password_hash(&pool, ala + 1).await.unwrap(), None);
-        assert!(!set_password_hash(&pool, ala + 1, "h3").await.unwrap());
     }
 
     #[sqlx::test]
@@ -1101,8 +979,10 @@ mod tests {
             let game = create_game(&pool, user).await.unwrap();
             assert!(save_answer(&pool, user, game, &question("a1"), "x", true).await.unwrap());
         }
-        assert!(!delete_user(&pool, ala, "Ola").await.unwrap());
-        assert!(delete_user(&pool, ala, "aLA").await.unwrap());
+        assert_eq!(account_to_delete(&pool, ala, "Ola").await.unwrap(), None);
+        assert_eq!(account_to_delete(&pool, ala, "aLA").await.unwrap().as_deref(), Some("Ala@example.com"));
+        assert!(delete_user(&pool, ala).await.unwrap());
+        assert!(!delete_user(&pool, ala).await.unwrap());
         assert!(account(&pool, ala).await.unwrap().is_none());
         let games: Vec<i64> = sqlx::query_scalar("SELECT user_id FROM games").fetch_all(&pool).await.unwrap();
         assert_eq!(games, vec![ola]);
@@ -1377,7 +1257,7 @@ mod stats_tests {
     }
 
     async fn user(pool: &PgPool, name: &str) -> i64 {
-        create_user(pool, &format!("{name}@example.com"), name, "hash").await.unwrap()
+        create_user(pool, &format!("{name}@example.com"), &format!("{name}@example.com"), name).await.unwrap()
     }
 
     /// A game of `user` with `answers` as (question id, transcript, correct), finished unless `finished` is false.

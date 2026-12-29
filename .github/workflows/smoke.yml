@@ -23,7 +23,7 @@ permissions:
 env:
   SMOKE_LABEL: smoke
   # Up to 15 minutes for the LLM to be ready (a judge that has just started reads its prompts first, #68), and as long
-  # again for the round and a judge worker, which after a pause starts a GPU instance (ADR 0035)
+  # again for the round and a judge worker, which after a pause starts a GPU instance (ADR 0037)
   SMOKE_WAIT: 900
 
 jobs:

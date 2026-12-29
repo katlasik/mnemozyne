@@ -252,7 +252,7 @@ pub async fn task_id(http: &reqwest::Client, metadata_url: &str) -> anyhow::Resu
 }
 
 /// How long a warm-up waits for its reply: long enough for a GPU judge instance to launch and load its model
-/// (ADR 0034), so a cold start sends one warm-up, not one every `JOB_TIMEOUT`.
+/// (ADR 0036), so a cold start sends one warm-up, not one every `JOB_TIMEOUT`.
 const WARM_UP_TIMEOUT: Duration = Duration::from_secs(8 * 60);
 /// A queue whose warm-up was answered this recently still has a worker: it is shorter than the 15 minutes without a
 /// job after which the idle alarm stops the workers (ADR 0004).

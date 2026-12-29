@@ -1,5 +1,5 @@
 // "Ustawienia konta" at the bottom of the profile: the player name, the e-mail (read-only, as changing it would
-// need e-mail verification), the password and deleting the account.
+// need e-mail verification), the password (not for Google players, who have none) and deleting the account.
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -85,7 +85,7 @@ export function AccountSettings({ onRenamed }: { onRenamed: (name: string) => vo
               <span className="value">{account.email}</span>
             </div>
           </Card>
-          <PasswordCard expired={expired} />
+          {!account.google && <PasswordCard expired={expired} />}
           <DeleteCard name={account.name} expired={expired} />
         </div>
       )}

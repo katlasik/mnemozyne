@@ -145,8 +145,11 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `BIND`           | `127.0.0.1:3000`                         |
 | `STATIC_DIR`     | `frontend/dist` (built frontend); empty = serve only the API, every other path is a 404 (AWS, where CloudFront serves the frontend) |
 | `JWT_SECRET`     | random at each start (logins then end on restart; set it to keep players logged in) |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` | unset = accounts are kept in memory and end when the server stops, and the confirmation and reset codes are logged instead of mailed; set both (AWS builds only) to keep accounts in that Cognito user pool, whose app client has no secret (ADR 0035) |
+| `COGNITO_GOOGLE` | `false`; `true` shows "Zaloguj przez Google" and runs that login through the user pool's Google provider (needs `COGNITO_USER_POOL_ID` and `COGNITO_DOMAIN`, README "Login with Google") |
+| `COGNITO_DOMAIN` | unset (required with `COGNITO_GOOGLE`); the user pool's domain, `https://<prefix>.auth.<region>.amazoncognito.com` |
+| `PUBLIC_URL`     | `http://localhost:5173` (the dev frontend); where players open the app. Cognito sends the Google login back to `<PUBLIC_URL>/api/auth/google/callback` |
 | `COOKIE_SECURE`  | `false`; set it to `true` behind HTTPS so the login cookie is never sent over plain HTTP |
-| `PUBLIC_URL`     | `http://localhost:5173` (the dev frontend); where players open the app. Links in mails (e-mail confirmation, password reset) start with it |
 | `WORKER`         | unset or empty = the game server; `whisper`, `judge` or `prepare` = a worker that answers the jobs on `WHISPER_JOBS_URL`, `JUDGE_JOBS_URL` or `PREPARE_JOBS_URL` (AWS, ADR 0004, 0030). On SIGTERM a worker finishes the jobs in hand and takes no more |
 | `WHISPER_JOBS_URL` | unset; on the server, the SQS queue that sends transcriptions to Whisper workers instead of running Whisper in the process |
 | `JUDGE_JOBS_URL` | unset; on the server, the SQS queue that sends judging to judge workers instead of calling the LLM |
@@ -273,7 +276,8 @@ The bot needs nothing AWS-related; it keeps using the token described under [Cla
 Test is public, so there is no password to set up ([ADR 0011](docs/adr/0011-entry-point-and-frontend.md)), and the
 server's settings (the variables in [Configuration](#configuration-env-vars)) need no secrets on AWS: the judge is a
 local model in Ollama, so there is no `LLM_API_KEY`, and queues, DynamoDB and S3 use task roles. The one secret, the
-database password, is created and kept by RDS in Secrets Manager; nobody sets it by hand.
+database password, is created and kept by RDS in Secrets Manager; nobody sets it by hand. Login with Google, if you
+want it, adds the Google client secret, which you put in Secrets Manager yourself (step 8).
 
 ### 5. First deploy
 
@@ -296,6 +300,15 @@ exist after an apply, so it takes these steps once:
    and runs the app and the workers on the new images. The first build takes a while: the `judge` image bakes in
    Bielik 4.5B.
 
+**When a Terraform apply on `main` fails,** `Deploy test` refuses that commit. A temporary error (throttling, a
+timeout, no capacity) passes with "Re-run failed jobs" on the `Terraform` run, then `gh workflow run deploy.yml --ref
+main`. If another apply changed the state after the PR was planned, a re-run can't pass; apply the current plan without
+review instead, which also starts the deploy ([ADR 0033](docs/adr/0033-manual-terraform-apply-without-reviewed-plan.md)):
+
+```sh
+gh workflow run terraform.yml --ref main
+```
+
 **Test's URL** is the `url` output of `infra/envs/test`, `https://<id>.cloudfront.net`. It is printed at the end of the
 Terraform apply's log, or run:
 
@@ -310,8 +323,8 @@ it takes a job. They go back to zero when idle.
 
 ### 6. First questions
 
-Test starts with no questions, as locally ([Questions](#questions)). Open test's URL, log in as
-`admin@mnemozyne.local` (ask the maintainer for the password) and add them on `/questions`. They are kept in RDS, so
+Test starts with no questions, as locally ([Questions](#questions)). Open test's URL, register (Cognito mails the
+confirmation code) and add them on `/questions`. They are kept in RDS, so
 deploys don't lose them. Logins end with every deploy and every Fargate Spot replacement, because test has no fixed
 `JWT_SECRET` ([ADR 0018](docs/adr/0018-accounts-on-test.md)): just log in again.
 
@@ -328,6 +341,38 @@ gh variable set TEST_URL --body "https://<distribution domain>"
 
 Against a local server: `scripts/smoke.sh http://localhost:3000`. It needs questions in the database; the judge's
 verdict isn't checked, only that it comes back in time.
+
+### 8. Login with Google (optional)
+
+Accounts live in a Cognito user pool ([ADR 0035](docs/adr/0035-accounts-in-cognito.md)). E-mail and password work
+right after the first deploy. To also allow login with Google, do these steps once. `<test-url>` is the `url` output of
+`infra/envs/test`, and `<cognito-domain>` is the `COGNITO_DOMAIN` of the app task (ECS console, or
+`aws cognito-idp describe-user-pool --user-pool-id <id>` → `Domain`, as `https://<domain>.auth.eu-north-1.amazoncognito.com`).
+
+1. **Google Cloud Console** → create or pick a project.
+2. APIs & Services → **OAuth consent screen**: User type External, app name "Mnemozyne", your support e-mail, scopes
+   `openid`, `email` and `profile`. While the app is in "Testing", only the test users you add can log in; publish it
+   to let anyone in (these basic scopes need no Google review).
+3. APIs & Services → Credentials → Create credentials → **OAuth client ID**, type **Web application**:
+   - Authorized JavaScript origins: `<cognito-domain>`
+   - Authorized redirect URIs: `<cognito-domain>/oauth2/idpresponse`
+
+   Google sends the login to Cognito, and Cognito sends it on to `<test-url>/api/auth/google/callback`, which
+   Terraform already allows.
+4. Put the client ID and secret in Secrets Manager (never in an issue or a PR):
+
+   ```sh
+   aws secretsmanager create-secret --region eu-north-1 --name mnemozyne/test/google \
+     --secret-string "$(jq -n --arg id "…" --arg secret "…" '{client_id: $id, client_secret: $secret}')"
+   ```
+5. Run `scripts/cognito-google.sh` with admin credentials. It creates the pool's Google provider from that secret
+   (run it again after changing the secret). The provider stays outside Terraform so the secret never reaches the
+   Terraform state.
+6. Set `google_login = true` in `infra/envs/test/accounts.tf` and merge. The app task then gets `COGNITO_GOOGLE=true`,
+   and the login page shows "Zaloguj przez Google".
+
+A Google login whose e-mail already has a password account is refused, because Cognito keeps the two accounts
+apart; that player logs in with the password.
 
 ## Claude on GitHub
 
@@ -388,8 +433,8 @@ For work on an issue, the description starts with the issue number: `<type>/issu
 ## Questions
 
 The app starts with no questions: log in and add them on the questions page at `/questions`, locally and on AWS
-([ADR 0010](docs/adr/0010-test-database-on-rds.md)). A migration creates the account `admin@mnemozyne.local`
-(player name `admin`) for that; ask the maintainer for its password. Each question has a text, a reference answer
+([ADR 0010](docs/adr/0010-test-database-on-rds.md)). Any account may do that; locally, accounts live in memory, and
+the confirmation code is in the server's log ([ADR 0035](docs/adr/0035-accounts-in-cognito.md)). Each question has a text, a reference answer
 and optional tags (opaque strings, trimmed, at most 40 characters, no commas). Its id is a 64-bit FNV-1a
 hash of the text (hex), set when the question is added and kept when the text is edited later. Each game picks up
 to 40 at random (or the requested number, optionally only from some tags).

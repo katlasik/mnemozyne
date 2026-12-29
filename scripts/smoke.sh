@@ -4,7 +4,7 @@
 #
 #   scripts/smoke.sh <base url>                # e.g. http://localhost:3000
 #   SMOKE_WAIT=900 scripts/smoke.sh <base url> # waits up to 15 min for the LLM and speech to be ready, and as long
-#                                              # again for the round's first question and a judge worker (ADR 0035)
+#                                              # again for the round's first question and a judge worker (ADR 0037)
 #
 # It doesn't check what the judge decides, only that a verdict comes back in time (#86). With SMOKE_REPORT set, the
 # results are also written there as a Markdown table, for the workflow's issue comment.
@@ -96,7 +96,7 @@ id=$(jq -r '.[0].id // empty' "$work/body")
 record questions "$seconds" "ok, $(jq length "$work/body") questions"
 
 # The game starts once its first question is prepared and a judge worker is up, which after a pause takes a GPU
-# instance's cold start (ADR 0035)
+# instance's cold start (ADR 0037)
 if [ "$SMOKE_WAIT" -gt 0 ]; then
   waited=0
   until call ready "$READY_LIMIT" "$BASE_URL/api/questions/ready?ids=$id" && jq -e '.ready >= 1' "$work/body" >/dev/null; do

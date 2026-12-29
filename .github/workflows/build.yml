@@ -2,7 +2,7 @@ name: Build images
 
 # Builds the images on every merge to main, and on demand, and pushes them to ECR tagged with the commit sha (ADR 0003,
 # architecture.md "Build and deploy"): four linux/arm64 ones, and the judge again for linux/amd64 as judge-gpu, for
-# the GPU instance (ADR 0034). Skipped until the AWS_ROLE_GITHUB_BUILD variable exists.
+# the GPU instance (ADR 0036). Skipped until the AWS_ROLE_GITHUB_BUILD variable exists.
 on:
   push:
     branches: [main]

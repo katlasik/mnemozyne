@@ -21,7 +21,8 @@ correct-answer sentence.
 | **Piper** | Text to speech, with a Polish voice |
 | **Whisper** | Speech to text for the player's answer, with the `small` model ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)) |
 | **LLM** (Ollama) | Judges answers, rewrites lines for speech, writes the correct-answer sentence ([0002](adr/0002-llm-does-all-text-processing.md), [0007](adr/0007-judge-with-local-model.md)) |
-| **Postgres** | The questions, added and edited on `/questions`; player accounts and their games; players' reports about questions ([0016](adr/0016-question-reports-in-postgres.md)) |
+| **Postgres** | The questions, added and edited on `/questions`; players (name, e-mail) and their games; players' reports about questions ([0016](adr/0016-question-reports-in-postgres.md)) |
+| **Accounts** | Sign-up, passwords, e-mail confirmation, password reset and login with Google: Amazon Cognito on AWS, in memory on one machine ([0035](adr/0035-accounts-in-cognito.md)) |
 
 The same code runs on one machine and on AWS; configuration chooses whether Whisper and the LLM run in or next to the
 server, or behind queues ([0005](adr/0005-external-services-behind-traits.md)).
@@ -92,16 +93,17 @@ flowchart LR
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
 | **App task** | One Fargate Spot task, always on: the API, reached by Cloud Map | [0009](adr/0009-test-environment.md) |
 | **Piper** | ECS service, one Fargate Spot task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md) |
-| **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0033](adr/0033-app-restarts-after-database-password-rotation.md) |
-| **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0033](adr/0033-app-restarts-after-database-password-rotation.md) |
+| **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
+| **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
 | **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 1..N tasks of 8 vCPU / 16 GB, one always running, Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md) |
-| **Judge worker** | ECS service on EC2, 0..1 Spot GPU instances (`g4dn.xlarge` first) in an Auto Scaling group with the judge image already in its AMI; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job (the `judge-gpu` service; `judge_on_gpu = false` in `infra/envs/test/gpu.tf` brings back the Fargate `judge` service). Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0034](adr/0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md), [0035](adr/0035-game-waits-for-the-judge.md) |
+| **Judge worker** | ECS service on EC2, 0..1 Spot GPU instances (`g4dn.xlarge` first) in an Auto Scaling group with the judge image already in its AMI; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job (the `judge-gpu` service; `judge_on_gpu = false` in `infra/envs/test/gpu.tf` brings back the Fargate `judge` service). Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md), [0037](adr/0037-game-waits-for-the-judge.md) |
 | **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
 | **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
+| **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0035](adr/0035-accounts-in-cognito.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
 | **ECR** | The images, tagged with the commit sha; shared root `infra/shared` | [0003](adr/0003-ecs-fargate-in-eu-north-1.md) |
 
@@ -119,7 +121,7 @@ flowchart LR
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
    once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md))
    and a judge worker has answered its warm-up, which after a pause means waiting for the GPU instance to start
-   ([0035](adr/0035-game-waits-for-the-judge.md)).
+   ([0037](adr/0037-game-waits-for-the-judge.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.
@@ -153,13 +155,13 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost. Anyone can play and browse the questions on `/questions`; adding, editing or deleting
-them needs a login, and anyone can register. The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
+them needs a login, and anyone can register with an e-mail address (confirmed with a code mailed by Cognito) or log
+in with Google ([0035](adr/0035-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
 replacement, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
 
 ### Questions
 
-The app starts with no questions; they are added by hand on `/questions` (logged in as `admin@mnemozyne.local` or
-any registered account) and kept in RDS, so they survive deploys
+The app starts with no questions; they are added by hand on `/questions` (logged in with any account) and kept in RDS, so they survive deploys
 ([0010](adr/0010-test-database-on-rds.md)).
 
 ## Build and deploy
@@ -170,8 +172,8 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)); `judge-gpu` is the same target for `amd64`, for the GPU instance ([0034](adr/0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
-| Judge AMI | The ECS GPU-optimized Amazon Linux AMI with the judge image pulled; rebuilt when the image's base changes and weekly | The judge's GPU instances ([0034](adr/0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) |
+| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)); `judge-gpu` is the same target for `amd64`, for the GPU instance ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
+| Judge AMI | The ECS GPU-optimized Amazon Linux AMI with the judge image pulled; rebuilt when the image's base changes and weekly | The judge's GPU instances ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
@@ -179,7 +181,7 @@ Images are built for `linux/arm64` and tagged with the commit sha; the judge is 
 pushed as `judge-gpu`. `.github/workflows/build.yml` builds each on GitHub's runners of its platform and pushes them
 to ECR on every merge to `main`, and on demand. `.github/workflows/ami.yml` then builds the judge's AMI with Packer
 (`infra/ami/judge.pkr.hcl`) when the commit changed the `Dockerfile`, weekly and on demand, and writes its id to the
-SSM parameter `/mnemozyne/judge-ami-id` ([0034](adr/0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
+SSM parameter `/mnemozyne/judge-ami-id` ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
 
 ```mermaid
 flowchart LR
@@ -206,7 +208,10 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 | `infra/shared` | ECR repositories; the `github-build`, `github-test` and `github-bot-read` roles |
 | `infra/envs/test` | Everything else in the diagram above |
 
-Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. Every Monday (and on
+Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them if the plan is still the
+reviewed one. An apply that fails because another apply changed the state meanwhile is redone by running `Terraform` by
+hand on `main`: it applies the current plan without review and then starts `Deploy test`
+([0033](adr/0033-manual-terraform-apply-without-reviewed-plan.md)). Every Monday (and on
 demand) `drift-check.yml` plans both roots as `terraform-plan` and keeps one issue labelled `drift` open while AWS
 differs from the code, listing the resources that differ ([0015](adr/0015-drift-check-with-the-plan-role.md)). The
 state bucket, the OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by
@@ -220,7 +225,7 @@ test's logs, ECS services, queues and alarms while debugging, and change nothing
 
 - **Desktop model size**: Bielik Q4_K_M or Q8, after measuring how long a game takes to start on a laptop CPU
   ([0024](adr/0024-standalone-desktop-build.md)).
-- **Judge on the GPU**: measure verdict times and cold starts on the Spot GPU instance ([0034](adr/0034-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
+- **Judge on the GPU**: measure verdict times and cold starts on the Spot GPU instance ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
 - **Logins across restarts**: a persistent `JWT_SECRET` in Secrets Manager, and who may edit questions
   ([0018](adr/0018-accounts-on-test.md)).
 - **More than one app task**: possible since each task has its own reply queue

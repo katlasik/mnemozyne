@@ -1,4 +1,4 @@
-# The restart Lambda (ADR 0033): when RDS has rotated the database password, it forces a new deployment of the app
+# The restart Lambda (ADR 0034): when RDS has rotated the database password, it forces a new deployment of the app
 # service, since the running task still holds the old password (restart/app.py).
 
 locals {
