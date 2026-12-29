@@ -1,6 +1,7 @@
 # Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API), the always-on Piper service
 # (ADR 0031) and the Whisper, judge and prepare workers, which scale between min_workers and max_workers on their job
-# queues (scaling.tf, ADR 0004, 0020).
+# queues (scaling.tf, ADR 0004, 0020). With judge_on_gpu the judge runs on a Spot GPU instance instead (gpu.tf, ADR
+# 0034).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
