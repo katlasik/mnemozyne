@@ -56,8 +56,9 @@ one local player plays without an account ([0024](adr/0024-standalone-desktop-bu
 ## On AWS: the test environment
 
 Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)), on Fargate Spot
-([0014](adr/0014-fargate-spot.md)). The app task and Piper run all the time, and so does one task of each worker, which add tasks while jobs wait
-([0020](adr/0020-workers-always-on.md)).
+([0014](adr/0014-fargate-spot.md)). The app task and Piper run all the time, and so does one task of the Whisper and
+prepare workers, which add tasks while jobs wait ([0020](adr/0020-workers-always-on.md)). The judge runs only while
+jobs come ([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
 
 ```mermaid
 flowchart LR
@@ -73,7 +74,7 @@ flowchart LR
   A -- jobs --> QJ[[judge-jobs]]
   A -- jobs --> QP[[prepare-jobs]]
   QW --> W["Whisper worker<br/>1..N"]
-  QJ --> J["judge worker<br/>Ollama + Bielik, 1..N"]
+  QJ --> J["judge worker<br/>Ollama + Bielik, 0..1"]
   QP --> PW["prepare worker<br/>Ollama + Bielik, 1..N"]
   W --> R[["reply queue<br/>(one per app task)"]]
   J --> R
@@ -99,9 +100,9 @@ flowchart LR
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Whisper worker** | ECS service, 1..N tasks of 8 vCPU / 16 GB, one always running, Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md) |
-| **Judge worker** | ECS service on EC2, 0..1 Spot GPU instances (`g4dn.xlarge` first) in an Auto Scaling group with the judge image already in its AMI; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job (the `judge-gpu` service; `judge_on_gpu = false` in `infra/envs/test/gpu.tf` brings back the Fargate `judge` service). Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md), [0037](adr/0037-game-waits-for-the-judge.md) |
-| **Prepare worker** | ECS service like the judge worker, same image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
-| **CloudWatch alarms** | Add a worker task when jobs wait, back to 1 after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md) |
+| **Judge worker** | ECS service, 0..1 Fargate Spot tasks of 16 vCPU / 32 GB, Ollama on a thread per vCPU; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job. Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
+| **Prepare worker** | ECS service, 1..N Fargate Spot tasks of 4 vCPU / 16 GB, one always running, the judge's image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
+| **CloudWatch alarms** | Add a worker task when jobs wait, back to the worker's minimum (1, the judge 0) after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
 | **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
 | **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0035](adr/0035-accounts-in-cognito.md) |
 | **DynamoDB** | Cache of LLM text that doesn't depend on the player; survives deploys | [0008](adr/0008-cached-llm-text-in-dynamodb.md) |
@@ -120,8 +121,8 @@ flowchart LR
    The judge worker never sees them, so its Ollama keeps the judge prompt read. It prepares them question by question, the
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
    once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md))
-   and a judge worker has answered its warm-up, which after a pause means waiting for the GPU instance to start
-   ([0037](adr/0037-game-waits-for-the-judge.md)).
+   and a judge worker has answered its warm-up, which after a pause means waiting for the judge's task to start
+   ([0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.
@@ -172,16 +173,12 @@ Frontend and backend are built separately ([0011](adr/0011-entry-point-and-front
 |---|---|---|
 | `app` image | `Dockerfile`, backend only | The app container |
 | `whisper` image | `Dockerfile`, with the Whisper model | The Whisper worker |
-| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)); `judge-gpu` is the same target for `amd64`, for the GPU instance ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
-| Judge AMI | The ECS GPU-optimized Amazon Linux AMI with the judge image pulled; rebuilt when the image's base changes and weekly | The judge's GPU instances ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) |
+| `judge` image | `Dockerfile`, Ollama, Bielik 4.5B and the worker ([0017](adr/0017-judge-model-bielik-in-the-image.md)) | The judge and prepare workers ([0030](adr/0030-separate-worker-for-speech-preparation.md)) |
 | `piper` image | `piper/` | The Piper container |
 | Frontend | `frontend/`, `npm run build` | The S3 frontend bucket |
 
-Images are built for `linux/arm64` and tagged with the commit sha; the judge is built again for `linux/amd64` and
-pushed as `judge-gpu`. `.github/workflows/build.yml` builds each on GitHub's runners of its platform and pushes them
-to ECR on every merge to `main`, and on demand. `.github/workflows/ami.yml` then builds the judge's AMI with Packer
-(`infra/ami/judge.pkr.hcl`) when the commit changed the `Dockerfile`, weekly and on demand, and writes its id to the
-SSM parameter `/mnemozyne/judge-ami-id` ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
+Images are built for `linux/arm64` and tagged with the commit sha. `.github/workflows/build.yml` builds each on
+GitHub's ARM runners and pushes them to ECR on every merge to `main`, and on demand.
 
 ```mermaid
 flowchart LR
@@ -225,7 +222,7 @@ test's logs, ECS services, queues and alarms while debugging, and change nothing
 
 - **Desktop model size**: Bielik Q4_K_M or Q8, after measuring how long a game takes to start on a laptop CPU
   ([0024](adr/0024-standalone-desktop-build.md)).
-- **Judge on the GPU**: measure verdict times and cold starts on the Spot GPU instance ([0036](adr/0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)).
+- **Judge on 16 vCPU**: measure verdict times and cold starts of the on-demand Fargate judge ([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
 - **Logins across restarts**: a persistent `JWT_SECRET` in Secrets Manager, and who may edit questions
   ([0018](adr/0018-accounts-on-test.md)).
 - **More than one app task**: possible since each task has its own reply queue
