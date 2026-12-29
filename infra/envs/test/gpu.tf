@@ -6,7 +6,7 @@
 variable "judge_on_gpu" {
   description = "Run the judge on a Spot GPU instance (ADR 0036) instead of Fargate"
   type        = bool
-  default     = false
+  default     = true
 }
 
 locals {
