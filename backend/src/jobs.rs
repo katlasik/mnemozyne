@@ -307,7 +307,7 @@ impl WarmUp {
 
 /// Takes jobs from a queue and answers them with what it was given; a job it has nothing for gets an error reply.
 pub struct Worker {
-    /// Which worker this is (`whisper`, `judge`, `prepare`), the dimension of its job metrics (ADR 0027).
+    /// Which worker this is (`whisper`, `judge`), the dimension of its job metrics (ADR 0027).
     pub name: &'static str,
     pub stt: Option<Box<dyn SpeechToText>>,
     pub judge: Option<Box<dyn Judge>>,
