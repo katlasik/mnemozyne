@@ -199,7 +199,10 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 | `infra/shared` | ECR repositories; the `github-build`, `github-test` and `github-bot-read` roles |
 | `infra/envs/test` | Everything else in the diagram above |
 
-Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. Every Monday (and on
+Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them if the plan is still the
+reviewed one. An apply that fails because another apply changed the state meanwhile is redone by running `Terraform` by
+hand on `main`: it applies the current plan without review and then starts `Deploy test`
+([0033](adr/0033-manual-terraform-apply-without-reviewed-plan.md)). Every Monday (and on
 demand) `drift-check.yml` plans both roots as `terraform-plan` and keeps one issue labelled `drift` open while AWS
 differs from the code, listing the resources that differ ([0015](adr/0015-drift-check-with-the-plan-role.md)). The
 state bucket, the OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by
