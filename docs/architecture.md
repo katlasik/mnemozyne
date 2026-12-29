@@ -55,12 +55,10 @@ one local player plays without an account ([0024](adr/0024-standalone-desktop-bu
 
 ## On AWS: the test environment
 
-Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)). The judge runs on
-Fargate Spot ([0014](adr/0014-fargate-spot.md)), everything else on on-demand Fargate, so each stays under the
-account's quota of 30 vCPU per kind ([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)). The app task
-and Piper run all the time, and so does one task of the Whisper and prepare workers, which add tasks while jobs wait
-([0020](adr/0020-workers-always-on.md)). The judge runs only while jobs come
-([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
+Everything is in `eu-north-1` on ECS Fargate (ARM) ([0003](adr/0003-ecs-fargate-in-eu-north-1.md)), on Fargate Spot
+([0014](adr/0014-fargate-spot.md)). The app task and Piper run all the time, and so does one task of the Whisper and
+prepare workers, which add tasks while jobs wait ([0020](adr/0020-workers-always-on.md)). The judge runs only while
+jobs come ([0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
 
 ```mermaid
 flowchart LR
@@ -94,16 +92,16 @@ flowchart LR
 | **CloudFront** | The public HTTPS entry point. Serves the frontend from S3; passes `/api/*` to API Gateway, uncached | [0011](adr/0011-entry-point-and-frontend.md) |
 | **S3 frontend bucket** | The built frontend; private, read only by CloudFront | [0011](adr/0011-entry-point-and-frontend.md) |
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
-| **App task** | One on-demand Fargate task, always on: the API, reached by Cloud Map | [0009](adr/0009-test-environment.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
-| **Piper** | ECS service, one on-demand Fargate task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
+| **App task** | One Fargate Spot task, always on: the API, reached by Cloud Map | [0009](adr/0009-test-environment.md) |
+| **Piper** | ECS service, one Fargate Spot task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md) |
 | **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
 | **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
 | **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
-| **Whisper worker** | ECS service, 1..N on-demand Fargate tasks of 8 vCPU / 16 GB, one always running, Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
-| **Judge worker** | ECS service, 0..1 Fargate Spot tasks of 16 vCPU / 32 GB, Ollama on a thread per vCPU, alone on Spot and deployed by stopping the old task first; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job. Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
-| **Prepare worker** | ECS service, 1..N on-demand Fargate tasks of 4 vCPU / 16 GB, one always running, the judge's image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
+| **Whisper worker** | ECS service, 1..N tasks of 8 vCPU / 16 GB, one always running, Whisper `small` in the image on a thread per vCPU | [0006](adr/0006-whisper-on-the-server.md), [0020](adr/0020-workers-always-on.md), [0028](adr/0028-whisper-small-model.md), [0032](adr/0032-whisper-worker-on-8-vcpu.md) |
+| **Judge worker** | ECS service, 0..1 Fargate Spot tasks of 16 vCPU / 32 GB, Ollama on a thread per vCPU; a waiting job (the game's warm-up) starts it through the alarm and it stops after 15 minutes without a judge job. Ollama, Bielik 4.5B (the local default) and the worker in one container, model in the image; 2 jobs at once. Only what a player waits for: verdicts, an uncached correct-answer sentence, the questions page's suggestions | [0007](adr/0007-judge-with-local-model.md), [0017](adr/0017-judge-model-bielik-in-the-image.md), [0026](adr/0026-judge-worker-answers-two-jobs-at-once.md), [0030](adr/0030-separate-worker-for-speech-preparation.md), [0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
+| **Prepare worker** | ECS service, 1..N Fargate Spot tasks of 4 vCPU / 16 GB, one always running, the judge's image with `WORKER=prepare`: writes the spoken texts and correct-answer sentences prepared before the game, so they don't evict the judge prompt from the judge worker's Ollama cache | [0030](adr/0030-separate-worker-for-speech-preparation.md) |
 | **CloudWatch alarms** | Add a worker task when jobs wait, back to the worker's minimum (1, the judge 0) after 15 minutes without jobs | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md), [0020](adr/0020-workers-always-on.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
 | **CloudWatch logs and dashboard** | A log group each for the app task, Piper, Whisper, the judge and the prepare worker; JSON lines with a request id that follows an answer through the app and both workers, and stage times as metrics (embedded metric format) on a dashboard | [0027](adr/0027-structured-logging-and-request-tracing.md) |
 | **Cognito user pool** | The accounts: e-mail and password, or Google. Mails the confirmation and reset codes (in Polish) and runs the Google login; the app calls its API and keeps its own login cookie | [0035](adr/0035-accounts-in-cognito.md) |
@@ -159,8 +157,8 @@ S3 and DynamoDB traffic goes through free gateway endpoints ([0009](adr/0009-tes
 Test is public, with no password. The API's throttling and the maximum number of worker tasks (2 per worker by
 default) cap what it can cost. Anyone can play and browse the questions on `/questions`; adding, editing or deleting
 them needs a login, and anyone can register with an e-mail address (confirmed with a code mailed by Cognito) or log
-in with Google ([0035](adr/0035-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every
-deploy, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
+in with Google ([0035](adr/0035-accounts-in-cognito.md)). The app task has no `JWT_SECRET`, so logins end on every deploy and Spot
+replacement, and it sets `COOKIE_SECURE=true` ([0018](adr/0018-accounts-on-test.md)).
 
 ### Questions
 
