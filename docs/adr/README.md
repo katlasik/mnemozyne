@@ -23,7 +23,7 @@ the git history.
 | [0011](0011-entry-point-and-frontend.md) | Entry point: CloudFront for the frontend, API Gateway for the API; no password | Accepted (amended by [0018](0018-accounts-on-test.md)) |
 | [0012](0012-infrastructure-through-github-actions.md) | Change infrastructure only through GitHub Actions, with code-owner review | Accepted (amended by [0015](0015-drift-check-with-the-plan-role.md), [0021](0021-bot-reads-test-logs.md), [0033](0033-manual-terraform-apply-without-reviewed-plan.md)) |
 | [0013](0013-judge-model-qwen4-from-s3.md) | Judge with qwen4, kept in S3 instead of the image | Superseded by [0017](0017-judge-model-bielik-in-the-image.md) |
-| [0014](0014-fargate-spot.md) | Run the app and the workers on Fargate Spot | Accepted |
+| [0014](0014-fargate-spot.md) | Run the app and the workers on Fargate Spot | Accepted (amended by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)) |
 | [0015](0015-drift-check-with-the-plan-role.md) | The weekly drift check runs as terraform-plan, which also trusts main | Accepted |
 | [0016](0016-question-reports-in-postgres.md) | Keep players' reports about questions in Postgres | Accepted |
 | [0017](0017-judge-model-bielik-in-the-image.md) | Judge with Bielik 4.5B, baked into the judge image | Accepted |

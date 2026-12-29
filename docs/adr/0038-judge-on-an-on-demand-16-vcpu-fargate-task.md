@@ -4,7 +4,7 @@
 - Date: 2026-12-29
 - Discussion: https://github.com/katlasik/mnemozyne/issues/113
 - Supersedes: [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)
-- Amends: [0020](0020-workers-always-on.md), [0037](0037-game-waits-for-the-judge.md)
+- Amends: [0014](0014-fargate-spot.md), [0020](0020-workers-always-on.md), [0037](0037-game-waits-for-the-judge.md)
 
 ## Context
 
@@ -19,11 +19,22 @@ of its task (the judge's log shows `n_threads = 4 / 4` on 4 vCPU). 16 vCPU is Fa
 least memory it allows with it. Kept running all the time like [0020](0020-workers-always-on.md)'s judge, such a task
 would cost four times as much, so it runs only while there are games, as 0036 planned for the GPU instance.
 
+The account's Fargate vCPU quota is 30 on Fargate Spot and a separate 30 on on-demand Fargate. With everything on Spot
+([0014](0014-fargate-spot.md)), the app (1), Piper (1), Whisper (8) and the prepare worker (4) already take 14 vCPU,
+so the 16 vCPU judge fills the Spot quota exactly: a second Whisper or prepare task, or a deploy (which starts the new
+task before stopping the old one), could then not start.
+
 ## Decision
 
 - **The judge runs on Fargate Spot with 16 vCPU / 32 GB**, the `arm64` judge image as before
-  ([0014](0014-fargate-spot.md), [0017](0017-judge-model-bielik-in-the-image.md)). Ollama uses all 16 vCPU without a
-  setting.
+  ([0017](0017-judge-model-bielik-in-the-image.md)). Ollama uses all 16 vCPU without a setting.
+- **Only the judge stays on Fargate Spot.** The app, Piper, Whisper and the prepare worker move to on-demand Fargate
+  (the `FARGATE` capacity provider, now also the cluster's default), which amends [0014](0014-fargate-spot.md): 14
+  vCPU always on, 26 with both workers scaled out, under the on-demand quota of 30. The judge alone uses 16 of the 30
+  Spot vCPU.
+- **A judge deploy stops the old task first** (minimum healthy 0 %, maximum 100 %), since a second judge next to the
+  running one would need 32 Spot vCPU. There is at most one judge anyway. The other services keep starting the new
+  task before stopping the old one.
 - **It starts on demand.** The judge service scales between **0 and 1** tasks (this replaces
   [0020](0020-workers-always-on.md) for the judge; Whisper and the prepare worker keep one task running and go up to 2).
   The game's warm-up job waits on `judge-jobs`, the alarm for waiting jobs starts the task, and the game waits until
@@ -47,8 +58,13 @@ would cost four times as much, so it runs only while there are games, as 0036 pl
   and for 15 minutes after, instead of around the clock (est., prices not checked for `eu-north-1`).
 - The hourly smoke test ([0029](0029-smoke-test-in-github-actions.md)) sends a verdict, so on weekdays it starts the
   judge when it is down and keeps it up for 15 minutes after.
-- One 16 vCPU judge, the 8 vCPU Whisper worker and the rest together need more of the account's Fargate Spot vCPU
-  quota than before: about 30 vCPU, 38 when Whisper or the prepare worker scale out.
+- The services fit the quotas: at most 26 of 30 on-demand vCPU and 16 of 30 Spot vCPU. A deploy while nothing is
+  scaled out briefly runs both copies of every on-demand task (28 vCPU); while Whisper is scaled out, its new tasks
+  may wait for the old ones to stop.
+- The app, Piper, Whisper and the prepare worker cost about three times as much per hour on on-demand Fargate
+  (Spot is about 70% cheaper, [0014](0014-fargate-spot.md)), but Spot no longer stops them.
+- A deploy while the judge runs leaves no judge until the new task has gone through a cold start; answers wait in
+  `judge-jobs` meanwhile.
 - Spot can stop the task with 2 minutes' notice. A job in hand goes back to SQS after its visibility timeout and waits
   for the next task.
 - No second CPU architecture and no machine image to keep up to date.
