@@ -31,7 +31,7 @@ the git history.
 | [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
 | [0020](0020-workers-always-on.md) | Keep one Whisper and one judge task running all the time | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md)) |
 | [0021](0021-bot-reads-test-logs.md) | The bot reads test's logs through a read-only OIDC role | Accepted |
-| [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md)) |
+| [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0038](0038-texts-prepared-when-a-question-is-saved.md)) |
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
 | [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
@@ -47,3 +47,4 @@ the git history.
 | [0035](0035-accounts-in-cognito.md) | Accounts in Amazon Cognito, with e-mail and password or Google | Accepted |
 | [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Accepted (amended by [0037](0037-game-waits-for-the-judge.md)) |
 | [0037](0037-game-waits-for-the-judge.md) | A game also waits for a judge worker to be up | Accepted |
+| [0038](0038-texts-prepared-when-a-question-is-saved.md) | A question's texts are prepared when it is saved, and a backfill prepares the rest | Accepted |

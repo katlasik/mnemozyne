@@ -121,7 +121,10 @@ flowchart LR
    newest round first ([0023](adr/0023-game-starts-when-its-first-questions-are-prepared.md)), and the game starts
    once its first question is prepared ([0025](adr/0025-game-starts-when-its-first-question-is-prepared.md))
    and a judge worker has answered its warm-up, which after a pause means waiting for the GPU instance to start
-   ([0037](adr/0037-game-waits-for-the-judge.md)).
+   ([0037](adr/0037-game-waits-for-the-judge.md)). Usually they are in the cache already: saving a question on the
+   questions page queues its texts, and a backfill behind everything else prepares every question's texts missing
+   from the cache, once when the app starts with a new model or prompts, after an import, and on
+   `POST /api/admin/questions/prepare` ([0038](adr/0038-texts-prepared-when-a-question-is-saved.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.
