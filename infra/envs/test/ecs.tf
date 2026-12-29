@@ -1,7 +1,6 @@
 # Test's ECS cluster on Fargate Spot (ADR 0003, 0014): the always-on app task (the API), the always-on Piper service
-# (ADR 0031) and the Whisper, judge and prepare workers, which scale between min_workers and max_workers on their job
-# queues (scaling.tf, ADR 0004, 0020). With judge_on_gpu the judge runs on a Spot GPU instance instead (gpu.tf, ADR
-# 0036).
+# (ADR 0031) and the Whisper, judge and prepare workers, which scale between their minimum and maximum on their job
+# queues (scaling.tf, ADR 0004, 0020, 0038).
 #
 # Terraform registers the first revision of each task definition. After that the deploy workflow registers a new
 # revision per commit, with that commit's images and everything else copied from the latest revision, and points the
@@ -11,7 +10,7 @@
 locals {
   # Until the first deploy the services point at this tag, which is never pushed, so their tasks can't start yet
   initial_image_tag = "initial"
-  images            = ["app", "whisper", "judge", "judge-gpu", "piper"]
+  images            = ["app", "whisper", "judge", "piper"]
   # The app's port (BIND in the app image), registered in Cloud Map for the API's VPC link
   app_port = 3000
   # ADR 0009: the app task's size, kept from when it held Piper too until there are numbers (ADR 0031)
@@ -21,11 +20,11 @@ locals {
   piper_port   = 5005
   piper_cpu    = 1024
   piper_memory = 2048
-  # ADR 0017, 0030, 0032: the workers' sizes, to be measured (architecture.md, "Open questions"). 16 GB is Fargate's
-  # smallest memory for 8 vCPU.
+  # ADR 0017, 0030, 0032, 0038: the workers' sizes, to be measured (architecture.md, "Open questions"). 16 GB is
+  # Fargate's smallest memory for 8 vCPU, 32 GB for 16 vCPU; Ollama uses every vCPU of its task.
   worker_size = {
     whisper = { cpu = 8192, memory = 16384 }
-    judge   = { cpu = 4096, memory = 16384 }
+    judge   = { cpu = 16384, memory = 32768 }
     prepare = { cpu = 4096, memory = 16384 }
   }
   # ADR 0030: the prepare worker runs the judge image (Ollama and the model) with WORKER=prepare
@@ -60,9 +59,8 @@ resource "aws_ecs_cluster" "main" {
 }
 
 resource "aws_ecs_cluster_capacity_providers" "main" {
-  cluster_name = aws_ecs_cluster.main.name
-  # ADR 0036: and the judge's GPU instances, with judge_on_gpu (gpu.tf)
-  capacity_providers = concat(["FARGATE_SPOT", "FARGATE"], aws_ecs_capacity_provider.gpu[*].name)
+  cluster_name       = aws_ecs_cluster.main.name
+  capacity_providers = ["FARGATE_SPOT", "FARGATE"]
 
   default_capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
@@ -292,16 +290,15 @@ resource "aws_ecs_service" "piper" {
   }
 }
 
-# With judge_on_gpu the judge runs as the judge-gpu service instead (gpu.tf); its Fargate task definition stays, so
-# switching back needs no deploy
 resource "aws_ecs_service" "worker" {
-  for_each = toset([for worker in local.workers : worker if !(var.judge_on_gpu && worker == "judge")])
+  for_each = toset(local.workers)
 
   name            = each.key
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.worker[each.key].arn
-  # ADR 0020: always running; the scaling alarms add tasks above this (scaling.tf)
-  desired_count = local.min_workers
+  # ADR 0020: Whisper and the prepare worker always run, the judge only once a job waits (ADR 0038); the scaling
+  # alarms add tasks above this (scaling.tf)
+  desired_count = local.worker_scaling[each.key].min
 
   capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
