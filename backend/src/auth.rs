@@ -27,7 +27,8 @@ use crate::{
 const COOKIE_NAME: &str = "mnemozyne_token";
 /// How long a token (and its cookie) is valid; the player logs in again after that.
 const TOKEN_LIFETIME_SECS: i64 = 2 * 60 * 60;
-const MAX_NAME_CHARS: usize = 50;
+/// The longest player name, in characters.
+pub const MAX_NAME_CHARS: usize = 50;
 /// The longest address SMTP allows.
 const MAX_EMAIL_CHARS: usize = 254;
 /// Cognito's password policy asks for the same length (`infra/envs/test/accounts.tf`).

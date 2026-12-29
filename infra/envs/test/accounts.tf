@@ -9,7 +9,7 @@ locals {
   # Cognito's prefix domains are unique per region; a hash of the account keeps ours from clashing with anyone's
   # without putting the account id in a public URL
   accounts_domain = "${local.prefix}-${substr(sha1(data.aws_caller_identity.current.account_id), 0, 8)}"
-  # The Google login's code comes back to the app (backend/src/auth.rs, GOOGLE_CALLBACK_PATH)
+  # The Google login's code comes back to the app (backend/src/google.rs, CALLBACK_PATH)
   google_callback_url = "https://${aws_cloudfront_distribution.main.domain_name}/api/auth/google/callback"
 }
 

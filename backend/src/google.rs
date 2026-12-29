@@ -181,7 +181,7 @@ async fn player(state: &AppState, user: &UserInfo) -> Result<db::Player, &'stati
     }
     let base = user.name.as_deref().map(str::trim).filter(|n| auth::valid_name(n)).unwrap_or(FALLBACK_NAME);
     for n in 1..=MAX_NAME_TRIES {
-        let name = if n == 1 { base.to_string() } else { format!("{base}{n}") };
+        let name = numbered(base, n);
         match db::create_google_user(&state.db, &user.username, &user.email, &name).await {
             Ok(id) => return Ok(db::Player { id, name }),
             Err(NewUserError::NameTaken) => continue,
@@ -196,6 +196,17 @@ async fn player(state: &AppState, user: &UserInfo) -> Result<db::Player, &'stati
         }
     }
     Err(failed(anyhow::anyhow!("no free name for Google account {}", user.username)))
+}
+
+/// The `n`th name to try for `base`: `base` itself first, then `base2`, `base3`…, cut so the number still fits in
+/// `MAX_NAME_CHARS`.
+fn numbered(base: &str, n: u32) -> String {
+    if n == 1 {
+        return base.to_string();
+    }
+    let suffix = n.to_string();
+    let kept: String = base.chars().take(auth::MAX_NAME_CHARS - suffix.len()).collect();
+    format!("{kept}{suffix}")
 }
 
 fn failed(e: anyhow::Error) -> &'static str {
@@ -266,6 +277,14 @@ mod tests {
             flow_cookie("s.v", 600, true),
             "mnemozyne_google=s.v; HttpOnly; SameSite=Lax; Path=/api/auth/google/callback; Max-Age=600; Secure"
         );
+    }
+
+    #[test]
+    fn a_numbered_name_still_fits_the_name_rules() {
+        assert_eq!((numbered("Ala", 1), numbered("Ala", 2)), ("Ala".to_string(), "Ala2".to_string()));
+        let long = "ż".repeat(auth::MAX_NAME_CHARS);
+        let name = numbered(&long, MAX_NAME_TRIES);
+        assert!(auth::valid_name(&name) && name.ends_with(&MAX_NAME_TRIES.to_string()), "{name}");
     }
 
     #[sqlx::test]
