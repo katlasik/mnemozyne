@@ -1,4 +1,4 @@
-# 0038. A question's texts are prepared when it is saved, and a backfill prepares the rest
+# 0039. A question's texts are prepared when it is saved, and a backfill prepares the rest
 
 - Status: Accepted
 - Date: 2026-12-29
@@ -18,7 +18,8 @@ is wrong.
 This amends 0022: **texts are also prepared before a round is picked.**
 
 - **Saving a question** (adding or editing it on the questions page) queues its texts in the same background queue,
-  behind any round's texts. It works the same whichever worker prepares.
+  behind any round's texts. The judge worker prepares them, as it does a round's
+  ([0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
 - **A backfill** queues every question behind everything else, and the background task takes one only when nothing
   else waits. A question whose texts are in the cache costs only cache reads. Verdicts still go first, as in 0022.
 - The backfill runs:
@@ -35,8 +36,9 @@ This amends 0022: **texts are also prepared before a round is picked.**
 
 - A game mostly finds its texts in the cache, so the start screen waits only for the judge, and during a game the
   judge does verdicts and an uncached correct-answer sentence.
-- Saving a question and the backfill send jobs to the judge queues, so they start the GPU judge (0036, 0037): a cold
-  start and 15 idle minutes per editing session, and one after deploying a new model or prompt.
+- Saving a question and the backfill send jobs to the judge queue, so they start the on-demand Fargate judge
+  ([0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)): a cold start and 15 idle minutes per editing session
+  (edits in one session share one start), and one after deploying a new model or prompt.
 - The backfill lives in the app's memory like the rest of the queue: if the app stops halfway, the next start begins
   again (cached questions are then only read).
 - With several app tasks, each one starting with a new model or prompt backfills; the second mostly reads the cache.

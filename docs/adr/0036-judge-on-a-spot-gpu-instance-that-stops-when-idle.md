@@ -1,6 +1,6 @@
 # 0036. The judge runs on a Spot GPU instance that stops when idle
 
-- Status: Accepted
+- Status: Superseded by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)
 - Date: 2026-12-29
 - Discussion: https://github.com/katlasik/mnemozyne/issues/95
 

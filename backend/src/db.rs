@@ -339,7 +339,7 @@ pub async fn random_round(pool: &PgPool, n: i64, tags: &[String]) -> Result<Vec<
     .await
 }
 
-/// Every question, for preparing their texts (ADR 0038).
+/// Every question, for preparing their texts (ADR 0039).
 pub async fn all_questions(pool: &PgPool) -> Result<Vec<Question>, sqlx::Error> {
     sqlx::query_as("SELECT id, question, answer FROM questions ORDER BY id").fetch_all(pool).await
 }

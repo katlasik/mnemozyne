@@ -95,8 +95,8 @@ id=$(jq -r '.[0].id // empty' "$work/body")
 [ -n "$id" ] || fail questions "$seconds" "no question came back"
 record questions "$seconds" "ok, $(jq length "$work/body") questions"
 
-# The game starts once its first question is prepared and a judge worker is up, which after a pause takes a GPU
-# instance's cold start (ADR 0037)
+# The game starts once its first question is prepared and a judge worker is up, which after a pause takes a judge
+# task's cold start (ADR 0037, 0038)
 if [ "$SMOKE_WAIT" -gt 0 ]; then
   waited=0
   until call ready "$READY_LIMIT" "$BASE_URL/api/questions/ready?ids=$id" && jq -e '.ready >= 1' "$work/body" >/dev/null; do

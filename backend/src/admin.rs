@@ -190,7 +190,7 @@ async fn update(
     Ok(Json(saved))
 }
 
-/// Queues a saved question's texts, so a round that picks it finds them in the cache (ADR 0038).
+/// Queues a saved question's texts, so a round that picks it finds them in the cache (ADR 0039).
 fn prepare(state: &AppState, q: &AdminQuestion) {
     let question = Question { id: q.id.clone(), question: q.question.clone(), answer: q.answer.clone() };
     state.preparer.add([Prep::Question(question)]);

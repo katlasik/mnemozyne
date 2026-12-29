@@ -2,7 +2,7 @@
 # CloudFront sends /api/* here (frontend.tf); the API's own URL works too and bypasses CloudFront.
 
 locals {
-  # ADR 0011: what the public can cost is capped by these and by max_workers (scaling.tf)
+  # ADR 0011: what the public can cost is capped by these and by the workers' maximums (scaling.tf)
   api_rate_limit  = 20
   api_burst_limit = 40
 }
