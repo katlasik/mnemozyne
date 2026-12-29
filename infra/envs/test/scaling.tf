@@ -1,14 +1,14 @@
-# Workers scale on their job queues, not on CPU (ADR 0004). ADR 0020: Whisper and the prepare worker keep a task
-# running, so a game never waits for them; the judge keeps none and a game waits for it (ADR 0037, 0038). A job waiting
-# in a queue adds a task, up to the worker's maximum; no job sent for 15 minutes takes the service back to its minimum.
+# Workers scale on their job queues, not on CPU (ADR 0004). ADR 0020: Whisper keeps a task running, so a game never
+# waits for it; the judge keeps none and a game waits for it (ADR 0037, 0038). A job waiting in a queue adds a task, up
+# to the worker's maximum; no job sent for 15 minutes takes the service back to its minimum.
 
 locals {
   # Tasks per worker: min runs all the time (ADR 0020, 0038), max also caps what test can cost (ADR 0014). ADR 0038:
-  # one 16 vCPU judge at most.
+  # one task each at most, so everything fits in the account's Fargate Spot vCPU quota: the app and Piper (1 each),
+  # Whisper (8) and the judge (16) are 26 while a game runs, 28 while a deploy starts new app and Piper tasks.
   worker_scaling = {
-    whisper = { min = 1, max = 2 }
+    whisper = { min = 1, max = 1 }
     judge   = { min = 0, max = 1 }
-    prepare = { min = 1, max = 2 }
   }
   # A cold worker pulls its image and loads its model in about 2–3 minutes (ADR 0003, est.). Jobs still waiting
   # after this long add another task.
