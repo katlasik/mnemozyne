@@ -22,7 +22,8 @@ resource "aws_cloudwatch_log_group" "cleanup" {
   retention_in_days = local.log_retention_days
 }
 
-data "aws_iam_policy_document" "cleanup_assume" {
+# Lets Lambda assume a role of this account (the cleanup and restart Lambdas)
+data "aws_iam_policy_document" "lambda_assume" {
   statement {
     actions = ["sts:AssumeRole"]
 
@@ -41,7 +42,7 @@ data "aws_iam_policy_document" "cleanup_assume" {
 
 resource "aws_iam_role" "cleanup" {
   name               = local.cleanup_name
-  assume_role_policy = data.aws_iam_policy_document.cleanup_assume.json
+  assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
 }
 
 resource "aws_iam_role_policy" "cleanup" {
