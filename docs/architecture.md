@@ -92,8 +92,8 @@ flowchart LR
 | **API Gateway (HTTP API)** | Throttles requests (20/s, bursts of 40) and forwards them through a **VPC link** to the address **Cloud Map** holds for the app task | [0011](adr/0011-entry-point-and-frontend.md) |
 | **App task** | One Fargate Spot task, always on: the API, reached by Cloud Map | [0009](adr/0009-test-environment.md) |
 | **Piper** | ECS service, one Fargate Spot task of 1 vCPU / 2 GB, always on: text to speech, reached by the app over HTTP at the address Cloud Map holds for it (`PIPER_URL`); only the app task may connect | [0031](adr/0031-piper-in-its-own-service.md) |
-| **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0033](adr/0033-app-restarts-after-database-password-rotation.md) |
-| **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0033](adr/0033-app-restarts-after-database-password-rotation.md) |
+| **RDS PostgreSQL** | The questions, accounts, games and reports; `db.t4g.micro`, not public, reachable only from the app task; password managed by RDS in Secrets Manager and rotated every 7 days; 1 day of backups, the free plan's limit | [0010](adr/0010-test-database-on-rds.md), [0019](adr/0019-one-day-of-rds-backups.md), [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
+| **Restart Lambda** | A short Python function. When the database password has rotated (EventBridge rule on `RotationSucceeded`), forces a new deployment of the app service, since the running task still holds the old password | [0034](adr/0034-app-restarts-after-database-password-rotation.md) |
 | **SQS job queues** | `whisper-jobs`, `judge-jobs` and `prepare-jobs` carry work to the workers; a dead-letter queue holds jobs that failed 3 times | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **SQS reply queues** | One per app task, created by the task when it starts and deleted on a clean shutdown; every job names the queue its reply goes to | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
 | **Cleanup Lambda** | A short Python function. Every 15 minutes (EventBridge Scheduler), deletes reply queues whose task is gone (killed tasks can't delete their own) | [0004](adr/0004-whisper-and-judge-requests-over-sqs.md) |
@@ -200,7 +200,10 @@ Terraform in `infra/`, applied only by GitHub Actions with OIDC ([0012](adr/0012
 | `infra/shared` | ECR repositories; the `github-build`, `github-test` and `github-bot-read` roles |
 | `infra/envs/test` | Everything else in the diagram above |
 
-Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them. Every Monday (and on
+Pull requests that touch `infra/` get a plan comment per root; a merge to `main` applies them if the plan is still the
+reviewed one. An apply that fails because another apply changed the state meanwhile is redone by running `Terraform` by
+hand on `main`: it applies the current plan without review and then starts `Deploy test`
+([0033](adr/0033-manual-terraform-apply-without-reviewed-plan.md)). Every Monday (and on
 demand) `drift-check.yml` plans both roots as `terraform-plan` and keeps one issue labelled `drift` open while AWS
 differs from the code, listing the resources that differ ([0015](adr/0015-drift-check-with-the-plan-role.md)). The
 state bucket, the OIDC provider and the `terraform-plan` and `terraform-apply` roles are made once by
