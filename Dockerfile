@@ -31,10 +31,11 @@ CMD ["mnemozyne"]
 
 FROM ollama/ollama:0.40.25 AS judge
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
-# Ollama listens only inside the task; the model stays loaded between jobs until the task stops. Each of the 3 slots
+# Ollama listens only inside the task; the model stays loaded between jobs until the task stops. Each of the 4 slots
 # keeps what it has read of a prompt, so the judge, fact and speech prompts each keep their processed instructions
-# (the worker reads every prompt once at start) instead of evicting each other's
-ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=3
+# (the worker reads every prompt once at start) instead of evicting each other's, and the questions page's suggestions
+# take the 4th (ADR 0041)
+ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=4
 # the local default OLLAMA_MODEL (backend/src/config.rs), pulled before the binary is copied so pushes where only the
 # code changed reuse its layer (ADR 0017)
 ARG OLLAMA_MODEL=SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0

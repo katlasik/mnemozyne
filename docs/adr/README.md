@@ -35,7 +35,7 @@ the git history.
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
 | [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
-| [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md)) |
+| [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0041](0041-judge-worker-runs-one-background-job-at-a-time.md)) |
 | [0027](0027-structured-logging-and-request-tracing.md) | Structured logging: `tracing` with JSON on AWS, a request id from the app through the workers, metrics from the log lines | Accepted |
 | [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted (amended by [0032](0032-whisper-worker-on-8-vcpu.md)) |
 | [0029](0029-smoke-test-in-github-actions.md) | Smoke test of test in GitHub Actions, after every deploy and hourly | Accepted |
@@ -47,6 +47,7 @@ the git history.
 | [0035](0035-accounts-in-cognito.md) | Accounts in Amazon Cognito, with e-mail and password or Google | Accepted |
 | [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Superseded by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
 | [0037](0037-game-waits-for-the-judge.md) | A game also waits for a judge worker to be up | Accepted (amended by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)) |
-| [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) | The judge runs on a 16 vCPU Fargate task that starts on demand | Accepted |
+| [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) | The judge runs on a 16 vCPU Fargate task that starts on demand | Accepted (amended by [0041](0041-judge-worker-runs-one-background-job-at-a-time.md)) |
 | [0039](0039-texts-prepared-when-a-question-is-saved.md) | A question's texts are prepared when it is saved, and a backfill prepares the rest | Accepted (amended by [0040](0040-backfill-marker-written-when-every-question-was-tried.md)) |
 | [0040](0040-backfill-marker-written-when-every-question-was-tried.md) | The backfill marker is written once every question was tried | Accepted |
+| [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) | The judge worker runs one background job at a time, and keeps the judge prompt's slot | Accepted |
