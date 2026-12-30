@@ -333,8 +333,9 @@ deploys don't lose them. Logins end with every deploy and every Fargate Spot rep
 `.github/workflows/smoke.yml` runs [`scripts/smoke.sh`](scripts/smoke.sh) against test after every deploy and on
 demand ([ADR 0029](docs/adr/0029-smoke-test-in-github-actions.md),
 [0045](docs/adr/0045-smoke-test-only-after-deploys-and-on-demand.md)): never on a schedule, since every run starts the
-judge. It checks the status, a round of questions, a text verdict, speech and a spoken answer, each within a time limit, and keeps one issue
-labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from step 5):
+judge. It checks the status, a round of questions, a text verdict, speech and a spoken answer, each within a time
+limit, and keeps one issue labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from
+step 5):
 
 ```sh
 gh variable set TEST_URL --body "https://<distribution domain>"
