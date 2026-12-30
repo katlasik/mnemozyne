@@ -330,6 +330,8 @@ pub struct Worker {
     pub name: &'static str,
     pub stt: Option<Box<dyn SpeechToText>>,
     pub judge: Option<Box<dyn Judge>>,
+    /// Answers the background jobs instead of `judge` when set (ADR 0042).
+    pub background_judge: Option<Box<dyn Judge>>,
     /// Replies go only to queues whose name starts with this, the environment's reply prefix (ADR 0004).
     pub reply_prefix: String,
     /// How many jobs other than background jobs it answers at once (ADR 0026).
@@ -502,8 +504,9 @@ impl Worker {
                 let stt = self.stt.as_ref().context("this worker does not transcribe")?;
                 stt.transcribe(decode_audio(&audio)?, hint).await
             }
-            Task::Complete { purpose, prompt, schema, max_tokens, .. } => {
-                let judge = self.judge.as_ref().context("this worker does not judge")?;
+            Task::Complete { purpose, prompt, schema, max_tokens, background } => {
+                let background_judge = self.background_judge.as_ref().filter(|_| background);
+                let judge = background_judge.or(self.judge.as_ref()).context("this worker does not judge")?;
                 judge.complete(purpose, prompt, schema, max_tokens).await
             }
             Task::WarmUp => Ok(String::new()),
@@ -636,7 +639,8 @@ mod tests {
 
     fn echo_worker() -> Worker {
         let judge: Option<Box<dyn Judge>> = Some(Box::new(EchoJudge));
-        Worker { name: "judge", stt: None, judge, reply_prefix: PREFIX.into(), jobs_at_once: 1 }
+        let reply_prefix = PREFIX.into();
+        Worker { name: "judge", stt: None, judge, background_judge: None, reply_prefix, jobs_at_once: 1 }
     }
 
     /// A server side and one worker with `worker`'s services, sharing in-memory queues.
@@ -733,7 +737,7 @@ mod tests {
         }
     }
 
-    /// Sends a `background` job with `prompt` after `delay`, so the jobs reach the worker in a known order.
+    /// Sends a speech job with `prompt` through `judge` after `delay`, so the jobs reach the worker in a known order.
     async fn complete_after(judge: &QueuedJudge, delay: u64, prompt: &str) -> anyhow::Result<String> {
         tokio::time::sleep(Duration::from_millis(delay)).await;
         judge.complete(Purpose::Speech, prompt.into(), serde_json::json!({}), MAX_TOKENS).await
@@ -754,6 +758,30 @@ mod tests {
                 assert_eq!(reply.expect("the verdict waited behind the background job").unwrap(), "quick")
             }
         }
+    }
+
+    /// Answers every prompt with "background".
+    struct BackgroundJudge;
+
+    impl Judge for BackgroundJudge {
+        fn complete(&self, _: Purpose, _: String, _: serde_json::Value, _: u32)
+            -> BoxFuture<'_, anyhow::Result<String>> {
+            Box::pin(async { Ok("background".to_string()) })
+        }
+
+        fn model(&self) -> &str {
+            "background"
+        }
+    }
+
+    #[tokio::test]
+    async fn background_jobs_go_to_the_background_judge_and_the_others_to_the_judge() {
+        let background_judge: Option<Box<dyn Judge>> = Some(Box::new(BackgroundJudge));
+        let dispatcher = start(Worker { background_judge, ..echo_worker() }, JOB_TIMEOUT);
+        let background = queued_judge(dispatcher.clone(), None, true);
+        let foreground = queued_judge(dispatcher, None, false);
+        assert_eq!(complete_after(&background, 0, "p").await.unwrap(), "background");
+        assert_eq!(complete_after(&foreground, 0, "p").await.unwrap(), "p");
     }
 
     #[tokio::test]

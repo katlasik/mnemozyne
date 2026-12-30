@@ -88,8 +88,8 @@ pub const ADMIN_MAX_TOKENS: u32 = 1024;
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Jobs other than background jobs the judge worker answers at once (ADR 0026), next to one background job (ADR 0041),
-/// so a verdict always finds a free slot instead of waiting behind a speech rewrite. With the judge prompt read again
-/// after a suggestion (`KeepsJudgePrompt`), within Ollama's OLLAMA_NUM_PARALLEL (Dockerfile).
+/// so a verdict always finds a free slot instead of waiting behind a speech rewrite. Together they fill Ollama's
+/// OLLAMA_NUM_PARALLEL (Dockerfile); the judge prompt read again after a job (`KeepsJudgePrompt`) may wait for one.
 const JUDGE_JOBS_AT_ONCE: usize = 2;
 /// The Whisper worker transcribes one recording at a time (its model is behind a lock), leaving the rest to others.
 const WHISPER_JOBS_AT_ONCE: usize = 1;
@@ -439,27 +439,30 @@ async fn work(config: Config) -> anyhow::Result<()> {
     if config.mode == Mode::WhisperWorker {
         let stt = local_whisper(&config.whisper_model, config.whisper_beam)?;
         let jobs_at_once = WHISPER_JOBS_AT_ONCE;
-        let worker = Worker { name: "whisper", stt: Some(Box::new(stt)), judge: None, reply_prefix, jobs_at_once };
+        let (name, stt, judge, background_judge) = ("whisper", Some(Box::new(stt) as _), None, None);
+        let worker = Worker { name, stt, judge, background_judge, reply_prefix, jobs_at_once };
         return serve(worker, queues.whisper_jobs).await;
     }
-    let llm = Arc::new(HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone()));
+    let http = http_client(WORKER_LLM_TIMEOUT)?;
+    let llm = Arc::new(HttpLlm::new(http.clone(), config.llm.clone()));
     wait_for_llm(llm.as_ref(), Purpose::Verdict).await;
-    let warm_up_judge = HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm);
+    let warm_up_judge = HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm.clone());
     warm_up_prompts(&warm_up_judge, &[Purpose::Fact, Purpose::Speech]).await;
-    let judge = KeepsJudgePrompt { llm, reading: Arc::default() };
+    let background_judge: Option<Box<dyn Judge>> = Some(Box::new(HttpLlm::new(http, config.llm)));
+    let judge: Option<Box<dyn Judge>> = Some(Box::new(KeepsJudgePrompt { llm, reading: Arc::default() }));
     let jobs_at_once = JUDGE_JOBS_AT_ONCE;
-    let worker = Worker { name: "judge", stt: None, judge: Some(Box::new(judge)), reply_prefix, jobs_at_once };
+    let worker = Worker { name: "judge", stt: None, judge, background_judge, reply_prefix, jobs_at_once };
     serve(worker, queues.judge_jobs).await
 }
 
-/// The judge worker's LLM (ADR 0041). After a job whose prompt the worker didn't read at start (the questions page's
-/// suggestions), it reads the judge prompt again in the background. llama.cpp gives a prompt that shares nothing with
-/// what its slots hold the least recently used free slot: read again, the judge prompt's slot is newer than the one
-/// the suggestion took, so the next suggestion takes that one and not the judge prompt's, and a judge prompt a
-/// suggestion did push out is back before the next verdict.
+/// The judge worker's LLM for the jobs other than background jobs (ADR 0042). After each one that isn't a verdict (a
+/// correct-answer sentence, the questions page's suggestions), it reads the judge prompt again in the background.
+/// llama.cpp gives a prompt whose own slot is busy, or that shares nothing with what its slots hold, the least recently
+/// used free slot, which can be the judge prompt's: read again, the judge prompt's slot is newer than the others, so
+/// the next such prompt takes another one, and a judge prompt that was pushed out is back before the next verdict.
 struct KeepsJudgePrompt {
     llm: Arc<dyn Judge>,
-    /// Set while the judge prompt is read again, so a burst of suggestions reads it once.
+    /// Set while the judge prompt is read again, so a burst of jobs reads it once.
     reading: Arc<AtomicBool>,
 }
 
@@ -468,8 +471,7 @@ impl Judge for KeepsJudgePrompt {
         -> services::BoxFuture<'_, anyhow::Result<String>> {
         Box::pin(async move {
             let reply = self.llm.complete(purpose, prompt, schema, max_tokens).await;
-            let read_at_start = matches!(purpose, Purpose::Verdict | Purpose::Fact | Purpose::Speech);
-            if !read_at_start && !self.reading.swap(true, Ordering::Relaxed) {
+            if purpose != Purpose::Verdict && !self.reading.swap(true, Ordering::Relaxed) {
                 let (llm, reading) = (self.llm.clone(), self.reading.clone());
                 tokio::spawn(async move {
                     let started = Instant::now();
@@ -1460,21 +1462,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_judge_prompt_is_read_again_after_a_suggestion_but_not_after_a_game_prompt() {
+    async fn the_judge_prompt_is_read_again_after_a_job_other_than_a_verdict() {
         let llm = Arc::new(RecordingJudge::default());
         let judge = KeepsJudgePrompt { llm: llm.clone(), reading: Arc::default() };
-        for purpose in [Purpose::Verdict, Purpose::Fact, Purpose::Speech, Purpose::Tags] {
-            judge.complete(purpose, String::new(), serde_json::json!({}), 1).await.unwrap();
-        }
+        judge.complete(Purpose::Verdict, String::new(), serde_json::json!({}), 1).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(*llm.0.lock().unwrap(), [Purpose::Verdict], "the judge prompt was read again after a verdict");
+        judge.complete(Purpose::Fact, String::new(), serde_json::json!({}), 1).await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
-            while judge.reading.load(Ordering::Relaxed) || llm.0.lock().unwrap().len() < 5 {
+            while judge.reading.load(Ordering::Relaxed) || llm.0.lock().unwrap().len() < 3 {
                 tokio::task::yield_now().await;
             }
         })
         .await
         .expect("the judge prompt was not read again");
-        let expected = [Purpose::Verdict, Purpose::Fact, Purpose::Speech, Purpose::Tags, Purpose::Verdict];
-        assert_eq!(*llm.0.lock().unwrap(), expected);
+        assert_eq!(*llm.0.lock().unwrap(), [Purpose::Verdict, Purpose::Fact, Purpose::Verdict]);
     }
 
     #[tokio::test]
