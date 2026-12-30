@@ -3,6 +3,7 @@
 
 import { useTranslation } from "react-i18next";
 
+import { shownQuestion } from "../questionText";
 import { dotState, type AnswerRecord, type DotState } from "./engine";
 
 /** The light of a judged question shows its mark instead of its number (the aria-label says it in words). */
@@ -59,7 +60,7 @@ export function AnswerReview({
   return (
     <div className="review">
       <div className="progress">{t("game.review.heading", { number: index + 1 })}</div>
-      <h2 className="review-question">{answer.question}</h2>
+      <h2 className="review-question">{shownQuestion(answer.question)}</h2>
       {result ? (
         <>
           <p className={`verdict ${result.correct ? "good" : "bad"}`}>

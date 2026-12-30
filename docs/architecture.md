@@ -126,8 +126,10 @@ flowchart LR
    and on `POST /api/admin/questions/prepare` ([0039](adr/0039-texts-prepared-when-a-question-is-saved.md),
    [0040](adr/0040-backfill-marker-written-when-every-question-was-tried.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
-   audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
-   is queued for the next time.
+   audio. A question may carry pronunciation hints (`Carmen /ˈkarmɛ̃n/`): the spoken form follows them, and the
+   screen shows the question without them ([0045](adr/0045-pronunciation-hints-in-the-question-text.md)). It never
+   waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form is queued for the
+   next time.
 4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
    [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
    reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).

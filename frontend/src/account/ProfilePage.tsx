@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate } from "react-router-dom";
 
 import { Header } from "../Header";
+import { shownQuestion } from "../questionText";
 import { AccountSettings } from "./AccountSettings";
 import { fetchGame, fetchProfile, HttpError, type GameDetails, type GameSummary, type Profile } from "./api";
 import { useSession } from "./session";
@@ -115,7 +116,7 @@ function GameRow({ game }: { game: GameSummary }) {
             <li key={i}>
               <div className="q">
                 <span className={`mark ${a.correct ? "good" : "bad"}`}>{a.correct ? "✓" : "✗"}</span>
-                {a.question}
+                {shownQuestion(a.question)}
               </div>
               <div className="given">{t("profile.heard", { answer: a.transcript || t("game.noAnswer") })}</div>
               {!a.correct && <div className="expected">{t("game.correctAnswer", { answer: a.expected })}</div>}

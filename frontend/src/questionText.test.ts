@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+
+import { shownQuestion } from "./questionText";
+
+describe("shownQuestion", () => {
+  it("drops an IPA hint and the space before it", () => {
+    expect(shownQuestion("Opera Carmen /ˈkarmɛ̃n/ została skomponowana przez jakiego kompozytora?")).toBe(
+      "Opera Carmen została skomponowana przez jakiego kompozytora?",
+    );
+  });
+
+  it("drops a hint in Polish letters, also before punctuation and at the end", () => {
+    expect(shownQuestion("Kto napisał Fausta, Goethe /Gete/?")).toBe("Kto napisał Fausta, Goethe?");
+    expect(shownQuestion("Gdzie leży Worcester /ˈwʊstə/")).toBe("Gdzie leży Worcester");
+  });
+
+  it("drops every hint, also one with spaces inside", () => {
+    expect(shownQuestion("Czy The Beatles /ðə ˈbiːtəlz/ grali w Worcesterze /ˈwʊstə/?")).toBe(
+      "Czy The Beatles grali w Worcesterze?",
+    );
+  });
+
+  it("leaves slashes that aren't hints alone", () => {
+    for (const text of ["Ile to 100 km/h w m/s?", "Ile to 1 / 2 + 1 / 4?", "Czy i/lub to spójnik?", "Co to /etc?"]) {
+      expect(shownQuestion(text)).toBe(text);
+    }
+  });
+
+  it("leaves a question without hints unchanged", () => {
+    expect(shownQuestion("Kto napisał Pana Tadeusza?")).toBe("Kto napisał Pana Tadeusza?");
+  });
+});

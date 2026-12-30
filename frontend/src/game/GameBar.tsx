@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { shownQuestion } from "../questionText";
 import type { Game, GameState } from "./engine";
 import { rms, WHISPER_RATE } from "./mic";
 
@@ -81,7 +82,7 @@ export function GameBar({
             void send();
           }}
         >
-          <div className="muted">{t("report.about", { question: last.question })}</div>
+          <div className="muted">{t("report.about", { question: shownQuestion(last.question) })}</div>
           <textarea
             autoFocus
             rows={3}

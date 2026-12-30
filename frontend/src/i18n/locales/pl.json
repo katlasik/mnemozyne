@@ -285,6 +285,7 @@
       "answer": "Odpowiedź",
       "tags": "Tagi",
       "removeTag": "Usuń tag {{tag}}",
+      "pronunciationHint": "Wymowę obcego słowa podaj zaraz po nim między ukośnikami, w IPA albo polskimi literami: „Opera Carmen /ˈkarmɛ̃n/ została skomponowana przez…”. Gracze nie widzą wskazówki, a lektor czyta słowo tak, jak ona podaje.",
       "save": "Zapisz",
       "cancel": "Anuluj"
     },
