@@ -8,8 +8,8 @@
 ## Context
 
 [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) gave Ollama a 4th llama.cpp slot
-(`OLLAMA_NUM_PARALLEL=4`) for the questions page's suggestions. On test, the worker's warm-up then took 172 s and
-171 s+ (10:24 and 10:39 on 2026-12-30) instead of 57 s (08:34 and 09:39) on the same 16 vCPU task. Ollama started
+(`OLLAMA_NUM_PARALLEL=4`) for the questions page's suggestions. On test, the worker's warm-up then took 172 s (10:24
+on 2026-12-30, and the 10:39 task was as slow) instead of 57 s (08:34 and 09:39) on the same 16 vCPU task. Ollama started
 llama-server with the same arguments except `-c 32768 -np 4` instead of `-c 24576 -np 3`. No job ran during the
 warm-up. Reading the speech prompt (~4740 tokens) took 2 min 40 s instead of 53 s, and each 1024-token chunk took
 longer than the one before:
