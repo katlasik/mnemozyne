@@ -455,7 +455,7 @@ async fn work(config: Config) -> anyhow::Result<()> {
     serve(worker, queues.judge_jobs).await
 }
 
-/// The judge worker's LLM for the jobs other than background jobs (ADR 0042). After each one that isn't a verdict (a
+/// The judge worker's LLM for the jobs other than background jobs (ADR 0043). After each one that isn't a verdict (a
 /// correct-answer sentence, the questions page's suggestions), it reads the judge prompt again in the background.
 /// llama.cpp gives a prompt whose own slot is busy, or that shares nothing with what its slots hold, the least recently
 /// used free slot, which can be the judge prompt's: read again, the judge prompt's slot is newer than the others, so
