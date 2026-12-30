@@ -251,8 +251,8 @@ pub async fn task_id(http: &reqwest::Client, metadata_url: &str) -> anyhow::Resu
     Ok(queue_name(&metadata.task_arn).to_string())
 }
 
-/// How long a warm-up waits for its reply: long enough for a GPU judge instance to launch and load its model
-/// (ADR 0036), so a cold start sends one warm-up, not one every `JOB_TIMEOUT`.
+/// How long a warm-up waits for its reply: long enough for a stopped judge's Fargate task to start, pull its image and
+/// load its model (ADR 0038), so a cold start sends one warm-up, not one every `JOB_TIMEOUT`.
 const WARM_UP_TIMEOUT: Duration = Duration::from_secs(8 * 60);
 /// A queue whose warm-up was answered this recently still has a worker: it is shorter than the 15 minutes without a
 /// job after which the idle alarm stops the workers (ADR 0004).
@@ -307,7 +307,7 @@ impl WarmUp {
 
 /// Takes jobs from a queue and answers them with what it was given; a job it has nothing for gets an error reply.
 pub struct Worker {
-    /// Which worker this is (`whisper`, `judge`, `prepare`), the dimension of its job metrics (ADR 0027).
+    /// Which worker this is (`whisper`, `judge`), the dimension of its job metrics (ADR 0027).
     pub name: &'static str,
     pub stt: Option<Box<dyn SpeechToText>>,
     pub judge: Option<Box<dyn Judge>>,

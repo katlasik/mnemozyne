@@ -44,9 +44,6 @@ pub enum Mode {
     WhisperWorker,
     /// Judges the jobs on JUDGE_JOBS_URL with OLLAMA_URL or the hosted API (`WORKER=judge`).
     JudgeWorker,
-    /// Answers the background jobs on PREPARE_JOBS_URL (spoken text made before the game) like the judge worker, with
-    /// its own LLM (`WORKER=prepare`, ADR 0030).
-    PrepareWorker,
 }
 
 /// The SQS queues of ADR 0004, by URL. On one machine none is set and requests stay in the process.
@@ -56,9 +53,6 @@ pub struct Queues {
     pub whisper_jobs: Option<String>,
     /// Set on the server: judge through judge workers instead of calling the LLM. Read by the judge worker.
     pub judge_jobs: Option<String>,
-    /// Set on the server: the background jobs (`prepare`) go to prepare workers, so they don't share the judge workers'
-    /// LLM with verdicts (ADR 0030); unset, they go to JUDGE_JOBS_URL. Read by the prepare worker.
-    pub prepare_jobs: Option<String>,
     /// The environment (`test`), which names the reply queues: each server creates its own, and workers reply only
     /// to queues with the environment's prefix. Required with either job queue on the server, and on the workers.
     pub env: Option<String>,
@@ -66,7 +60,7 @@ pub struct Queues {
 
 impl Queues {
     fn any(&self) -> bool {
-        self.whisper_jobs.is_some() || self.judge_jobs.is_some() || self.prepare_jobs.is_some() || self.env.is_some()
+        self.whisper_jobs.is_some() || self.judge_jobs.is_some() || self.env.is_some()
     }
 
     /// The start of every reply queue name in the environment (ADR 0004).
@@ -132,8 +126,6 @@ struct RawConfig {
     whisper_jobs_url: Option<String>,
     #[env("JUDGE_JOBS_URL")]
     judge_jobs_url: Option<String>,
-    #[env("PREPARE_JOBS_URL")]
-    prepare_jobs_url: Option<String>,
     #[env("DEPLOY_ENV")]
     deploy_env: Option<String>,
     /// Set by ECS in every container; the task id names the server's reply queue.
@@ -222,8 +214,7 @@ impl Config {
             None => Mode::Server,
             Some("whisper") => Mode::WhisperWorker,
             Some("judge") => Mode::JudgeWorker,
-            Some("prepare") => Mode::PrepareWorker,
-            Some(other) => bail!("WORKER must be whisper, judge, prepare or unset, not {other:?}"),
+            Some(other) => bail!("WORKER must be whisper, judge or unset, not {other:?}"),
         };
         let log_format = match non_empty(raw.log_format).as_deref() {
             None | Some("text") => LogFormat::Text,
@@ -233,7 +224,6 @@ impl Config {
         let queues = Queues {
             whisper_jobs: non_empty(raw.whisper_jobs_url),
             judge_jobs: non_empty(raw.judge_jobs_url),
-            prepare_jobs: non_empty(raw.prepare_jobs_url),
             env: non_empty(raw.deploy_env),
         };
         if queues.any() && !aws {
@@ -267,16 +257,11 @@ impl Config {
         let job_queue = queues.whisper_jobs.is_some() || queues.judge_jobs.is_some();
         match mode {
             Mode::Server if job_queue && queues.env.is_none() => bail!("a job queue is set, so DEPLOY_ENV must be too"),
-            // background jobs are judge jobs on a queue of their own
-            Mode::Server if queues.prepare_jobs.is_some() && queues.judge_jobs.is_none() => {
-                bail!("PREPARE_JOBS_URL is set, so JUDGE_JOBS_URL must be too")
-            }
-            Mode::WhisperWorker | Mode::JudgeWorker | Mode::PrepareWorker if queues.env.is_none() => {
+            Mode::WhisperWorker | Mode::JudgeWorker if queues.env.is_none() => {
                 bail!("a worker needs DEPLOY_ENV")
             }
             Mode::WhisperWorker if queues.whisper_jobs.is_none() => bail!("WORKER=whisper needs WHISPER_JOBS_URL"),
             Mode::JudgeWorker if queues.judge_jobs.is_none() => bail!("WORKER=judge needs JUDGE_JOBS_URL"),
-            Mode::PrepareWorker if queues.prepare_jobs.is_none() => bail!("WORKER=prepare needs PREPARE_JOBS_URL"),
             _ => {}
         }
         let llm = match non_empty(raw.llm_api_url) {
@@ -510,27 +495,6 @@ mod tests {
     #[env_vars(WORKER = "judge", WHISPER_JOBS_URL = "https://sqs/w", DEPLOY_ENV = "test")]
     fn worker_needs_its_job_queue() {
         assert!(load_built(true).unwrap_err().to_string().contains("JUDGE_JOBS_URL"));
-    }
-
-    #[test]
-    #[env_vars(WORKER = "prepare", JUDGE_JOBS_URL = "https://sqs/j", DEPLOY_ENV = "test")]
-    fn prepare_worker_needs_its_own_job_queue() {
-        assert!(load_built(true).unwrap_err().to_string().contains("PREPARE_JOBS_URL"));
-    }
-
-    #[test]
-    #[env_vars(WORKER = "prepare", PREPARE_JOBS_URL = "https://sqs/p", DEPLOY_ENV = "test")]
-    fn prepare_worker_reads_the_prepare_queue() {
-        let c = load_built(true).unwrap();
-        assert_eq!(c.mode, Mode::PrepareWorker);
-        assert_eq!(c.queues.prepare_jobs.as_deref(), Some("https://sqs/p"));
-    }
-
-    #[test]
-    #[env_vars(WORKER = "", PREPARE_JOBS_URL = "https://sqs/p", DEPLOY_ENV = "test")]
-    fn server_with_a_prepare_queue_needs_the_judge_queue() {
-        assert!(load_built(true).unwrap_err().to_string().contains("JUDGE_JOBS_URL"));
-        assert!(load_built(false).unwrap_err().to_string().contains("aws feature"));
     }
 
     #[test]

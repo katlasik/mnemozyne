@@ -1,8 +1,7 @@
 name: Build images
 
 # Builds the images on every merge to main, and on demand, and pushes them to ECR tagged with the commit sha (ADR 0003,
-# architecture.md "Build and deploy"): four linux/arm64 ones, and the judge again for linux/amd64 as judge-gpu, for
-# the GPU instance (ADR 0036). Skipped until the AWS_ROLE_GITHUB_BUILD variable exists.
+# architecture.md "Build and deploy"), all for linux/arm64. Skipped until the AWS_ROLE_GITHUB_BUILD variable exists.
 on:
   push:
     branches: [main]
@@ -20,22 +19,22 @@ jobs:
   image:
     # github-build trusts only runs on main (infra/shared/github_roles.tf), so a dispatch on another branch can't push
     if: vars.AWS_ROLE_GITHUB_BUILD != '' && github.ref == 'refs/heads/main'
-    # native runners for each platform, no emulation
-    runs-on: ${{ matrix.platform == 'linux/amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    # a native runner, no emulation
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        # cache: the Actions cache scope the Rust build is read from (empty: none). The judges share app's Rust build
-        # instead of caching their own layers, which would put the model in the cache (10 GB for the whole
-        # repository); judge-gpu has no cached build for amd64 and compiles it each time.
+        # cache: the Actions cache scope the Rust build is read from. The judge shares app's Rust build instead of
+        # caching its own layers, which would put the model in the cache (10 GB for the whole repository).
         include:
-          - { name: app, context: ., target: app, platform: linux/arm64, cache: app }
-          - { name: whisper, context: ., target: whisper, platform: linux/arm64, cache: whisper }
-          - { name: judge, context: ., target: judge, platform: linux/arm64, cache: app }
-          - { name: judge-gpu, context: ., target: judge, platform: linux/amd64, cache: '' }
-          - { name: piper, context: piper, target: '', platform: linux/arm64, cache: piper }
+          - { name: app, context: ., target: app, cache: app }
+          - { name: whisper, context: ., target: whisper, cache: whisper }
+          - { name: judge, context: ., target: judge, cache: app }
+          - { name: piper, context: piper, target: '', cache: piper }
     env:
+      # ECS runs every task on Fargate's ARM (ADR 0003)
+      PLATFORM: linux/arm64
       REGISTRY: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
       REPOSITORY: mnemozyne/${{ matrix.name }}
     steps:
@@ -55,8 +54,7 @@ jobs:
       - name: Log in to ECR
         if: steps.existing.outputs.pushed == 'false'
         run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
-      # The judge images hold Ollama and the 5 GB model (and on amd64 Ollama's CUDA libraries) and are built,
-      # exported and pushed on the runner's disk
+      # The judge image holds Ollama and the 5 GB model and is built, exported and pushed on the runner's disk
       - name: Free disk space
         if: steps.existing.outputs.pushed == 'false' && matrix.target == 'judge'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache && df -h /
@@ -70,11 +68,11 @@ jobs:
         with:
           context: ${{ matrix.context }}
           target: ${{ matrix.target }}
-          platforms: ${{ matrix.platform }}
+          platforms: ${{ env.PLATFORM }}
           tags: ${{ env.REGISTRY }}/${{ env.REPOSITORY }}:${{ github.sha }}
           # One plain image per push: ECR's lifecycle policy counts every image, attestations included
           provenance: false
           sbom: false
           outputs: type=image,push=true,rewrite-timestamp=true
-          cache-from: ${{ matrix.cache != '' && format('type=gha,scope={0}', matrix.cache) || '' }}
+          cache-from: type=gha,scope=${{ matrix.cache }}
           cache-to: ${{ matrix.target != 'judge' && format('type=gha,mode=max,scope={0}', matrix.name) || '' }}

@@ -1,9 +1,8 @@
 # syntax=docker/dockerfile:1
-# The server images for AWS (ADR 0003, architecture.md "Build and deploy"), one target each, built for linux/arm64
-# (judge also for linux/amd64, for the GPU instance, ADR 0036):
+# The server images for AWS (ADR 0003, architecture.md "Build and deploy"), one target each, built for linux/arm64:
 #   app      the game server, API only: CloudFront serves the frontend (ADR 0011)
 #   whisper  the Whisper worker, with the Whisper model
-#   judge    the judge and prepare workers: Ollama and Bielik 4.5B in the image (ADR 0017, 0030)
+#   judge    the judge worker: Ollama and Bielik 4.5B in the image (ADR 0017)
 # Build from the repo root: docker build --platform linux/arm64 --target <name> -t mnemozyne-<name> .
 
 FROM rust:1-bookworm AS backend
@@ -33,9 +32,8 @@ CMD ["mnemozyne"]
 FROM ollama/ollama:0.40.25 AS judge
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 # Ollama listens only inside the task; the model stays loaded between jobs until the task stops. Each of the 3 slots
-# keeps what it has read of a prompt, so the prompts a worker serves (judge and fact, or fact and speech for the
-# prepare worker, ADR 0030) each keep their processed instructions (the worker reads them once at start) instead of
-# evicting each other's
+# keeps what it has read of a prompt, so the judge, fact and speech prompts each keep their processed instructions
+# (the worker reads every prompt once at start) instead of evicting each other's
 ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=3
 # the local default OLLAMA_MODEL (backend/src/config.rs), pulled before the binary is copied so pushes where only the
 # code changed reuse its layer (ADR 0017)
@@ -48,7 +46,7 @@ ENV WORKER=judge OLLAMA_MODEL=$OLLAMA_MODEL
 # the worker is the main process and gets the SIGTERM; it takes jobs only once Ollama has loaded the model. Ollama
 # starts its llama.cpp server at trace verbosity whatever OLLAMA_DEBUG says, and passes on its slot and cache lines
 # (over 1,000 in one game), so only Ollama's own lines (`time=…`), request lines (`[GIN]`) and per job the slot it took
-# and how much of the prompt was cached reach the log (ADR 0027, 0030)
+# and how much of the prompt was cached reach the log (ADR 0027)
 ENTRYPOINT ["/bin/sh", "-c", "ollama serve 2>&1 | grep --line-buffered -E '^(time=|\\[GIN\\])|selected slot|cached n_tokens' & exec mnemozyne"]
 CMD []
 

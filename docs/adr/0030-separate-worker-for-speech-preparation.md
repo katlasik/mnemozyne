@@ -1,6 +1,6 @@
 # 0030. A separate worker prepares spoken text; the judge worker only judges
 
-- Status: Accepted
+- Status: Superseded by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)
 - Date: 2026-12-27
 - Discussion: https://github.com/katlasik/mnemozyne/issues/95
 - Refines: [0022](0022-speech-text-prepared-before-the-game.md), [0026](0026-judge-worker-answers-two-jobs-at-once.md)
