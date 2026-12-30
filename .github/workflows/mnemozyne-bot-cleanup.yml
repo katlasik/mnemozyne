@@ -7,8 +7,8 @@ name: mnemozyne-bot cleanup
 on:
   issues:
     types: [closed]
-  # pull_request_target so it can also edit labels on PRs from forks; it never checks out the PR's code
-  pull_request_target:
+  # PRs from forks get a read-only token here, so their labels are left for the manual sweep
+  pull_request:
     types: [closed]
   workflow_dispatch:
 
