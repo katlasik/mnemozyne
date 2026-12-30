@@ -1,6 +1,6 @@
 # 0042. The judge worker keeps 3 llama.cpp slots and reads the judge prompt again after every other foreground job
 
-- Status: Accepted
+- Status: Superseded by [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md)
 - Date: 2026-12-30
 - Discussion: https://github.com/katlasik/mnemozyne/issues/122
 - Amends: [0041](0041-judge-worker-runs-one-background-job-at-a-time.md)
