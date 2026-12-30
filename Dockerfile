@@ -33,8 +33,7 @@ FROM ollama/ollama:0.40.25 AS judge
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 # Ollama listens only inside the task; the model stays loaded between jobs until the task stops. Each of the 3 slots
 # keeps what it has read of a prompt, so the judge, fact and speech prompts each keep their processed instructions
-# (the worker reads every prompt once at start) instead of evicting each other's. A 4th slot made reading a prompt up
-# to 3 times slower (ADR 0042)
+# (the worker reads every prompt once at start) instead of evicting each other's (ADR 0043)
 ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=3
 # the local default OLLAMA_MODEL (backend/src/config.rs), pulled before the binary is copied so pushes where only the
 # code changed reuse its layer (ADR 0017)
@@ -47,8 +46,9 @@ ENV WORKER=judge OLLAMA_MODEL=$OLLAMA_MODEL
 # the worker is the main process and gets the SIGTERM; it takes jobs only once Ollama has loaded the model. Ollama
 # starts its llama.cpp server at trace verbosity whatever OLLAMA_DEBUG says, and passes on its slot and cache lines
 # (over 1,000 in one game), so only Ollama's own lines (`time=…`), request lines (`[GIN]`) and per job the slot it took
-# and how much of the prompt was cached reach the log (ADR 0027)
-ENTRYPOINT ["/bin/sh", "-c", "ollama serve 2>&1 | grep --line-buffered -E '^(time=|\\[GIN\\])|selected slot|cached n_tokens' & exec mnemozyne"]
+# and how much of the prompt was cached reach the log (ADR 0027). First it logs the host's CPU: Fargate's Graviton
+# hosts differ, and prefill is much slower on some of them (ADR 0043)
+ENTRYPOINT ["/bin/sh", "-c", "grep -m2 -E '^(Features|CPU part)' /proc/cpuinfo; lscpu | grep -E '^(Vendor ID|Model name)'; ollama serve 2>&1 | grep --line-buffered -E '^(time=|\\[GIN\\])|selected slot|cached n_tokens' & exec mnemozyne"]
 CMD []
 
 # last, so a plain `docker build .` builds the app
