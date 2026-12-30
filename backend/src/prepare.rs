@@ -165,9 +165,9 @@ impl Preparer {
     }
 
     /// Queues `questions` behind everything else, in place of an earlier backfill's that are still waiting, and
-    /// resolves once all of them are prepared: `true` when the LLM could prepare every one. One whose texts are in the
-    /// cache only costs cache reads.
-    pub async fn backfill(&self, questions: Vec<Question>) -> bool {
+    /// resolves once all of them were tried, with how many the LLM could not prepare. One whose texts are in the cache
+    /// only costs cache reads.
+    pub async fn backfill(&self, questions: Vec<Question>) -> usize {
         let mut left = self.backlog_left.subscribe();
         {
             let mut queue = self.lock();
@@ -178,7 +178,7 @@ impl Preparer {
         self.added.notify_one();
         // the sender lives in `self`
         let _ = left.wait_for(|n| *n == 0).await;
-        self.backlog_failed.load(Ordering::Relaxed) == 0
+        self.backlog_failed.load(Ordering::Relaxed)
     }
 
     /// The next text to prepare: what is waiting, else the backfill's next question not already known.
@@ -478,9 +478,9 @@ mod tests {
     }
 
 
-    /// Runs `preparer` until a backfill of `questions` is done; whether every one was prepared.
+    /// Runs `preparer` until a backfill of `questions` is done; how many could not be prepared.
     async fn backfill_all(preparer: &Preparer, judge: &dyn Judge, cache: &MemoryCache, questions: Vec<Question>)
-        -> bool {
+        -> usize {
         tokio::select! {
             _ = preparer.run(judge, cache) => unreachable!("run never returns"),
             done = tokio::time::timeout(Duration::from_secs(5), preparer.backfill(questions)) => done.expect("backfill"),
@@ -491,7 +491,7 @@ mod tests {
     async fn a_backfill_comes_after_the_queued_texts() {
         let (preparer, judge, cache) = (Preparer::default(), ScriptedJudge::default(), MemoryCache::default());
         preparer.add([Prep::Speech("Raz".into())]);
-        assert!(backfill_all(&preparer, &judge, &cache, vec![question("a"), question("b")]).await);
+        assert_eq!(backfill_all(&preparer, &judge, &cache, vec![question("a"), question("b")]).await, 0);
         let prompts = judge.0.lock().unwrap();
         let asked = |text: &str| prompts.iter().position(|p| p.contains(text)).unwrap_or_else(|| panic!("{text}"));
         assert_eq!(asked("Raz"), 0, "the queued text goes first");
@@ -502,16 +502,16 @@ mod tests {
     async fn a_backfill_asks_the_llm_only_for_what_is_not_cached() {
         let (preparer, judge, cache) = (Preparer::default(), ScriptedJudge::default(), MemoryCache::default());
         let questions = vec![question("a"), question("b")];
-        assert!(backfill_all(&preparer, &judge, &cache, questions.clone()).await);
+        assert_eq!(backfill_all(&preparer, &judge, &cache, questions.clone()).await, 0);
         let asked = judge.0.lock().unwrap().len();
-        assert!(backfill_all(&preparer, &judge, &cache, questions).await);
+        assert_eq!(backfill_all(&preparer, &judge, &cache, questions).await, 0);
         assert_eq!(judge.0.lock().unwrap().len(), asked);
     }
 
     #[tokio::test]
-    async fn a_backfill_reports_a_question_the_llm_cannot_prepare() {
+    async fn a_backfill_counts_the_questions_the_llm_cannot_prepare() {
         let (preparer, cache) = (Preparer::default(), MemoryCache::default());
-        assert!(!backfill_all(&preparer, &FailingJudge, &cache, vec![question("a")]).await);
-        assert!(backfill_all(&preparer, &FailingJudge, &cache, Vec::new()).await, "nothing to prepare");
+        assert_eq!(backfill_all(&preparer, &FailingJudge, &cache, vec![question("a"), question("b")]).await, 2);
+        assert_eq!(backfill_all(&preparer, &FailingJudge, &cache, Vec::new()).await, 0, "nothing to prepare");
     }
 }

@@ -122,8 +122,9 @@ flowchart LR
    ([0037](adr/0037-game-waits-for-the-judge.md), [0038](adr/0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)).
    Usually they are in the cache already: saving a question on the questions page queues its texts, and a backfill
    behind everything else prepares every question's texts missing from the cache, once when the app starts with a new
-   model or prompts, after an import, and on `POST /api/admin/questions/prepare`
-   ([0039](adr/0039-texts-prepared-when-a-question-is-saved.md)).
+   model or prompts (a question the LLM can't prepare doesn't make the next start backfill again), after an import,
+   and on `POST /api/admin/questions/prepare` ([0039](adr/0039-texts-prepared-when-a-question-is-saved.md),
+   [0040](adr/0040-backfill-marker-written-when-every-question-was-tried.md)).
 3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. It never waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form
    is queued for the next time.

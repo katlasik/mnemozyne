@@ -48,4 +48,5 @@ the git history.
 | [0036](0036-judge-on-a-spot-gpu-instance-that-stops-when-idle.md) | The judge runs on a Spot GPU instance that stops when idle | Superseded by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
 | [0037](0037-game-waits-for-the-judge.md) | A game also waits for a judge worker to be up | Accepted (amended by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)) |
 | [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) | The judge runs on a 16 vCPU Fargate task that starts on demand | Accepted |
-| [0039](0039-texts-prepared-when-a-question-is-saved.md) | A question's texts are prepared when it is saved, and a backfill prepares the rest | Accepted |
+| [0039](0039-texts-prepared-when-a-question-is-saved.md) | A question's texts are prepared when it is saved, and a backfill prepares the rest | Accepted (amended by [0040](0040-backfill-marker-written-when-every-question-was-tried.md)) |
+| [0040](0040-backfill-marker-written-when-every-question-was-tried.md) | The backfill marker is written once every question was tried | Accepted |
