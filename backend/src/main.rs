@@ -1014,7 +1014,9 @@ fn explanation(fact: &str, grade: Grade) -> String {
 
 /// Prepares the texts of every question that aren't in the text cache yet, behind every other text (ADR 0039).
 /// Unless `always`, only when this model and these prompts weren't backfilled before: the cache then holds the
-/// `backfill_marker`, written once every question was prepared.
+/// `backfill_marker`, written once every question was tried (ADR 0040). A question the LLM could not prepare is not
+/// tried again on the next start, which would only fail again and start the judge for it; it is prepared when picked
+/// or saved, or by a backfill by hand.
 async fn backfill(state: &AppState, always: bool) {
     let marker = backfill_marker(state.judge.model());
     if !always {
@@ -1029,8 +1031,9 @@ async fn backfill(state: &AppState, always: bool) {
         Err(e) => return tracing::error!("cannot read the questions to backfill: {e}"),
     };
     tracing::info!("backfill: preparing the uncached texts of {} questions", questions.len());
-    if !state.preparer.backfill(questions).await {
-        return tracing::warn!("backfill: some questions could not be prepared; they are prepared when picked");
+    match state.preparer.backfill(questions).await {
+        0 => {}
+        failed => tracing::warn!("backfill: {failed} questions could not be prepared; they are prepared when picked"),
     }
     match state.text_cache.put(&marker, BACKFILL_DONE.to_string()).await {
         Ok(()) => tracing::info!("backfill: done"),
