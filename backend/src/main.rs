@@ -87,8 +87,9 @@ pub const ADMIN_MAX_TOKENS: u32 = 1024;
 /// Limits for outgoing HTTP calls (LLM, Piper). Generous: a local Ollama may load its model on the first call.
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
-/// Jobs the judge worker answers at once (ADR 0026): the server sends at most one preparation job at a time, so a
-/// verdict always finds a free slot instead of waiting behind a speech rewrite. Within Ollama's OLLAMA_NUM_PARALLEL.
+/// Jobs other than background jobs the judge worker answers at once (ADR 0026), next to one background job (ADR 0041),
+/// so a verdict always finds a free slot instead of waiting behind a speech rewrite. With the judge prompt read again
+/// after a suggestion (`KeepsJudgePrompt`), within Ollama's OLLAMA_NUM_PARALLEL (Dockerfile).
 const JUDGE_JOBS_AT_ONCE: usize = 2;
 /// The Whisper worker transcribes one recording at a time (its model is behind a lock), leaving the rest to others.
 const WHISPER_JOBS_AT_ONCE: usize = 1;
@@ -441,13 +442,51 @@ async fn work(config: Config) -> anyhow::Result<()> {
         let worker = Worker { name: "whisper", stt: Some(Box::new(stt)), judge: None, reply_prefix, jobs_at_once };
         return serve(worker, queues.whisper_jobs).await;
     }
-    let judge = HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone());
-    wait_for_llm(&judge, Purpose::Verdict).await;
+    let llm = Arc::new(HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm.clone()));
+    wait_for_llm(llm.as_ref(), Purpose::Verdict).await;
     let warm_up_judge = HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm);
     warm_up_prompts(&warm_up_judge, &[Purpose::Fact, Purpose::Speech]).await;
+    let judge = KeepsJudgePrompt { llm, reading: Arc::default() };
     let jobs_at_once = JUDGE_JOBS_AT_ONCE;
     let worker = Worker { name: "judge", stt: None, judge: Some(Box::new(judge)), reply_prefix, jobs_at_once };
     serve(worker, queues.judge_jobs).await
+}
+
+/// The judge worker's LLM (ADR 0041). After a job whose prompt the worker didn't read at start (the questions page's
+/// suggestions), it reads the judge prompt again in the background. llama.cpp gives a prompt that shares nothing with
+/// what its slots hold the least recently used free slot: read again, the judge prompt's slot is newer than the one
+/// the suggestion took, so the next suggestion takes that one and not the judge prompt's, and a judge prompt a
+/// suggestion did push out is back before the next verdict.
+struct KeepsJudgePrompt {
+    llm: Arc<dyn Judge>,
+    /// Set while the judge prompt is read again, so a burst of suggestions reads it once.
+    reading: Arc<AtomicBool>,
+}
+
+impl Judge for KeepsJudgePrompt {
+    fn complete(&self, purpose: Purpose, prompt: String, schema: serde_json::Value, max_tokens: u32)
+        -> services::BoxFuture<'_, anyhow::Result<String>> {
+        Box::pin(async move {
+            let reply = self.llm.complete(purpose, prompt, schema, max_tokens).await;
+            let read_at_start = matches!(purpose, Purpose::Verdict | Purpose::Fact | Purpose::Speech);
+            if !read_at_start && !self.reading.swap(true, Ordering::Relaxed) {
+                let (llm, reading) = (self.llm.clone(), self.reading.clone());
+                tokio::spawn(async move {
+                    let started = Instant::now();
+                    match read_prompt(llm.as_ref(), Purpose::Verdict).await {
+                        Ok(()) => tracing::info!("judge prompt read again in {:?}", started.elapsed()),
+                        Err(e) => tracing::warn!("cannot read the judge prompt again: {e:#}"),
+                    }
+                    reading.store(false, Ordering::Relaxed);
+                });
+            }
+            reply
+        })
+    }
+
+    fn model(&self) -> &str {
+        self.llm.model()
+    }
 }
 
 /// Answers the jobs on `jobs` until SIGTERM, then finishes the ones in hand.
@@ -1402,6 +1441,40 @@ mod tests {
         fn model(&self) -> &str {
             "canned"
         }
+    }
+
+    /// Answers like the LLM would and records the purpose of each call.
+    #[derive(Default)]
+    struct RecordingJudge(std::sync::Mutex<Vec<Purpose>>);
+
+    impl Judge for RecordingJudge {
+        fn complete(&self, purpose: Purpose, _: String, _: serde_json::Value, _: u32)
+            -> services::BoxFuture<'_, anyhow::Result<String>> {
+            self.0.lock().unwrap().push(purpose);
+            Box::pin(async { Ok(r#"{"verdict": "correct", "sentence": "s", "names": [], "text": "t"}"#.to_string()) })
+        }
+
+        fn model(&self) -> &str {
+            "recording"
+        }
+    }
+
+    #[tokio::test]
+    async fn the_judge_prompt_is_read_again_after_a_suggestion_but_not_after_a_game_prompt() {
+        let llm = Arc::new(RecordingJudge::default());
+        let judge = KeepsJudgePrompt { llm: llm.clone(), reading: Arc::default() };
+        for purpose in [Purpose::Verdict, Purpose::Fact, Purpose::Speech, Purpose::Tags] {
+            judge.complete(purpose, String::new(), serde_json::json!({}), 1).await.unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while judge.reading.load(Ordering::Relaxed) || llm.0.lock().unwrap().len() < 5 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the judge prompt was not read again");
+        let expected = [Purpose::Verdict, Purpose::Fact, Purpose::Speech, Purpose::Tags, Purpose::Verdict];
+        assert_eq!(*llm.0.lock().unwrap(), expected);
     }
 
     #[tokio::test]
