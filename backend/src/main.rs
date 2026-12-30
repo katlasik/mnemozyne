@@ -304,11 +304,11 @@ async fn main() -> anyhow::Result<()> {
     let (judge, background_judge): (Box<dyn Judge>, Option<Box<dyn Judge>>) = match (queues.judge_jobs, &dispatcher) {
         (Some(jobs), Some(dispatcher)) => {
             let model = config.llm.model().to_string();
-            let queued = |jobs: &String, timeout| {
+            let queued = |timeout, background| {
                 let (dispatcher, jobs, model) = (dispatcher.clone(), jobs.clone(), model.clone());
-                QueuedJudge { dispatcher, jobs, model, timeout }
+                QueuedJudge { dispatcher, jobs, model, timeout, background }
             };
-            (Box::new(queued(&jobs, None)), Some(Box::new(queued(&jobs, Some(BACKGROUND_JOB_TIMEOUT)))))
+            (Box::new(queued(None, false)), Some(Box::new(queued(Some(BACKGROUND_JOB_TIMEOUT), true))))
         }
         _ => (Box::new(HttpLlm::new(http.clone(), config.llm)), None),
     };
