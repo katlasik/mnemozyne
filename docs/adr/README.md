@@ -50,4 +50,5 @@ the git history.
 | [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) | The judge runs on a 16 vCPU Fargate task that starts on demand | Accepted (amended by [0041](0041-judge-worker-runs-one-background-job-at-a-time.md)) |
 | [0039](0039-texts-prepared-when-a-question-is-saved.md) | A question's texts are prepared when it is saved, and a backfill prepares the rest | Accepted (amended by [0040](0040-backfill-marker-written-when-every-question-was-tried.md)) |
 | [0040](0040-backfill-marker-written-when-every-question-was-tried.md) | The backfill marker is written once every question was tried | Accepted |
-| [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) | The judge worker runs one background job at a time, and keeps the judge prompt's slot | Accepted |
+| [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) | The judge worker runs one background job at a time, and keeps the judge prompt's slot | Accepted (amended by [0042](0042-judge-worker-keeps-three-llama-slots.md)) |
+| [0042](0042-judge-worker-keeps-three-llama-slots.md) | The judge worker keeps 3 llama.cpp slots and reads the judge prompt again after every other foreground job | Accepted |
