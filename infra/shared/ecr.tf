@@ -1,11 +1,7 @@
 # One repository per image (Dockerfile targets app, whisper and judge; piper/), tagged with the commit sha
 
 locals {
-  images = ["app", "whisper", "judge", "judge-gpu", "piper"]
-  # ADR 0038: judge-gpu, the GPU judge's image, is no longer built. ECR deletes a repository that still holds images
-  # only with force_delete, which Terraform reads from its state, so judge-gpu leaves `images` in a later change,
-  # once this one is applied.
-  removed_images = ["judge-gpu"]
+  images = ["app", "whisper", "judge", "piper"]
   # Images kept per repository; older ones are deleted
   kept_images = 10
 }
@@ -15,7 +11,6 @@ resource "aws_ecr_repository" "image" {
 
   name                 = "mnemozyne/${each.key}"
   image_tag_mutability = "IMMUTABLE"
-  force_delete         = contains(local.removed_images, each.key)
 
   image_scanning_configuration {
     scan_on_push = true
