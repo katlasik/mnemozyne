@@ -1,6 +1,7 @@
 name: Smoke test
 
-# Runs scripts/smoke.sh against test's public URL (ADR 0029): after every deploy, hourly in office hours and on demand.
+# Runs scripts/smoke.sh against test's public URL (ADR 0029): after every deploy and on demand, never on a schedule,
+# since every run starts the judge (ADR 0045).
 # Opens or comments on one issue while it fails and closes it after the next green run. Skipped until the TEST_URL
 # variable exists (README, "Smoke test").
 on:
@@ -8,9 +9,6 @@ on:
     workflows: [Deploy test]
     types: [completed]
     branches: [main]
-  schedule:
-    # 8:00–17:00 Warsaw time in winter, 9:00–18:00 in summer, Monday to Friday
-    - cron: '0 7-16 * * 1-5'
   workflow_dispatch:
 
 concurrency:

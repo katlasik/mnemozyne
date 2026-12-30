@@ -197,9 +197,11 @@ it starts; the questions in RDS are kept. A service whose images have the same d
 running: images are built with fixed file times, so a commit that doesn't change the backend doesn't restart the
 judge worker, which reads its prompts for several minutes after a start.
 
-After every deploy, hourly on weekdays and on demand, `smoke.yml` runs `scripts/smoke.sh` against test: status,
-questions, a text verdict, speech and a spoken answer, each within a time limit. A failure doesn't fail the deploy; it
-keeps one issue labelled `smoke` open until the next green run ([0029](adr/0029-smoke-test-in-github-actions.md)).
+After every deploy and on demand, never on a schedule (every run starts the judge), `smoke.yml` runs
+`scripts/smoke.sh` against test: status, questions, a text verdict, speech and a spoken answer, each within a time
+limit. A failure doesn't fail the deploy; it
+keeps one issue labelled `smoke` open until the next green run ([0029](adr/0029-smoke-test-in-github-actions.md),
+[0045](adr/0045-smoke-test-only-after-deploys-and-on-demand.md)).
 
 ## Infrastructure as code
 
