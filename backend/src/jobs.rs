@@ -429,15 +429,11 @@ impl Worker {
                 }
             }
             while let Some(done) = waiting.try_join_next() {
-                if let Err(e) = done {
-                    tracing::error!("a background job of {jobs} died: {e}");
-                }
+                log_if_died(&jobs, done);
             }
         }
         while let Some(done) = waiting.join_next().await {
-            if let Err(e) = done {
-                tracing::error!("a background job of {jobs} died: {e}");
-            }
+            log_if_died(&jobs, done);
         }
     }
 
@@ -504,6 +500,13 @@ impl Worker {
             }
             Task::WarmUp => Ok(String::new()),
         }
+    }
+}
+
+/// Logs a background job of `jobs` that panicked.
+fn log_if_died(jobs: &str, done: Result<(), tokio::task::JoinError>) {
+    if let Err(e) = done {
+        tracing::error!("a background job of {jobs} died: {e}");
     }
 }
 
