@@ -19,8 +19,9 @@ const PIPER_PYTHON_IN_HOME: &str = ".local/share/uv/tools/piper-tts/bin/python";
 /// The LLM that judges answers and prepares text for speech.
 #[derive(Clone, Debug)]
 pub enum Llm {
-    /// A local Ollama server (OLLAMA_URL, OLLAMA_MODEL): the default, keeps everything on the machine.
-    Ollama { url: String, model: String },
+    /// A local Ollama server (OLLAMA_URL, OLLAMA_MODEL): the default, keeps everything on the machine. `threads`
+    /// (OLLAMA_NUM_THREAD) is how many CPU threads it computes with; unset, Ollama picks.
+    Ollama { url: String, model: String, threads: Option<u32> },
     /// A hosted OpenAI-compatible chat completions API such as Groq (LLM_API_URL, LLM_API_KEY, LLM_API_MODEL),
     /// used instead of Ollama when LLM_API_URL is set. The model must support strict JSON-schema replies.
     Api { url: String, key: Secret<String>, model: String, reasoning_effort: Option<String> },
@@ -92,6 +93,9 @@ struct RawConfig {
     #[env("OLLAMA_MODEL")]
     #[default(DEFAULT_OLLAMA_MODEL.to_string())]
     ollama_model: String,
+    /// Set on the judge worker to its task's vCPU count: Ollama counts the host's CPUs, not the task's.
+    #[env("OLLAMA_NUM_THREAD")]
+    ollama_num_thread: Option<u32>,
     #[env("LLM_API_URL")]
     llm_api_url: Option<String>,
     #[env("LLM_API_KEY")]
@@ -265,7 +269,7 @@ impl Config {
             _ => {}
         }
         let llm = match non_empty(raw.llm_api_url) {
-            None => Llm::Ollama { url: raw.ollama_url, model: raw.ollama_model },
+            None => Llm::Ollama { url: raw.ollama_url, model: raw.ollama_model, threads: raw.ollama_num_thread },
             Some(url) => {
                 let Some(key) = raw.llm_api_key.filter(|k| !k.is_empty()) else {
                     bail!("LLM_API_URL is set, so LLM_API_KEY must be too");
@@ -318,7 +322,13 @@ mod tests {
         assert!(!c.cookie_secure);
         assert_eq!(c.log_format, LogFormat::Text);
         assert_eq!(c.piper_python, "/home/x/.local/share/uv/tools/piper-tts/bin/python");
-        assert!(matches!(c.llm, Llm::Ollama { ref url, ref model } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
+        assert!(matches!(c.llm, Llm::Ollama { ref url, ref model, threads: None } if url == "http://localhost:11434" && model == DEFAULT_OLLAMA_MODEL));
+    }
+
+    #[test]
+    #[env_vars(OLLAMA_NUM_THREAD = "16")]
+    fn ollama_threads_are_read() {
+        assert!(matches!(Config::load().unwrap().llm, Llm::Ollama { threads: Some(16), .. }));
     }
 
     #[test]

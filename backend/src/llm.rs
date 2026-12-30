@@ -76,7 +76,13 @@ impl HttpLlm {
     async fn chat(&self, prompt: &str, schema: serde_json::Value, max_tokens: u32) -> anyhow::Result<String> {
         let messages = serde_json::json!([{ "role": "user", "content": prompt }]);
         let content = match &self.llm {
-            Llm::Ollama { url, model } => {
+            Llm::Ollama { url, model, threads } => {
+                let mut options =
+                    serde_json::json!({ "temperature": 0, "num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens });
+                // like num_ctx, the same on every call: it is a setting of the loaded model
+                if let Some(threads) = threads {
+                    options["num_thread"] = (*threads).into();
+                }
                 let body = serde_json::json!({
                     "model": model,
                     "messages": messages,
@@ -86,7 +92,7 @@ impl HttpLlm {
                     "stream": false,
                     // no keep_alive: how long the model stays loaded is Ollama's setting (OLLAMA_KEEP_ALIVE; the
                     // judge image keeps it loaded for good)
-                    "options": { "temperature": 0, "num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens }
+                    "options": options
                 });
                 let resp = self.post_json(&format!("{url}/api/chat"), None, &body).await?;
                 Usage::from_ollama(&resp).record();

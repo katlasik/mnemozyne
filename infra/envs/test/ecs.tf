@@ -21,10 +21,18 @@ locals {
   piper_cpu    = 1024
   piper_memory = 2048
   # ADR 0017, 0032, 0038: the workers' sizes, to be measured (architecture.md, "Open questions"). 16 GB is
-  # Fargate's smallest memory for 8 vCPU, 32 GB for 16 vCPU; Ollama uses every vCPU of its task.
+  # Fargate's smallest memory for 8 vCPU, 32 GB for 16 vCPU.
   worker_size = {
     whisper = { cpu = 8192, memory = 16384 }
     judge   = { cpu = 16384, memory = 32768 }
+  }
+  # Fargate's CPU units per vCPU
+  cpu_units_per_vcpu = 1024
+  # What a worker reads besides its job queue. Ollama counts the host's CPUs, not the task's, so the judge gets one
+  # thread per vCPU of its task (backend/src/config.rs, OLLAMA_NUM_THREAD).
+  worker_environment = {
+    whisper = []
+    judge   = [{ name = "OLLAMA_NUM_THREAD", value = tostring(local.worker_size.judge.cpu / local.cpu_units_per_vcpu) }]
   }
   # Fargate's longest stop timeout: a worker finishes the jobs in hand after the SIGTERM
   worker_stop_timeout = 120
@@ -213,11 +221,11 @@ resource "aws_ecs_task_definition" "worker" {
       image       = "${data.aws_ecr_repository.image[each.key].repository_url}:${local.initial_image_tag}"
       essential   = true
       stopTimeout = local.worker_stop_timeout
-      environment = [
+      environment = concat([
         { name = "DEPLOY_ENV", value = local.env },
         { name = local.jobs_url_variable[each.key], value = aws_sqs_queue.jobs[each.key].url },
         { name = "LOG_FORMAT", value = "json" },
-      ]
+      ], local.worker_environment[each.key])
       logConfiguration = local.log_configuration[each.key]
     },
   ])
