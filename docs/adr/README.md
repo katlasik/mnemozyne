@@ -26,7 +26,7 @@ the git history.
 | [0014](0014-fargate-spot.md) | Run the app and the workers on Fargate Spot | Accepted (amended by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)) |
 | [0015](0015-drift-check-with-the-plan-role.md) | The weekly drift check runs as terraform-plan, which also trusts main | Accepted |
 | [0016](0016-question-reports-in-postgres.md) | Keep players' reports about questions in Postgres | Accepted |
-| [0017](0017-judge-model-bielik-in-the-image.md) | Judge with Bielik 4.5B, baked into the judge image | Accepted |
+| [0017](0017-judge-model-bielik-in-the-image.md) | Judge with Bielik 4.5B, baked into the judge image | Accepted (amended by [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md)) |
 | [0018](0018-accounts-on-test.md) | Accounts on test: open registration, secure cookie, logins end on restart | Accepted (amended by [0035](0035-accounts-in-cognito.md)) |
 | [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
 | [0020](0020-workers-always-on.md) | Keep one Whisper and one judge task running all the time | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)) |
@@ -50,5 +50,7 @@ the git history.
 | [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) | The judge runs on a 16 vCPU Fargate task that starts on demand | Accepted (amended by [0041](0041-judge-worker-runs-one-background-job-at-a-time.md)) |
 | [0039](0039-texts-prepared-when-a-question-is-saved.md) | A question's texts are prepared when it is saved, and a backfill prepares the rest | Accepted (amended by [0040](0040-backfill-marker-written-when-every-question-was-tried.md)) |
 | [0040](0040-backfill-marker-written-when-every-question-was-tried.md) | The backfill marker is written once every question was tried | Accepted |
-| [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) | The judge worker runs one background job at a time, and keeps the judge prompt's slot | Accepted (amended by [0042](0042-judge-worker-keeps-three-llama-slots.md)) |
-| [0042](0042-judge-worker-keeps-three-llama-slots.md) | The judge worker keeps 3 llama.cpp slots and reads the judge prompt again after every other foreground job | Accepted |
+| [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) | The judge worker runs one background job at a time, and keeps the judge prompt's slot | Accepted (amended by [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md)) |
+| [0042](0042-judge-worker-keeps-three-llama-slots.md) | The judge worker keeps 3 llama.cpp slots and reads the judge prompt again after every other foreground job | Superseded by [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) |
+| [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) | The judge worker keeps 3 llama.cpp slots; the slow warm-up came with the host, not the 4th slot | Accepted (amended by [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md)) |
+| [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md) | Experiment: the judge runs ggml's NEON CPU backend on every Graviton | Accepted |

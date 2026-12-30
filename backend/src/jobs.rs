@@ -330,7 +330,7 @@ pub struct Worker {
     pub name: &'static str,
     pub stt: Option<Box<dyn SpeechToText>>,
     pub judge: Option<Box<dyn Judge>>,
-    /// Answers the background jobs instead of `judge` when set (ADR 0042).
+    /// Answers the background jobs instead of `judge` when set (ADR 0043).
     pub background_judge: Option<Box<dyn Judge>>,
     /// Replies go only to queues whose name starts with this, the environment's reply prefix (ADR 0004).
     pub reply_prefix: String,
