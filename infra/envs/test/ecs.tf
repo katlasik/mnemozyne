@@ -297,6 +297,9 @@ resource "aws_ecs_service" "worker" {
   # maximum and test stays within the Fargate Spot vCPU quota (scaling.tf)
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
+  # ECS refuses Availability Zone rebalancing with a maximum of 100 %, and a worker runs one task at most, so there is
+  # nothing to rebalance
+  availability_zone_rebalancing = "DISABLED"
 
   capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
