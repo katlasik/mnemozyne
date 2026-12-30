@@ -175,7 +175,7 @@ struct AppState {
     /// The judge workers' queue; `None` when the judge runs in this process. A round starts only once a judge worker
     /// answered its warm-up (ADR 0037).
     judge_jobs: Option<String>,
-    /// Makes the spoken texts of each round picked before they are needed.
+    /// Makes the spoken texts of each round picked, saved question and backfill before they are needed.
     preparer: prepare::Preparer,
 }
 
@@ -362,12 +362,15 @@ async fn main() -> anyhow::Result<()> {
     }
     .with_state(state.clone());
 
-    // load the judge model into memory now rather than on the first answer; games start once it is in
-    if !queued_judge {
+    {
         let state = state.clone();
         tokio::spawn(async move {
-            wait_for_llm(state.judge.as_ref(), Purpose::Verdict).await;
-            state.llm_ready.store(true, Ordering::Relaxed);
+            // load the judge model into memory now rather than on the first answer; games start once it is in
+            if !queued_judge {
+                wait_for_llm(state.judge.as_ref(), Purpose::Verdict).await;
+                state.llm_ready.store(true, Ordering::Relaxed);
+            }
+            backfill(&state, false).await;
         });
     }
 
@@ -1009,6 +1012,47 @@ fn explanation(fact: &str, grade: Grade) -> String {
     if grade == Grade::TooGeneral && !fact.is_empty() { format!("{TOO_GENERAL_PREFIX}{fact}") } else { fact.to_string() }
 }
 
+/// Prepares the texts of every question that aren't in the text cache yet, behind every other text (ADR 0039).
+/// Unless `always`, only when this model and these prompts weren't backfilled before: the cache then holds the
+/// `backfill_marker`, written once every question was prepared.
+async fn backfill(state: &AppState, always: bool) {
+    let marker = backfill_marker(state.judge.model());
+    if !always {
+        match state.text_cache.get(&marker).await {
+            Ok(Some(_)) => return,
+            Ok(None) => {}
+            Err(e) => tracing::warn!("cannot read the backfill marker, backfilling anyway: {e:#}"),
+        }
+    }
+    let questions = match db::all_questions(&state.db).await {
+        Ok(questions) => questions,
+        Err(e) => return tracing::error!("cannot read the questions to backfill: {e}"),
+    };
+    tracing::info!("backfill: preparing the uncached texts of {} questions", questions.len());
+    if !state.preparer.backfill(questions).await {
+        return tracing::warn!("backfill: some questions could not be prepared; they are prepared when picked");
+    }
+    match state.text_cache.put(&marker, BACKFILL_DONE.to_string()).await {
+        Ok(()) => tracing::info!("backfill: done"),
+        Err(e) => tracing::warn!("backfill: done, but cannot save the marker: {e:#}"),
+    }
+}
+
+/// Starts `backfill` of every question in the background.
+fn start_backfill(state: Arc<AppState>) {
+    tokio::spawn(async move { backfill(&state, true).await });
+}
+
+/// What the cache holds under the `backfill_marker`.
+const BACKFILL_DONE: &str = "done";
+
+/// A cache key that changes with whatever changes every prepared text's key: the model, the prompts and the schemas.
+fn backfill_marker(model: &str) -> String {
+    let empty = Question { id: String::new(), question: String::new(), answer: String::new() };
+    let prompts = [fact_prompt(&empty), speakable_prompt("")].join("\0");
+    cache::key(model, &prompts, &serde_json::json!({ "backfill": [string_schema("sentence"), speakable_schema()] }))
+}
+
 /// Text rewritten by the LLM into the words to say.
 async fn speakable(judge: &dyn Judge, cache: &dyn TextCache, text: &str) -> anyhow::Result<String> {
     let max_tokens = speakable_max_tokens(text);
@@ -1481,5 +1525,12 @@ mod tests {
     fn whisper_prompt_ends_with_the_answer() {
         let q = Question { id: "x".into(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
         assert_eq!(whisper_prompt(&q), "Ile to dwa plus dwa? cztery");
+    }
+
+    #[test]
+    fn the_backfill_marker_changes_with_the_model_and_differs_from_the_texts() {
+        assert_eq!(backfill_marker("a"), backfill_marker("a"));
+        assert_ne!(backfill_marker("a"), backfill_marker("b"));
+        assert_ne!(backfill_marker("a"), cache::key("a", &speakable_prompt(""), &speakable_schema()));
     }
 }
