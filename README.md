@@ -461,6 +461,9 @@ The `answer` is the reference answer given to the judge — players may phrase i
   another question already has is skipped, any other line adds a question; returns `{ "added", "updated",
   "skipped" }`. If any line is bad, nothing is imported: `400` with `bad_lines` and the first 20 `lines`
   (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button
+- `POST /api/admin/questions/prepare` — `202`: prepares, in the background and behind every other text, the spoken
+  texts of every question that aren't in the text cache yet (ADR 0039). Saving a question queues its own texts, an
+  import and an app start with a new model or prompts run this by themselves. Needs a login
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running). It says the text's spoken
