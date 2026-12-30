@@ -345,6 +345,15 @@ struct Background {
     in_hand: AtomicUsize,
 }
 
+/// Counts a background job in hand until it is dropped, even if the job panics.
+struct InHand<'a>(&'a AtomicUsize);
+
+impl Drop for InHand<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// A job taken from a queue.
 struct Taken {
     job: serde_json::Result<Job>,
@@ -411,10 +420,9 @@ impl Worker {
                         let (worker, queue, jobs, background) =
                             (self.clone(), queue.clone(), jobs.clone(), background.clone());
                         let job = async move {
-                            let turn = background.turn.lock().await;
+                            let _in_hand = InHand(&background.in_hand);
+                            let _turn = background.turn.lock().await;
                             worker.answer(worker.background_slot(), queue.as_ref(), &jobs, taken).await;
-                            drop(turn);
-                            background.in_hand.fetch_sub(1, Ordering::Relaxed);
                         };
                         if in_hand > MAX_BACKGROUND_IN_HAND {
                             job.await;
