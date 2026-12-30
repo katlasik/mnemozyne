@@ -39,7 +39,7 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 </pronunciation_dictionary>
 
 <json>
-Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian). Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
+Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian), każda tylko raz, a nazwa z kilku słów jako jedna pozycja. Do "names" wpisz wyłącznie nazwy własne, skróty i słowa z reguł 6 i 10 — nigdy zwykłych polskich słów (np. „piękna”, „żona”, „bez”, „placówki”, „września”, „roku”), liczb ani dat; tekst bez nazw własnych ma "names": []. Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
 </json>
 
 <examples>
@@ -49,7 +49,11 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 </example>
 <example>
 <input>Zygmunt II August zmarł w 1572 roku, mając 51 lat.</input>
-<reply>{"names": [{"word": "Zygmunt", "spoken": "Zygmunt"}, {"word": "August", "spoken": "August"}], "text": "Zygmunt drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
+<reply>{"names": [{"word": "Zygmunt II August", "spoken": "Zygmunt drugi August"}], "text": "Zygmunt drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
+</example>
+<example>
+<input>Jak miała na imię wierna żona Odyseusza, która czekała na niego w Itace?</input>
+<reply>{"names": [{"word": "Odyseusza", "spoken": "Odyseusza"}, {"word": "Itace", "spoken": "Itace"}], "text": "Jak miała na imię wierna żona Odyseusza, która czekała na niego w Itace?"}</reply>
 </example>
 <example>
 <input>I wojna światowa (1914–1918) zaczęła się 28 lipca 1914 r., a II wojna 1 września 1939.</input>
