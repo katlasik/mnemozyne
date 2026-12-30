@@ -135,6 +135,7 @@ are filled in by the server. They are compiled in, so rebuild the backend after 
 | `WHISPER_BEAM`   | `5` (beam search width; `1` = greedy, faster; a value that is not a number is an error) |
 | `OLLAMA_MODEL`   | `SpeakLeash/bielik-4.5b-v3.0-instruct:Q8_0` |
 | `OLLAMA_URL`     | `http://localhost:11434`                 |
+| `OLLAMA_NUM_THREAD` | unset (Ollama picks); the CPU threads Ollama computes with, sent as `num_thread`. The judge worker on AWS gets its task's vCPU count |
 | `LLM_API_URL`    | unset or empty; set it to use a hosted OpenAI-compatible API instead of Ollama, e.g. `https://api.groq.com/openai/v1` |
 | `LLM_API_KEY`    | unset (required with `LLM_API_URL`)      |
 | `LLM_API_MODEL`  | unset (required with `LLM_API_URL`); the model must support strict JSON-schema replies, e.g. `qwen/qwen3.8-27b` on Groq |
