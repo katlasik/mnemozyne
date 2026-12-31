@@ -31,6 +31,13 @@ describe("the multiplayer setup", () => {
     expect(screen.getByText(PLAY)).toHaveProperty("disabled", false);
   });
 
+  it("shows each player's buzzer key, in upper case, home row first", () => {
+    const { container } = render(<MultiplayerSetup disabled={false} onPlay={() => {}} onCancel={() => {}} />);
+    for (let i = 2; i < MAX_PLAYERS; i++) fireEvent.click(screen.getByText(ADD));
+    const keys = [...container.querySelectorAll(".player-name kbd")].map((kbd) => kbd.textContent);
+    expect(keys).toEqual(["A", "D", "G", "J", "L", "1", "3", "5", "7", "9"]);
+  });
+
   it("tells the players apart by name", () => {
     render(<MultiplayerSetup disabled={false} onPlay={() => {}} onCancel={() => {}} />);
     type(1, "Ala");

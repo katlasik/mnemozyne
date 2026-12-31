@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import i18n from "../i18n";
 import { newGame, step, type MultiplayerEvent, type MultiplayerState } from "./multiplayer";
 import type { PlayedQuestion } from "./multiplayerGame";
-import { EndResults, TurnPrompt } from "./MultiplayerPage";
+import { buzzerPress, EndResults, TurnPrompt } from "./MultiplayerPage";
 
 afterEach(cleanup);
 
@@ -16,6 +16,33 @@ const winBy = (player: number): MultiplayerEvent[] => [
   { kind: "press", player },
   { kind: "verdict", correct: true },
 ];
+
+describe("a buzzer press", () => {
+  const press = (init: KeyboardEventInit, target: HTMLElement = document.body) => {
+    let player: number | null = null;
+    target.addEventListener("keydown", (e) => (player = buzzerPress(game, e)), { once: true });
+    target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
+    return player;
+  };
+
+  it("is matched on the key's code, whatever character it types", () => {
+    expect(press({ code: "KeyA", key: "a" })).toBe(0);
+    expect(press({ code: "KeyD", key: "D", shiftKey: true })).toBe(1);
+    // AltGr+A on the Polish layout
+    expect(press({ code: "KeyA", key: "ą" })).toBe(0);
+    expect(press({ code: "KeyS", key: "a" })).toBeNull();
+  });
+
+  it("ignores a held key repeating", () => {
+    expect(press({ code: "KeyA", key: "a", repeat: true })).toBeNull();
+  });
+
+  it("ignores typing in a text field", () => {
+    const input = document.body.appendChild(document.createElement("input"));
+    expect(press({ code: "KeyA", key: "a" }, input)).toBeNull();
+    input.remove();
+  });
+});
 
 describe("the turn prompt", () => {
   it("asks the player who answered right to choose", () => {

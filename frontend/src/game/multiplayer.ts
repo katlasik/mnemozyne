@@ -5,8 +5,20 @@
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
 export const MAX_NAME_LENGTH = 20;
-/** The buzzer keys, given to the players in the order they were entered. */
-export const BUZZER_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
+export interface BuzzerKey {
+  /** The `KeyboardEvent.code` of the key, the same whatever the layout, Shift, Caps Lock or AltGr. */
+  code: string;
+  /** What the tile shows. */
+  label: string;
+}
+/**
+ * The buzzer keys, given to the players in the order they were entered (ADR 0053): no two of them touch, so players
+ * don't get in each other's way. Up to 5 players all play on the home row, the rest on the number row.
+ */
+export const BUZZER_KEYS: readonly BuzzerKey[] = [
+  ..."ADGJL".split("").map((letter) => ({ code: `Key${letter}`, label: letter })),
+  ..."13579".split("").map((digit) => ({ code: `Digit${digit}`, label: digit })),
+];
 export const START_CHANCES = 3;
 /** Points for a right answer to a question won on the buzzers or given by another player. */
 export const POINTS_RIGHT = 10;
@@ -17,7 +29,7 @@ export const BUZZER_MS = 5000;
 
 export interface Player {
   name: string;
-  key: string;
+  key: BuzzerKey;
   points: number;
   chances: number;
 }
@@ -81,8 +93,9 @@ export function newGame(names: readonly string[], questions: number): Multiplaye
 }
 
 /** The player whose buzzer key `key` is, or null. */
-export function playerForKey(state: MultiplayerState, key: string): number | null {
-  const player = state.players.findIndex((p) => p.key === key);
+/** The player whose buzzer key has this `KeyboardEvent.code`, or null. */
+export function playerForKey(state: MultiplayerState, code: string): number | null {
+  const player = state.players.findIndex((p) => p.key.code === code);
   return player < 0 ? null : player;
 }
 

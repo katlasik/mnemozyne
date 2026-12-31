@@ -33,7 +33,7 @@ export function MultiplayerSetup({
         <legend>{t("game.multiplayer.players")}</legend>
         {names.map((name, i) => (
           <div key={i} className={`player-name player-${i + 1}`}>
-            <kbd title={t("game.multiplayer.key")}>{BUZZER_KEYS[i]}</kbd>
+            <kbd title={t("game.multiplayer.key")}>{BUZZER_KEYS[i].label}</kbd>
             <input
               value={name}
               maxLength={MAX_NAME_LENGTH}

@@ -63,17 +63,19 @@ describe("newGame", () => {
   it("gives the players keys in order, all their chances and no points, and reads the first question", () => {
     const state = newGame([" Ala ", "Bartek"], 10);
     expect(state.players).toEqual([
-      { name: "Ala", key: "1", points: 0, chances: START_CHANCES },
-      { name: "Bartek", key: "2", points: 0, chances: START_CHANCES },
+      { name: "Ala", key: { code: "KeyA", label: "A" }, points: 0, chances: START_CHANCES },
+      { name: "Bartek", key: { code: "KeyD", label: "D" }, points: 0, chances: START_CHANCES },
     ]);
     expect(state.question).toBe(0);
     expect(state.turn).toEqual({ kind: "reading", assigned: null, selfChosen: false });
   });
 
-  it("gives the tenth player the 0 key", () => {
+  it("puts the first five players on A D G J L and the rest on 1 3 5 7 9", () => {
     const state = newGame(Array.from({ length: MAX_PLAYERS }, (_, i) => `Gracz ${i}`), 10);
-    expect(state.players[9].key).toBe("0");
-    expect(playerForKey(state, "0")).toBe(9);
+    expect(state.players.map((p) => p.key.label)).toEqual(["A", "D", "G", "J", "L", "1", "3", "5", "7", "9"]);
+    expect(state.players[4].key.code).toBe("KeyL");
+    expect(state.players[9].key.code).toBe("Digit9");
+    expect(playerForKey(state, "Digit9")).toBe(9);
     expect(BUZZER_KEYS).toHaveLength(MAX_PLAYERS);
   });
 });
@@ -81,9 +83,12 @@ describe("newGame", () => {
 describe("playerForKey", () => {
   it("finds the player by their key, and nobody for another key", () => {
     const state = newGame(NAMES, 10);
-    expect(playerForKey(state, "2")).toBe(1);
-    expect(playerForKey(state, "4")).toBeNull();
+    expect(playerForKey(state, "KeyD")).toBe(1);
+    expect(playerForKey(state, "KeyJ")).toBeNull();
+    expect(playerForKey(state, "KeyS")).toBeNull();
+    // matched on the code, not on the key's character
     expect(playerForKey(state, "a")).toBeNull();
+    expect(playerForKey(state, "Digit1")).toBeNull();
   });
 });
 
@@ -214,7 +219,7 @@ describe("step", () => {
 });
 
 const players = (points: number[], chances = [1, 1, 1, 1]) =>
-  points.map((p, i) => ({ name: `${i}`, key: `${i}`, points: p, chances: chances[i] }));
+  points.map((p, i) => ({ name: `${i}`, key: { code: `Digit${i}`, label: `${i}` }, points: p, chances: chances[i] }));
 
 describe("winners", () => {
   it("is the player with the most points, not the last one standing", () => {

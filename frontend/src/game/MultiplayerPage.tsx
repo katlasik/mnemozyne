@@ -16,6 +16,16 @@ import { useWaiting } from "./readiness";
 import { domView } from "./timerView";
 import { VerdictLine } from "./VerdictLine";
 
+/**
+ * The player whose buzzer this key press is, or null: held keys repeat and typing in a text field are no presses.
+ * Matched on `code`, so the layout, Shift, Caps Lock and AltGr letters don't matter (ADR 0053).
+ */
+export function buzzerPress(state: MultiplayerState, e: KeyboardEvent): number | null {
+  const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea"));
+  if (e.repeat || typing) return null;
+  return playerForKey(state, e.code);
+}
+
 export function MultiplayerPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -32,8 +42,8 @@ export function MultiplayerPage() {
     if (!playing) return;
     const onKey = (e: KeyboardEvent) => {
       const current = game.getSnapshot().game;
-      const player = current && playerForKey(current, e.key);
-      if (player === null || e.repeat) return;
+      const player = current ? buzzerPress(current, e) : null;
+      if (player === null) return;
       e.preventDefault();
       game.press(player);
     };
@@ -149,7 +159,7 @@ export function EndResults({ game, played }: { game: MultiplayerState; played: r
         {ranking(game.players).map((i) => {
           const player = game.players[i];
           return (
-            <li key={player.key} className={`player-${i + 1}`}>
+            <li key={player.key.code} className={`player-${i + 1}`}>
               <span className="name">{player.name}</span>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
               <span className="chances muted">{t("game.multiplayer.chances", { count: player.chances })}</span>
