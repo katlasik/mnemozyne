@@ -492,6 +492,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .answer-list .given { color: var(--muted); }
 .answer-list .expected { color: var(--good); }
 .game-list .warning { margin: 0; padding: 0 14px 14px; }
+.only-wrong { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; font-weight: 700; cursor: pointer; }
+.only-wrong input { accent-color: var(--accent); width: 18px; height: 18px; }
 
 /* account settings: one card per setting, under the game list */
 .settings { margin-top: 36px; }

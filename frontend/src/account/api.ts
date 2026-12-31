@@ -37,10 +37,16 @@ export interface GameSummary {
   answered: number;
 }
 
+/** `GET /api/profile?page=`: the player's name and one page of their games. */
 export interface Profile {
   name: string;
-  /** Newest first. */
+  /** This page's games, newest first. */
   games: GameSummary[];
+  per_page: number;
+  /** All the player's games, not only this page's. */
+  game_count: number;
+  /** Correct answers in all the player's games. */
+  correct_total: number;
 }
 
 export interface GameAnswer {
@@ -139,5 +145,7 @@ export const changePassword = (current: string, newPassword: string) =>
 export const deleteAccount = (confirmName: string) =>
   request<null>("DELETE", "/api/account", { confirm_name: confirmName });
 
-export const fetchProfile = (signal?: AbortSignal) => request<Profile>("GET", "/api/profile", undefined, signal);
+/** `page` is 1-based. */
+export const fetchProfile = (page: number, signal?: AbortSignal) =>
+  request<Profile>("GET", `/api/profile?page=${encodeURIComponent(page)}`, undefined, signal);
 export const fetchGame = (id: number) => request<GameDetails>("GET", `/api/games/${encodeURIComponent(id)}`);

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{
     async_trait,
-    extract::{FromRequestParts, Path, State},
+    extract::{FromRequestParts, Path, Query, State},
     http::{header, request::Parts, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
@@ -31,6 +31,8 @@ const TOKEN_LIFETIME_SECS: i64 = 2 * 60 * 60;
 pub const MAX_NAME_CHARS: usize = 50;
 /// The longest address SMTP allows.
 const MAX_EMAIL_CHARS: usize = 254;
+/// Games on one page of the profile.
+const GAMES_PER_PAGE: i64 = 20;
 /// Cognito's password policy asks for the same length (`infra/envs/test/accounts.tf`).
 const MIN_PASSWORD_CHARS: usize = 8;
 /// Bytes of the secret generated when JWT_SECRET is unset.
@@ -228,10 +230,23 @@ struct GameCreated {
     id: i64,
 }
 
+/// Query string of `GET /api/profile`.
+#[derive(Deserialize)]
+struct ProfileQuery {
+    /// 1-based; the first page when missing.
+    page: Option<i64>,
+}
+
 #[derive(Serialize)]
 struct Profile {
     name: String,
+    /// One page of the player's games, newest first.
     games: Vec<GameSummary>,
+    per_page: i64,
+    /// All the player's games, not only this page's.
+    game_count: i64,
+    /// Correct answers in all the player's games.
+    correct_total: i64,
 }
 
 /// `Set-Cookie` value that logs in `user_id`.
@@ -464,10 +479,16 @@ async fn delete_account(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared_cookie(state.cookie_secure))]))
 }
 
-async fn profile(State(state): State<Arc<AppState>>, AuthUser(user_id): AuthUser) -> Result<Json<Profile>, StatusCode> {
+async fn profile(
+    State(state): State<Arc<AppState>>,
+    AuthUser(user_id): AuthUser,
+    Query(q): Query<ProfileQuery>,
+) -> Result<Json<Profile>, StatusCode> {
     let name = user_name(&state, user_id).await?;
-    let games = db::list_games(&state.db, user_id).await.map_err(internal_error)?;
-    Ok(Json(Profile { name, games }))
+    let offset = (q.page.unwrap_or(1).max(1) - 1).saturating_mul(GAMES_PER_PAGE);
+    let games = db::list_games(&state.db, user_id, Some(GAMES_PER_PAGE), offset).await.map_err(internal_error)?;
+    let (game_count, correct_total) = db::game_totals(&state.db, user_id).await.map_err(internal_error)?;
+    Ok(Json(Profile { name, games, per_page: GAMES_PER_PAGE, game_count, correct_total }))
 }
 
 async fn start_game(

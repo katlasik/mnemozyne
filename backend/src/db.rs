@@ -561,17 +561,38 @@ pub async fn save_report(pool: &PgPool, r: NewReport<'_>) -> Result<i64, sqlx::E
 }
 
 /// The user's games, newest first, with how many answers each has and how many were correct.
-pub async fn list_games(pool: &PgPool, user_id: i64) -> Result<Vec<GameSummary>, sqlx::Error> {
+/// `limit` and `offset` cut out one page; a `None` limit returns them all.
+pub async fn list_games(
+    pool: &PgPool,
+    user_id: i64,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<GameSummary>, sqlx::Error> {
     sqlx::query_as(
         "SELECT g.id, g.started_at, g.finished_at,
                 COUNT(a.id) FILTER (WHERE a.correct) AS correct, COUNT(a.id) AS answered
          FROM games g LEFT JOIN game_answers a ON a.game_id = g.id
          WHERE g.user_id = $1
          GROUP BY g.id
-         ORDER BY g.started_at DESC, g.id DESC",
+         ORDER BY g.started_at DESC, g.id DESC
+         LIMIT $2 OFFSET $3",
     )
     .bind(user_id)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
+    .await
+}
+
+/// How many games the user has, and how many correct answers in all of them.
+pub async fn game_totals(pool: &PgPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM games WHERE user_id = $1),
+                (SELECT COUNT(*) FROM game_answers a JOIN games g ON g.id = a.game_id
+                 WHERE g.user_id = $1 AND a.correct)",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
     .await
 }
 
@@ -1012,10 +1033,28 @@ mod tests {
         let other = player(&pool, "Ola").await;
         create_game(&pool, other).await.unwrap();
 
-        let games = list_games(&pool, ala).await.unwrap();
+        let games = list_games(&pool, ala, None, 0).await.unwrap();
         let summary: Vec<_> = games.iter().map(|g| (g.id, g.correct, g.answered)).collect();
         assert_eq!(summary, vec![(newer, 0, 0), (older, 2, 3)]);
         assert!(games.iter().all(|g| g.finished_at.is_none()));
+        assert_eq!(game_totals(&pool, ala).await.unwrap(), (2, 2));
+    }
+
+    #[sqlx::test]
+    async fn games_are_listed_one_page_at_a_time(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let mut ids = Vec::new();
+        for _ in 0..5 {
+            ids.push(create_game(&pool, ala).await.unwrap());
+        }
+        ids.reverse(); // newest first
+        let page = |limit, offset| list_games(&pool, ala, Some(limit), offset);
+        let second: Vec<_> = page(2, 2).await.unwrap().iter().map(|g| g.id).collect();
+        assert_eq!(second, ids[2..4]);
+        let last: Vec<_> = page(2, 4).await.unwrap().iter().map(|g| g.id).collect();
+        assert_eq!(last, ids[4..]);
+        assert!(page(2, 6).await.unwrap().is_empty());
+        assert_eq!(game_totals(&pool, ala).await.unwrap(), (5, 0));
     }
 
     #[sqlx::test]

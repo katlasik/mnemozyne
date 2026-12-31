@@ -105,6 +105,7 @@
     "noAnswer": "(brak)",
     "correctAnswer": "Poprawna: {{answer}}",
     "playAgain": "Zagraj jeszcze raz",
+    "history": "Historia gier",
     "newGame": "Nowa gra",
     "volume": "Głośność lektora",
     "rules": {
@@ -129,6 +130,9 @@
       "bad": "✗ Źle",
       "unjudged": "Nie udało się ocenić odpowiedzi.",
       "heard": "Usłyszano: {{answer}}",
+    "right": "Dobrze",
+    "wrong": "Źle",
+    "onlyWrong": "Tylko błędne",
       "reread": "Przeczytaj ponownie",
       "resume": "Wznów grę"
     },
@@ -198,6 +202,9 @@
     "summary": "{{games}}, średni wynik: {{average}}",
     "unfinished": "przerwana",
     "heard": "Usłyszano: {{answer}}",
+    "right": "Dobrze",
+    "wrong": "Źle",
+    "onlyWrong": "Tylko błędne",
     "loadError": "Nie udało się wczytać profilu.",
     "gameLoadError": "Nie udało się wczytać gry.",
     "settings": {
