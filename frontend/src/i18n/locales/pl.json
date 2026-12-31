@@ -285,7 +285,7 @@
       "answer": "Odpowiedź",
       "tags": "Tagi",
       "removeTag": "Usuń tag {{tag}}",
-      "pronunciationHint": "Wymowę obcego słowa podaj zaraz po nim między ukośnikami, w IPA albo polskimi literami: „Opera Carmen /ˈkarmɛ̃n/ została skomponowana przez…”. Gracze nie widzą wskazówki, a lektor czyta słowo tak, jak ona podaje.",
+      "pronunciationHint": "Wymowę obcego słowa podaj zaraz po nim między ukośnikami, polskimi literami i w tej samej formie co słowo: „Opera Carmen /Karmen/ została skomponowana przez…”, „w Worcesterze /Łusterze/”. Zapis IPA (/ˈkarmɛ̃n/) też działa, ale lektor czyta go mniej pewnie. Gracze nie widzą wskazówki.",
       "save": "Zapisz",
       "cancel": "Anuluj"
     },

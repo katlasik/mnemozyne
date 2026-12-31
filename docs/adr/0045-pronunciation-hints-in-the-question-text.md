@@ -14,10 +14,14 @@ Only the author of a question knows which word needs help and how it sounds.
 
 ## Decision
 
-- A question's text may carry a **pronunciation hint** right after a word: its pronunciation between slashes, in IPA
-  (`Carmen /ˈkarmɛ̃n/`) or in Polish letters (`Carmen /Karmen/`). It is stored as written.
+- A question's text may carry a **pronunciation hint** right after a word: its pronunciation between slashes, in Polish
+  letters (`Carmen /Karmen/`) or in IPA (`Carmen /ˈkarmɛ̃n/`). It is stored as written.
 - The speech prompt writes such a word as the hint says, in Polish letters, keeps the inflection ending from the text
   and drops the hint. The fixed pronunciation dictionary is gone from the prompt.
+- Authors are told to write the hint in Polish letters and in the same form as the word (`w Worcesterze /Łusterze/`).
+  Measured locally on Bielik 4.5B Q8_0, such hints were applied 6 times out of 6. IPA hints worked in 1 of 6 cases
+  (`Goethe /ˈɡøːtə/`, but not Carmen or Worcester, and twice the hint stayed in the text), and a base-form hint after
+  an inflected word lost its ending in 4 of 4 (`w Worcesterze /Łuster/` → „w Łuster”).
 - Hints belong in the question text only. The judge, the correct-answer sentence and `/api/tts` get the question as
   stored, with its hints: the spoken text is cached under the stored text.
 - Wherever a question is shown to players (the game screen, the review during and after a game, the report form, the
