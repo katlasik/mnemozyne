@@ -3,6 +3,18 @@
     "backToGame": "← Wróć do gry"
   },
   "pageTitle": "{{page}} · {{app}}",
+  "ranking": {
+    "title": "Ranking pytań",
+    "heading": "Ranking pytań",
+    "link": "Ranking",
+    "loadError": "Nie udało się wczytać rankingu.",
+    "tags": "Tylko pytania z tagami",
+    "threshold": "Odpowiedzi wszystkich graczy. Pytanie trafia do rankingu po {{min}} odpowiedziach.",
+    "empty": "Brak — żadne pytanie nie ma jeszcze tylu odpowiedzi.",
+    "easiest": "Najłatwiejsze",
+    "hardest": "Najtrudniejsze",
+    "counts": "dobrze: {{correct}} z {{answered}}"
+  },
   "stats": {
     "title": "Statystyki",
     "heading": "Statystyki",
@@ -106,6 +118,7 @@
     "correctAnswer": "Poprawna: {{answer}}",
     "learnMore": "Więcej w Wikipedii: {{article}}",
     "playAgain": "Zagraj jeszcze raz",
+    "history": "Historia gier",
     "newGame": "Nowa gra",
     "volume": "Głośność lektora",
     "rules": {
@@ -199,6 +212,9 @@
     "summary": "{{games}}, średni wynik: {{average}}",
     "unfinished": "przerwana",
     "heard": "Usłyszano: {{answer}}",
+    "right": "Dobrze",
+    "wrong": "Źle",
+    "onlyWrong": "Tylko błędne",
     "loadError": "Nie udało się wczytać profilu.",
     "gameLoadError": "Nie udało się wczytać gry.",
     "settings": {

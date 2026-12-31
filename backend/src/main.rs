@@ -13,6 +13,7 @@ mod jobs;
 mod llm;
 mod logging;
 mod prepare;
+mod ranking;
 mod services;
 #[cfg(feature = "aws")]
 mod sqs;
@@ -379,6 +380,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(auth::router())
         .merge(google::router())
         .merge(stats::router())
+        .merge(ranking::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }));
     // on AWS CloudFront serves the frontend and every other path is a 404 (ADR 0011)

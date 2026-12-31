@@ -103,7 +103,8 @@ header .back:hover { text-decoration: underline; text-underline-offset: 3px; }
   margin-left: auto;
 }
 .header-right button.secondary { padding: 7px 12px; font-size: 0.85rem; font-stretch: 100%; border-radius: 10px; }
-.header-right .account { color: var(--text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.header-right .account,
+.header-right .nav-link { color: var(--text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .volume { display: flex; align-items: center; gap: 6px; }
 .volume input { width: 90px; accent-color: var(--accent); }
 .theme-toggle {
@@ -495,6 +496,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .answer-list .given { color: var(--muted); }
 .answer-list .expected { color: var(--good); }
 .game-list .warning { margin: 0; padding: 0 14px 14px; }
+.only-wrong { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; font-weight: 700; cursor: pointer; }
+.only-wrong input { accent-color: var(--accent); width: 18px; height: 18px; }
 
 /* account settings: one card per setting, under the game list */
 .settings { margin-top: 36px; }
@@ -603,6 +606,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .stats .question-stats { padding: 0; gap: 0; }
 .stats .question-stats li { padding: 10px 0; border-top: 2px solid var(--track); }
 .stats .question-stats .wrong-count { color: var(--bad); font-weight: 700; }
+.ranking-list li { display: flex; align-items: baseline; gap: 14px; }
+.ranking-list .percent {
+  flex: 0 0 3.2em;
+  font: 900 1.4rem/1 var(--font-display);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
 
 
 /* ---------- questions page ---------- */

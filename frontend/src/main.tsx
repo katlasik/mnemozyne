@@ -11,6 +11,7 @@ import { SessionProvider } from "./account/session";
 import { QuestionsPage } from "./questions/QuestionsPage";
 import { TagsPage } from "./questions/TagsPage";
 import { GamePage } from "./game/GamePage";
+import { RankingPage } from "./ranking/RankingPage";
 import { StatsPage } from "./stats/StatsPage";
 
 const PAGE_TITLE_KEYS = {
@@ -20,6 +21,7 @@ const PAGE_TITLE_KEYS = {
   login: "login.title",
   profile: "profile.title",
   stats: "stats.title",
+  ranking: "ranking.title",
 } as const;
 
 function Title({ page }: { page: keyof typeof PAGE_TITLE_KEYS }) {
@@ -88,6 +90,15 @@ function App() {
               <>
                 <Title page="stats" />
                 <StatsPage />
+              </>
+            }
+          />
+          <Route
+            path="/ranking"
+            element={
+              <>
+                <Title page="ranking" />
+                <RankingPage />
               </>
             }
           />
