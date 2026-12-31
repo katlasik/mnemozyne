@@ -13,9 +13,9 @@ export function PlayerTiles({ state, onPress }: { state: MultiplayerState; onPre
         const view = tileView(state, i);
         const look = [`player-tile player-${i + 1}`, view.lit && "lit", view.out && "out"].filter(Boolean).join(" ");
         return (
-          <li key={player.key}>
+          <li key={player.key.code}>
             <button type="button" className={look} disabled={!view.pressable} onClick={() => onPress(i)}>
-              <kbd>{player.key}</kbd>
+              <kbd>{player.key.label}</kbd>
               <span className="name">{player.name}</span>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
               <span className="chances">{t("game.multiplayer.chances", { count: player.chances })}</span>

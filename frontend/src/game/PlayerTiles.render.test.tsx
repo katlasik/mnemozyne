@@ -16,7 +16,8 @@ describe("the player tiles", () => {
   it("show each player's key, points and chances", () => {
     render(<PlayerTiles state={game} onPress={() => {}} />);
     const ala = tile("Ala");
-    expect(ala.textContent).toContain("1");
+    expect(ala.querySelector("kbd")!.textContent).toBe("A");
+    expect(tile("Bartek").querySelector("kbd")!.textContent).toBe("D");
     expect(ala.textContent).toContain(i18n.t("game.multiplayer.points", { points: 0 }));
     expect(ala.textContent).toContain(i18n.t("game.multiplayer.chances", { count: 3 }));
   });
