@@ -15,6 +15,9 @@ server transcribes the answer, a language model judges it, and wrong answers are
 correct-answer sentence.
 A logged-in player can choose a practice round: 75% of its questions come from those they last answered wrong, the
 rest are random ([0048](adr/0048-practice-round-from-the-players-mistakes.md)).
+Several players at one computer can play a buzzer game: the first to press their key after the question is read
+answers, each player has 3 chances, and a right answer lets them choose who answers next; nothing of it is saved
+([0051](adr/0051-multiplayer-buzzer-game-on-one-computer.md)).
 
 | Part | Job |
 |---|---|
