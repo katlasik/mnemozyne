@@ -6,7 +6,7 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{question_id, Question};
+use crate::{question_id, Mistake, Question};
 
 const DEFAULT_PER_PAGE: i64 = 50;
 const MAX_PER_PAGE: i64 = 200;
@@ -368,6 +368,11 @@ pub struct GameAnswer {
     pub expected: String,
     pub transcript: String,
     pub correct: bool,
+    /// Why a wrong answer was wrong (ADR 0047); `None` for a correct one, and when it wasn't ready before the player
+    /// left the summary.
+    pub explanation: Option<String>,
+    /// The Wikipedia article title that goes with `explanation`.
+    pub article: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -527,6 +532,33 @@ pub async fn save_answer(
     Ok(inserted > 0)
 }
 
+/// Saves the summary's explanation to the wrong answers `transcript` to `question_id` in the user's game that don't
+/// have one yet; false (nothing saved) when there is none such, or the game is not theirs.
+pub async fn save_explanation(
+    pool: &PgPool,
+    user_id: i64,
+    game_id: i64,
+    question_id: &str,
+    transcript: &str,
+    mistake: &Mistake,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE game_answers a SET explanation = $5, article = $6 FROM games g
+         WHERE g.id = a.game_id AND g.id = $1 AND g.user_id = $2 AND a.question_id = $3 AND a.transcript = $4
+           AND NOT a.correct AND a.explanation IS NULL",
+    )
+    .bind(game_id)
+    .bind(user_id)
+    .bind(question_id)
+    .bind(transcript)
+    .bind(&mistake.explanation)
+    .bind(&mistake.article)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(updated > 0)
+}
+
 /// A "something went wrong" report about an answer to `question`, sent from the game.
 pub struct NewReport<'a> {
     pub question: &'a Question,
@@ -587,7 +619,8 @@ pub async fn game_detail(pool: &PgPool, user_id: i64, game_id: i64) -> Result<Op
         return Ok(None);
     };
     let answers = sqlx::query_as(
-        "SELECT question, expected, transcript, correct FROM game_answers WHERE game_id = $1 ORDER BY answered_at, id",
+        "SELECT question, expected, transcript, correct, explanation, article FROM game_answers
+         WHERE game_id = $1 ORDER BY answered_at, id",
     )
     .bind(id)
     .fetch_all(pool)
@@ -1134,6 +1167,29 @@ mod tests {
         let game = create_game(&pool, ola).await.unwrap();
         assert!(game_detail(&pool, ala, game).await.unwrap().is_none());
         assert!(game_detail(&pool, ola, game + 100).await.unwrap().is_none());
+    }
+
+    #[sqlx::test]
+    async fn an_explanation_is_saved_once_to_the_players_own_wrong_answer(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let ola = player(&pool, "Ola").await;
+        let game = create_game(&pool, ala).await.unwrap();
+        let q = get_question(&pool, "a1").await.unwrap().unwrap();
+        assert!(save_answer(&pool, ala, game, &q, "Paryż", false).await.unwrap());
+        assert!(save_answer(&pool, ala, game, &q, "Rzym", true).await.unwrap());
+        assert!(finish_game(&pool, ala, game).await.unwrap());
+        let mistake = |explanation: &str| Mistake { explanation: explanation.into(), article: "Rzym".into() };
+
+        assert!(!save_explanation(&pool, ola, game, "a1", "Paryż", &mistake("cudze")).await.unwrap());
+        assert!(!save_explanation(&pool, ala, game, "a1", "Rzym", &mistake("poprawna")).await.unwrap());
+        assert!(!save_explanation(&pool, ala, game, "a2", "Paryż", &mistake("inne pytanie")).await.unwrap());
+        let right = mistake("Paryż to stolica Francji.");
+        assert!(save_explanation(&pool, ala, game, "a1", "Paryż", &right).await.unwrap());
+        assert!(!save_explanation(&pool, ala, game, "a1", "Paryż", &mistake("drugi raz")).await.unwrap());
+
+        let detail = game_detail(&pool, ala, game).await.unwrap().unwrap();
+        let saved: Vec<_> = detail.answers.iter().map(|a| (a.explanation.as_deref(), a.article.as_deref())).collect();
+        assert_eq!(saved, vec![(Some("Paryż to stolica Francji."), Some("Rzym")), (None, None)]);
     }
 }
 

@@ -17,7 +17,7 @@ use std::{
 use tokio::sync::{watch, Notify};
 
 use crate::{
-    explain_mistake, explanation,
+    explain_answer, explain_mistake, explanation,
     services::{Judge, TextCache},
     speakable, Grade, Question,
 };
@@ -37,6 +37,8 @@ pub enum Prep {
     /// Everything said about the question: its spoken form, then what is said after a wrong answer (the sentence with
     /// its correct answer, as text and spoken).
     Question(Question),
+    /// The game summary's explanation of a wrong answer, the player's `transcript` of `question` (ADR 0047).
+    Explain { question: Question, transcript: String },
 }
 
 /// What waits to be prepared.
@@ -210,6 +212,12 @@ impl Preparer {
         }
     }
 
+    /// `prep` waits to be prepared.
+    #[cfg(test)]
+    pub fn is_waiting(&self, prep: &Prep) -> bool {
+        self.lock().waiting.contains(prep)
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
         // each change is a push, a pop or a remove, so the queue stays consistent even if a holder panicked
         self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -253,6 +261,10 @@ impl Preparer {
             Prep::Speech(text) => {
                 no_verdicts(verdicts).await;
                 speakable(judge, cache, text).await?;
+            }
+            Prep::Explain { question, transcript } => {
+                no_verdicts(verdicts).await;
+                explain_answer(judge, cache, question, transcript).await?;
             }
             Prep::Question(q) => {
                 no_verdicts(verdicts).await;

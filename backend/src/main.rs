@@ -77,6 +77,13 @@ const MAX_EXPLANATION_CHARS: usize = 300;
 const VERDICT_MAX_TOKENS: u32 = 64;
 /// One sentence of up to MAX_EXPLANATION_CHARS.
 const FACT_MAX_TOKENS: u32 = 256;
+/// Asked of the model so the summary's explanation of a wrong answer stays at 2–3 short sentences.
+const MAX_MISTAKE_CHARS: usize = 400;
+/// An explanation of up to MAX_MISTAKE_CHARS and an article title (ADR 0047).
+const EXPLAIN_MAX_TOKENS: u32 = 384;
+/// Longest transcript accepted by /api/explanations, in characters: what Whisper makes of MAX_AUDIO_SECS is far
+/// shorter, so this only stops forged requests.
+const MAX_EXPLAINED_TRANSCRIPT_CHARS: usize = 500;
 /// A speech rewrite gets SPEAKABLE_TOKENS_PER_CHAR per character of its text (numbers grow into words, names are
 /// listed with their spelling) plus SPEAKABLE_BASE_TOKENS, up to SPEAKABLE_MAX_TOKENS.
 const SPEAKABLE_TOKENS_PER_CHAR: u32 = 3;
@@ -88,8 +95,8 @@ pub const ADMIN_MAX_TOKENS: u32 = 1024;
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Jobs other than background jobs the judge worker answers at once (ADR 0026), next to one background job (ADR 0041),
-/// so a verdict always finds a free slot instead of waiting behind a speech rewrite. Together they fill Ollama's
-/// OLLAMA_NUM_PARALLEL (Dockerfile); the judge prompt read again after a job (`KeepsJudgePrompt`) may wait for one.
+/// so a verdict always finds a free slot instead of waiting behind a speech rewrite. With the judge prompt read again
+/// after a job (`KeepsJudgePrompt`) they fill Ollama's OLLAMA_NUM_PARALLEL (Dockerfile).
 const JUDGE_JOBS_AT_ONCE: usize = 2;
 /// The Whisper worker transcribes one recording at a time (its model is behind a lock), leaving the rest to others.
 const WHISPER_JOBS_AT_ONCE: usize = 1;
@@ -117,6 +124,7 @@ const LLM_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 const JUDGE_PROMPT: &str = include_str!("../prompts/judge.txt");
 const FACT_PROMPT: &str = include_str!("../prompts/fact.txt");
 const SPEAKABLE_PROMPT: &str = include_str!("../prompts/speakable.txt");
+const EXPLAIN_PROMPT: &str = include_str!("../prompts/explain.txt");
 /// Spoken before the correct answer when the player's answer was too broad.
 const TOO_GENERAL_PREFIX: &str = "Za mało konkretnie — ";
 #[derive(Clone, Debug, PartialEq, Eq, Hash, sqlx::FromRow)]
@@ -245,6 +253,22 @@ struct AnswerQuery {
     game: Option<i64>,
 }
 
+/// The wrong answers of a finished game whose explanations the summary asks for (ADR 0047).
+#[derive(Deserialize)]
+struct ExplanationsRequest {
+    /// The logged-in player's game to save the explanations to.
+    game: Option<i64>,
+    /// At most MAX_ROUND_SIZE.
+    answers: Vec<WrongAnswer>,
+}
+
+#[derive(Deserialize)]
+struct WrongAnswer {
+    question_id: String,
+    /// What Whisper heard, as /api/answer returned it.
+    transcript: String,
+}
+
 #[derive(Serialize)]
 struct AnswerResponse {
     transcript: String,
@@ -349,6 +373,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/judge", post(judge_handler).layer(middleware::from_fn(logging::with_request_id)))
         .route("/api/answer/:id", post(answer_handler).layer(middleware::from_fn(logging::with_request_id)))
         .route("/api/tts", post(tts_handler).layer(middleware::from_fn(logging::with_request_id)))
+        .route("/api/explanations", post(explanations_handler))
         .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
         .merge(admin::router())
         .merge(auth::router())
@@ -443,27 +468,43 @@ async fn work(config: Config) -> anyhow::Result<()> {
         let worker = Worker { name, stt, judge, background_judge, reply_prefix, jobs_at_once };
         return serve(worker, queues.whisper_jobs).await;
     }
-    let http = http_client(WORKER_LLM_TIMEOUT)?;
-    let llm = Arc::new(HttpLlm::new(http.clone(), config.llm.clone()));
-    wait_for_llm(llm.as_ref(), Purpose::Verdict).await;
     let warm_up_judge = HttpLlm::new(http_client(WORKER_WARM_UP_TIMEOUT)?, config.llm.clone());
+    let llm: Arc<dyn Judge> = Arc::new(HttpLlm::new(http_client(WORKER_LLM_TIMEOUT)?, config.llm));
+    wait_for_llm(llm.as_ref(), Purpose::Verdict).await;
     warm_up_prompts(&warm_up_judge, &[Purpose::Fact, Purpose::Speech]).await;
-    let background_judge: Option<Box<dyn Judge>> = Some(Box::new(HttpLlm::new(http, config.llm)));
-    let judge: Option<Box<dyn Judge>> = Some(Box::new(KeepsJudgePrompt { llm, reading: Arc::default() }));
+    let reading = Arc::<AtomicBool>::default();
+    let keeping = |read_again_after| KeepsJudgePrompt { llm: llm.clone(), reading: reading.clone(), read_again_after };
+    let judge: Option<Box<dyn Judge>> = Some(Box::new(keeping(foreground_reads_judge_prompt_again)));
+    let background_judge: Option<Box<dyn Judge>> = Some(Box::new(keeping(background_reads_judge_prompt_again)));
     let jobs_at_once = JUDGE_JOBS_AT_ONCE;
     let worker = Worker { name: "judge", stt: None, judge, background_judge, reply_prefix, jobs_at_once };
     serve(worker, queues.judge_jobs).await
 }
 
-/// The judge worker's LLM for the jobs other than background jobs (ADR 0043). After each one that isn't a verdict (a
-/// correct-answer sentence, the questions page's suggestions), it reads the judge prompt again in the background.
-/// llama.cpp gives a prompt whose own slot is busy, or that shares nothing with what its slots hold, the least recently
-/// used free slot, which can be the judge prompt's: read again, the judge prompt's slot is newer than the others, so
-/// the next such prompt takes another one, and a judge prompt that was pushed out is back before the next verdict.
+/// The judge worker's LLM (ADR 0043, 0047). After a job whose prompt may have taken the judge prompt's slot
+/// (`read_again_after`), it reads the judge prompt again in the background. llama.cpp gives a prompt whose own slot is
+/// busy, or that shares nothing with what its slots hold, the least recently used free slot, which can be the judge
+/// prompt's: read again, the judge prompt's slot is newer than the others, so the next such prompt takes another one,
+/// and a judge prompt that was pushed out is back before the next verdict.
 struct KeepsJudgePrompt {
     llm: Arc<dyn Judge>,
-    /// Set while the judge prompt is read again, so a burst of jobs reads it once.
+    /// Set while the judge prompt is read again, so a burst of jobs reads it once; shared by the worker's two
+    /// `KeepsJudgePrompt`s.
     reading: Arc<AtomicBool>,
+    read_again_after: fn(Purpose) -> bool,
+}
+
+/// Every job other than a background job and a verdict: a correct-answer sentence that runs while a background job
+/// holds the fact prompt's slot, the questions page's suggestions (ADR 0043).
+fn foreground_reads_judge_prompt_again(purpose: Purpose) -> bool {
+    purpose != Purpose::Verdict
+}
+
+/// Background jobs run one at a time, and the fact and speech prompts always find their own slot (ADR 0041). The
+/// summary's explanations aren't read at start, so the first takes a free slot, which can be the judge prompt's
+/// (ADR 0047).
+fn background_reads_judge_prompt_again(purpose: Purpose) -> bool {
+    !matches!(purpose, Purpose::Verdict | Purpose::Fact | Purpose::Speech)
 }
 
 impl Judge for KeepsJudgePrompt {
@@ -471,7 +512,7 @@ impl Judge for KeepsJudgePrompt {
         -> services::BoxFuture<'_, anyhow::Result<String>> {
         Box::pin(async move {
             let reply = self.llm.complete(purpose, prompt, schema, max_tokens).await;
-            if purpose != Purpose::Verdict && !self.reading.swap(true, Ordering::Relaxed) {
+            if (self.read_again_after)(purpose) && !self.reading.swap(true, Ordering::Relaxed) {
                 let (llm, reading) = (self.llm.clone(), self.reading.clone());
                 tokio::spawn(async move {
                     let started = Instant::now();
@@ -936,6 +977,46 @@ fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
     Ok(())
 }
 
+/// The summary's explanations of a finished game's wrong answers, in the order asked; `null` for one that isn't
+/// ready yet, whose question is gone, or that the LLM could not explain (ADR 0047). Never waits for the LLM: what isn't
+/// in the text cache yet is queued as a background job, and the frontend asks again for what is still missing. With
+/// `game` and a logged-in player, each explanation found is also saved to that game's answer, when it is theirs.
+async fn explanations_handler(
+    State(state): State<Arc<AppState>>,
+    user: Option<auth::AuthUser>,
+    Json(req): Json<ExplanationsRequest>,
+) -> Result<Json<Vec<Option<Mistake>>>, StatusCode> {
+    if req.answers.len() as i64 > MAX_ROUND_SIZE {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if req.answers.iter().any(|a| a.transcript.chars().count() > MAX_EXPLAINED_TRANSCRIPT_CHARS) {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let save_to = user.zip(req.game);
+    let (mut found, mut missing) = (Vec::with_capacity(req.answers.len()), Vec::new());
+    for WrongAnswer { question_id, transcript } in req.answers {
+        let Some(q) = db::get_question(&state.db, &question_id).await.map_err(internal_error)? else {
+            found.push(None);
+            continue;
+        };
+        let Some(mistake) = mistake_if_ready(state.judge.as_ref(), state.text_cache.as_ref(), &q, &transcript).await
+        else {
+            missing.push(prepare::Prep::Explain { question: q, transcript });
+            found.push(None);
+            continue;
+        };
+        if let Some((auth::AuthUser(user_id), game_id)) = save_to {
+            // the summary still shows it when saving fails
+            if let Err(e) = db::save_explanation(&state.db, user_id, game_id, &q.id, &transcript, &mistake).await {
+                tracing::error!("cannot save an explanation to game {game_id}: {e}");
+            }
+        }
+        found.push(Some(mistake));
+    }
+    state.preparer.add(missing);
+    Ok(Json(found))
+}
+
 /// The judge is the LLM only — if it is unreachable or gives no verdict by `deadline` the answer cannot be judged
 /// (503). Puts the time the verdict and the correct-answer sentence took into `stages`.
 async fn judge(
@@ -1031,6 +1112,16 @@ struct Sentence {
     sentence: String,
 }
 
+/// The summary's explanation of a wrong answer (ADR 0047).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mistake {
+    /// Why the answer is wrong, and the correct answer with a fact to remember it by.
+    pub explanation: String,
+    /// The title of a Polish Wikipedia article about the subject, as the model wrote it: the frontend links a search
+    /// for it, never a URL the model wrote.
+    pub article: String,
+}
+
 #[derive(Deserialize)]
 struct Speakable {
     text: String,
@@ -1047,6 +1138,21 @@ async fn explain_mistake(judge: &dyn Judge, cache: &dyn TextCache, q: &Question)
     let schema = string_schema("sentence");
     let prompt = fact_prompt(q);
     Ok(cached_llm_json::<Sentence>(judge, cache, Purpose::Fact, &prompt, schema, FACT_MAX_TOKENS).await?.sentence)
+}
+
+/// Why the player's `answer` to `q` was wrong, with the correct answer, and a Polish Wikipedia article to read
+/// (ADR 0047).
+/// It depends on what the player said, so it is cached by question and transcript.
+async fn explain_answer(judge: &dyn Judge, cache: &dyn TextCache, q: &Question, answer: &str)
+    -> anyhow::Result<Mistake> {
+    let prompt = explain_prompt(q, answer);
+    cached_llm_json::<Mistake>(judge, cache, Purpose::Explain, &prompt, mistake_schema(), EXPLAIN_MAX_TOKENS).await
+}
+
+/// `explain_answer` when it is already in the text cache; `None` without asking the LLM otherwise.
+async fn mistake_if_ready(judge: &dyn Judge, cache: &dyn TextCache, q: &Question, answer: &str) -> Option<Mistake> {
+    let key = cache::key(judge.model(), &explain_prompt(q, answer), &mistake_schema());
+    cached_json::<Mistake>(cache, &key).await
 }
 
 fn explanation(fact: &str, grade: Grade) -> String {
@@ -1139,6 +1245,23 @@ fn speakable_schema() -> serde_json::Value {
 fn fact_prompt(q: &Question) -> String {
     let max_chars = MAX_EXPLANATION_CHARS.to_string();
     fill_prompt(FACT_PROMPT, &[("question", &q.question), ("answer", &q.answer), ("max_chars", &max_chars)])
+}
+
+fn mistake_schema() -> serde_json::Value {
+    let string = serde_json::json!({ "type": "string" });
+    serde_json::json!({
+        "type": "object",
+        "properties": { "explanation": string, "article": string },
+        "required": ["explanation", "article"],
+        "additionalProperties": false
+    })
+}
+
+fn explain_prompt(q: &Question, answer: &str) -> String {
+    let max_chars = MAX_MISTAKE_CHARS.to_string();
+    // the player's words last, so no slot written in them is filled
+    let (question, correct) = (("question", q.question.as_str()), ("answer", q.answer.as_str()));
+    fill_prompt(EXPLAIN_PROMPT, &[("max_chars", &max_chars), question, correct, ("player_answer", answer)])
 }
 
 fn judge_prompt(q: &Question, answer: &str) -> String {
@@ -1313,7 +1436,8 @@ mod tests {
     #[test]
     fn prompts_have_every_slot_filled() {
         let q = tour_de_ski();
-        for p in [fact_prompt(&q), judge_prompt(&q, "narciarstwo"), speakable_prompt("w XX wieku")] {
+        let explain = explain_prompt(&q, "");
+        for p in [fact_prompt(&q), judge_prompt(&q, "narciarstwo"), speakable_prompt("w XX wieku"), explain] {
             for slot in ["{question}", "{answer}", "{player_answer}", "{max_chars}", "{text}"] {
                 assert!(!p.contains(slot), "{slot} left in: {p}");
             }
@@ -1336,6 +1460,56 @@ mod tests {
         for grade in GRADES {
             assert!(p.contains(&format!(r#"{{"verdict": "{grade}"}}"#)), "{grade}");
         }
+    }
+
+    #[test]
+    fn explain_prompt_ends_with_the_players_answer_as_said() {
+        let p = explain_prompt(&tour_de_ski(), "skoki {question}");
+        assert!(p.contains(&format!("najwyżej {MAX_MISTAKE_CHARS} znaków")));
+        assert!(p.ends_with(
+            "<question>Tour de Ski to turniej w której dyscyplinie?</question>\n\
+             <correct_answer>w biegach narciarskich</correct_answer>\n\
+             <player_answer>skoki {question}</player_answer>\n"
+        ));
+    }
+
+    #[test]
+    fn only_explanations_among_background_jobs_have_the_judge_prompt_read_again() {
+        assert!(background_reads_judge_prompt_again(Purpose::Explain));
+        for purpose in [Purpose::Fact, Purpose::Speech] {
+            assert!(!background_reads_judge_prompt_again(purpose));
+            assert!(foreground_reads_judge_prompt_again(purpose));
+        }
+        assert!(!foreground_reads_judge_prompt_again(Purpose::Verdict));
+    }
+
+    #[sqlx::test]
+    async fn explanations_come_from_the_cache_and_the_rest_are_queued(pool: sqlx::PgPool) {
+        sqlx::query("INSERT INTO questions (id, question, answer) VALUES ('q1', 'Stolica Francji?', 'Paryż')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let state = test_state(pool);
+        let ask = |answers: &[(&str, &str)]| {
+            let answer = |&(id, said): &(&str, &str)| WrongAnswer { question_id: id.into(), transcript: said.into() };
+            let req = ExplanationsRequest { game: None, answers: answers.iter().map(answer).collect() };
+            explanations_handler(State(state.clone()), None, Json(req))
+        };
+        let Json(found) = ask(&[("q1", "Lyon"), ("gone", "x")]).await.unwrap();
+        assert_eq!(found, vec![None, None]);
+        let q = find_question(&state, "q1").await.unwrap();
+        assert!(state.preparer.is_waiting(&prepare::Prep::Explain { question: q.clone(), transcript: "Lyon".into() }));
+
+        let mistake = Mistake { explanation: "Lyon nie jest stolicą.".into(), article: "Paryż".into() };
+        let key = cache::key(state.judge.model(), &explain_prompt(&q, "Lyon"), &mistake_schema());
+        state.text_cache.put(&key, serde_json::to_string(&mistake).unwrap()).await.unwrap();
+        let Json(found) = ask(&[("q1", "Lyon"), ("q1", "Marsylia")]).await.unwrap();
+        assert_eq!(found, vec![Some(mistake), None]);
+
+        let too_long = "a".repeat(MAX_EXPLAINED_TRANSCRIPT_CHARS + 1);
+        assert_eq!(ask(&[("q1", &too_long)]).await.unwrap_err(), StatusCode::PAYLOAD_TOO_LARGE);
+        let too_many = vec![("q1", "x"); MAX_ROUND_SIZE as usize + 1];
+        assert_eq!(ask(&too_many).await.unwrap_err(), StatusCode::BAD_REQUEST);
     }
 
     #[test]
@@ -1464,7 +1638,8 @@ mod tests {
     #[tokio::test]
     async fn the_judge_prompt_is_read_again_after_a_job_other_than_a_verdict() {
         let llm = Arc::new(RecordingJudge::default());
-        let judge = KeepsJudgePrompt { llm: llm.clone(), reading: Arc::default() };
+        let read_again_after = foreground_reads_judge_prompt_again;
+        let judge = KeepsJudgePrompt { llm: llm.clone(), reading: Arc::default(), read_again_after };
         judge.complete(Purpose::Verdict, String::new(), serde_json::json!({}), 1).await.unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(*llm.0.lock().unwrap(), [Purpose::Verdict], "the judge prompt was read again after a verdict");

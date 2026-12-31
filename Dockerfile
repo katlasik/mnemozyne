@@ -31,10 +31,10 @@ CMD ["mnemozyne"]
 
 FROM ollama/ollama:0.40.25 AS judge
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
-# Ollama listens only inside the task; the model stays loaded between jobs until the task stops. Each of the 3 slots
-# keeps what it has read of a prompt, so the judge, fact and speech prompts each keep their processed instructions
-# (the worker reads every prompt once at start) instead of evicting each other's (ADR 0043)
-ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=3
+# Ollama listens only inside the task; the model stays loaded between jobs until the task stops. Each of the 4 slots
+# keeps what it has read of a prompt, so the judge, fact and speech prompts (the worker reads them once at start) and
+# the summary's explanations each keep their processed instructions instead of evicting each other's (ADR 0043, 0047)
+ENV OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=4
 # Experiment: ggml picks a CPU backend at start by the host's features. The SVE ones are deleted, so every Graviton
 # runs the NEON backend Graviton 2 picks (armv8.2_2), as prefill was much slower on Graviton 4's. To revert, delete
 # this RUN (ADR 0044)
