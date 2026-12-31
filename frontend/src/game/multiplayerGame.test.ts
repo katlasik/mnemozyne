@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { speechT } from "../i18n";
+import type { AnswerResult, PublicQuestion } from "./api";
+import { AFTER_VERDICT_MS, type GameView } from "./engine";
+import { BUZZER_MS, START_CHANCES } from "./multiplayer";
+import { MultiplayerGame } from "./multiplayerGame";
+
+// Fakes for the speech, the microphone and the server, so the loop runs without audio or network.
+const fake = vi.hoisted(() => ({
+  spoken: [] as string[],
+  sounds: [] as string[],
+  /** The host keeps speaking: `speak` doesn't end. */
+  speaking: false,
+  speechStopped: false,
+  micClosed: false,
+  questions: [] as PublicQuestion[],
+  submitAnswer: (() => Promise.reject(new Error("no verdict set"))) as () => Promise<AnswerResult>,
+  fetchExpected: vi.fn<(id: string) => Promise<string>>(),
+}));
+
+vi.mock("./speech", () => ({
+  loadVolume: () => 1,
+  Speech: class {
+    unlock() {}
+    prefetch() {}
+    fetch() {
+      return Promise.resolve();
+    }
+    speak(text: string) {
+      fake.spoken.push(text);
+      return fake.speaking ? new Promise<boolean>(() => {}) : Promise.resolve(true);
+    }
+    playGood() {
+      fake.sounds.push("good");
+      return Promise.resolve();
+    }
+    playBad() {
+      fake.sounds.push("bad");
+      return Promise.resolve();
+    }
+    playBuzzersOpen() {
+      fake.sounds.push("buzzers");
+      return Promise.resolve();
+    }
+    stop() {
+      fake.speechStopped = true;
+    }
+    cancelFetches() {}
+  },
+}));
+
+vi.mock("./mic", () => ({
+  WHISPER_RATE: 16000,
+  Mic: class {
+    open() {
+      return Promise.resolve();
+    }
+    record() {
+      return Promise.resolve(new Float32Array(1));
+    }
+    close() {
+      fake.micClosed = true;
+    }
+  },
+}));
+
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  fetchQuestions: () => Promise.resolve(fake.questions),
+  fetchReady: (ids: readonly string[]) => Promise.resolve({ ready: ids.length, percent: 100 }),
+  submitAnswer: () => fake.submitAnswer(),
+  fetchExpected: (id: string) => fake.fetchExpected(id),
+  fetchExplanations: (asked: readonly unknown[]) => Promise.resolve(asked.map(() => null)),
+}));
+
+vi.mock("./engine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./engine")>()),
+  browserSupported: () => true,
+}));
+
+const NAMES = ["Ala", "Bartek", "Celina"];
+const QUESTIONS: PublicQuestion[] = [
+  { id: "q1", question: "Stolica Francji?" },
+  { id: "q2", question: "Stolica Polski?" },
+  { id: "q3", question: "Stolica Włoch?" },
+];
+const view: GameView = { level() {}, timerStart() {}, timerStop() {}, timerReset() {} };
+
+const verdict = (correct: boolean): AnswerResult => ({ transcript: "Lyon", correct, expected: "Paryż" });
+
+/** Lets the loop run as far as it gets without time passing. */
+async function settle() {
+  for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(0);
+}
+
+describe("MultiplayerGame", () => {
+  let game: MultiplayerGame;
+  const turn = () => game.getSnapshot().game!.turn;
+  const players = () => game.getSnapshot().game!.players;
+
+  /** Starts a game of `questions` and runs it until the buzzers of the first question open. */
+  async function start(questions = QUESTIONS) {
+    fake.questions = questions;
+    void game.start(NAMES, { count: questions.length, tags: [] });
+    await settle();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    fake.spoken = [];
+    fake.sounds = [];
+    fake.speaking = false;
+    fake.speechStopped = false;
+    fake.micClosed = false;
+    fake.fetchExpected.mockReset();
+    game = new MultiplayerGame(view);
+  });
+
+  afterEach(() => {
+    game.stop();
+    vi.useRealTimers();
+  });
+
+  it("reads the question, then opens the buzzers", async () => {
+    await start();
+    expect(game.getSnapshot().screen).toBe("game");
+    expect(fake.spoken).toEqual(["Stolica Francji?"]);
+    expect(fake.sounds).toEqual(["buzzers"]);
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  it("gives the question to the first player who presses and ignores the others", async () => {
+    fake.submitAnswer = () => new Promise(() => {}); // the judge doesn't answer yet
+    await start();
+    game.press(1);
+    game.press(0);
+    await settle();
+    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: false });
+    expect(fake.spoken).toContain(speechT("multiplayer.answers", { name: "Bartek" }));
+    expect(fake.spoken).not.toContain(speechT("multiplayer.answers", { name: "Ala" }));
+    expect(game.getSnapshot().status).toBe("checking");
+  });
+
+  it("ignores a press while the question is read", async () => {
+    fake.speaking = true;
+    await start();
+    expect(turn().kind).toBe("reading");
+    game.press(0);
+    expect(turn().kind).toBe("reading");
+  });
+
+  it("says the correct answer when nobody presses in time, and moves to the next question", async () => {
+    fake.fetchExpected.mockResolvedValue("Paryż");
+    await start();
+    await vi.advanceTimersByTimeAsync(BUZZER_MS);
+    await settle();
+    expect(fake.fetchExpected).toHaveBeenCalledWith("q1");
+    expect(fake.spoken.slice(1, 3)).toEqual([speechT("multiplayer.nobody"), "Paryż"]);
+    expect(game.getSnapshot().played).toEqual([
+      { questionId: "q1", question: "Stolica Francji?", expected: "Paryż", player: null, correct: null },
+    ]);
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(game.getSnapshot().game!.question).toBe(1);
+    expect(fake.spoken.at(-1)).toBe("Stolica Polski?");
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  it("moves on without the answer when it can't be fetched", async () => {
+    fake.fetchExpected.mockRejectedValue(new Error("down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await start();
+    await vi.advanceTimersByTimeAsync(BUZZER_MS);
+    await settle();
+    expect(fake.spoken.slice(1)).toEqual([speechT("multiplayer.nobody")]);
+    expect(game.getSnapshot().played[0].expected).toBe("");
+  });
+
+  it("gives points for a right answer and lets the player choose who answers next", async () => {
+    fake.submitAnswer = () => Promise.resolve(verdict(true));
+    await start();
+    game.press(1);
+    await settle();
+    expect(fake.sounds).toContain("good");
+    expect(players()[1].points).toBe(10);
+    expect(game.getSnapshot().verdict).toEqual({ kind: "good" });
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.choose", { name: "Bartek" }));
+
+    fake.submitAnswer = () => new Promise(() => {});
+    game.press(2);
+    await settle();
+    expect(game.getSnapshot().game!.question).toBe(1);
+    expect(fake.spoken.slice(-2)).toEqual([speechT("multiplayer.answers", { name: "Celina" }), "Stolica Polski?"]);
+    expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false });
+  });
+
+  it("takes a chance for a wrong answer, says the correction and opens the buzzers for the next question", async () => {
+    fake.submitAnswer = () => Promise.resolve(verdict(false));
+    await start();
+    game.press(0);
+    await settle();
+    expect(players()[0]).toMatchObject({ points: 0, chances: START_CHANCES - 1 });
+    expect(fake.sounds).toContain("bad");
+    expect(fake.spoken.at(-1)).toBe("Paryż");
+    expect(game.getSnapshot().played[0]).toMatchObject({ player: 0, correct: false, given: "Lyon" });
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(game.getSnapshot().game!.question).toBe(1);
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  it("says when a wrong answer puts the player out", async () => {
+    fake.submitAnswer = () => Promise.resolve(verdict(false));
+    await start();
+    for (let i = 0; i < START_CHANCES - 1; i++) {
+      game.press(0);
+      await settle();
+      await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+      await settle();
+    }
+    expect(fake.spoken).not.toContain(speechT("multiplayer.out", { name: "Ala" }));
+    // the last question: the game ends after it, but the player still hears they're out
+    game.press(0);
+    await settle();
+    expect(players()[0].chances).toBe(START_CHANCES - 3);
+    expect(fake.spoken).toContain(speechT("multiplayer.out", { name: "Ala" }));
+  });
+
+  it("changes neither points nor chances when the answer can't be judged", async () => {
+    fake.submitAnswer = () => Promise.reject(new Error("judge down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await start();
+    game.press(1);
+    await settle();
+    expect(players()[1]).toMatchObject({ points: 0, chances: START_CHANCES });
+    expect(game.getSnapshot().verdict).toEqual({ kind: "error" });
+    expect(fake.spoken.at(-1)).toBe(speechT("judgeFailed"));
+    expect(game.getSnapshot().played[0]).toMatchObject({ player: 1, correct: null, expected: "" });
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(game.getSnapshot().game!.question).toBe(1);
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  it("ends with the winner after the last question", async () => {
+    fake.submitAnswer = () => Promise.resolve(verdict(true));
+    await start(QUESTIONS.slice(0, 1));
+    game.press(2);
+    await settle();
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(game.getSnapshot().screen).toBe("end");
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.winner", { name: "Celina" }));
+  });
+
+  it("ends with a shared win when the best players have the same points", async () => {
+    fake.fetchExpected.mockResolvedValue("Paryż");
+    await start(QUESTIONS.slice(0, 1));
+    await vi.advanceTimersByTimeAsync(BUZZER_MS);
+    await settle();
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(game.getSnapshot().screen).toBe("end");
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.tie", { names: "Ala, Bartek, Celina" }));
+  });
+
+  it("stops the game, the speech and the microphone on stop()", async () => {
+    await start();
+    game.stop();
+    await vi.advanceTimersByTimeAsync(BUZZER_MS);
+    await settle();
+    expect(fake.speechStopped).toBe(true);
+    expect(fake.micClosed).toBe(true);
+    expect(fake.fetchExpected).not.toHaveBeenCalled();
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+    expect(game.getSnapshot().screen).toBe("game");
+  });
+});

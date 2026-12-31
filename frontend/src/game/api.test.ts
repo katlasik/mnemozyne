@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { answerUrl, mistakesUrl, questionsUrl, readyUrl } from "./api";
+import { answerUrl, fetchExpected, mistakesUrl, questionsUrl, readyUrl } from "./api";
 
 describe("readyUrl", () => {
   it("sends the ids comma-separated, in order", () => {
@@ -44,5 +44,25 @@ describe("answerUrl", () => {
 
   it("names the saved game", () => {
     expect(answerUrl("q 1", 42)).toBe("/api/answer/q%201?game=42");
+  });
+});
+
+describe("fetchExpected", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks the judge with an empty answer and returns the correct one", async () => {
+    const fetch = vi.fn(() => Promise.resolve(Response.json({ correct: false, expected: "Paryż" })));
+    vi.stubGlobal("fetch", fetch);
+    expect(await fetchExpected("q1")).toBe("Paryż");
+    expect(fetch).toHaveBeenCalledWith("/api/judge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "q1", answer: "" }),
+    });
+  });
+
+  it("fails when the judge does", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
+    await expect(fetchExpected("q1")).rejects.toThrow("503");
   });
 });

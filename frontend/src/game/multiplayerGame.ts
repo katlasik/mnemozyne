@@ -265,6 +265,7 @@ export class MultiplayerGame {
     });
     await speech.speak(speechT("multiplayer.nobody"));
     const answer = await expected;
+    if (this.stopped) return;
     this.set({
       played: [
         ...this.state.played,
