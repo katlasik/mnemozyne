@@ -151,7 +151,9 @@ flowchart LR
    asks again every 5 s for up to 5 minutes, and replaces each sentence when its explanation arrives. The article
    is linked as a search on pl.wikipedia.org, never as a URL the model wrote. For a logged-in player, each
    explanation found is also saved to the answer in `game_answers`, so the history shows it
-   ([0049](adr/0049-llm-explains-wrong-answers-after-the-game.md)).
+   ([0049](adr/0049-llm-explains-wrong-answers-after-the-game.md)). The endpoint needs no login, so each client (the
+   IP address CloudFront saw) may queue at most 40 new explanations in 10 minutes; past that it gets only the cached
+   ones ([0050](adr/0050-explain-jobs-limited-per-client.md)).
 
 ### Logs and metrics (being built, #85)
 

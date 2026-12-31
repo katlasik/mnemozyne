@@ -10,6 +10,7 @@ mod google;
 #[cfg(feature = "aws")]
 mod dynamo;
 mod jobs;
+mod limit;
 mod llm;
 mod logging;
 mod prepare;
@@ -32,7 +33,7 @@ use anyhow::Context;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     middleware,
     response::IntoResponse,
     routing::{any, get, post},
@@ -85,6 +86,10 @@ const EXPLAIN_MAX_TOKENS: u32 = 256;
 /// Longest transcript accepted by /api/explanations, in characters: what Whisper makes of MAX_AUDIO_SECS is far
 /// shorter, so this only stops forged requests.
 const MAX_EXPLAINED_TRANSCRIPT_CHARS: usize = 500;
+/// New explain jobs one client may queue within EXPLAIN_JOBS_WINDOW (ADR 0050): a few games' worth of wrong answers,
+/// so a player never meets it, but a script can't keep the judge worker busy. Explanations already cached are free.
+const EXPLAIN_JOBS_PER_CLIENT: usize = 40;
+const EXPLAIN_JOBS_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// A speech rewrite gets SPEAKABLE_TOKENS_PER_CHAR per character of its text (numbers grow into words, names are
 /// listed with their spelling) plus SPEAKABLE_BASE_TOKENS, up to SPEAKABLE_MAX_TOKENS.
 const SPEAKABLE_TOKENS_PER_CHAR: u32 = 3;
@@ -187,6 +192,8 @@ struct AppState {
     judge_jobs: Option<String>,
     /// Makes the spoken texts of each round picked, saved question and backfill before they are needed.
     preparer: prepare::Preparer,
+    /// How many new explain jobs each client may queue (ADR 0050).
+    explain_limit: limit::JobLimit,
 }
 
 #[derive(Deserialize)]
@@ -373,6 +380,7 @@ async fn main() -> anyhow::Result<()> {
         warm_up,
         judge_jobs,
         preparer: prepare::Preparer::default(),
+        explain_limit: limit::JobLimit::new(EXPLAIN_JOBS_PER_CLIENT, EXPLAIN_JOBS_WINDOW),
     });
     {
         let state = state.clone();
@@ -1019,11 +1027,13 @@ fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
 
 /// The summary's explanations of a finished game's wrong answers, in the order asked; `null` for one that isn't
 /// ready yet, whose question is gone, or that the LLM could not explain (ADR 0049). Never waits for the LLM: what isn't
-/// in the text cache yet is queued as a background job, and the frontend asks again for what is still missing. With
-/// `game` and a logged-in player, each explanation found is also saved to that game's answer, when it is theirs.
+/// in the text cache yet is queued as a background job while the client hasn't queued too many (ADR 0050), and the
+/// frontend asks again for what is still missing. With `game` and a logged-in player, each explanation found is also
+/// saved to that game's answer, when it is theirs.
 async fn explanations_handler(
     State(state): State<Arc<AppState>>,
     user: Option<auth::AuthUser>,
+    headers: HeaderMap,
     Json(req): Json<ExplanationsRequest>,
 ) -> Result<Json<Vec<Option<Mistake>>>, StatusCode> {
     if req.answers.len() as i64 > MAX_ROUND_SIZE {
@@ -1053,7 +1063,7 @@ async fn explanations_handler(
         }
         found.push(Some(mistake));
     }
-    state.preparer.add(missing);
+    state.preparer.add(state.explain_limit.admit(limit::client(&headers), missing, Instant::now()));
     Ok(Json(found))
 }
 
@@ -1532,7 +1542,7 @@ mod tests {
         let ask = |answers: &[(&str, &str)]| {
             let answer = |&(id, said): &(&str, &str)| WrongAnswer { question_id: id.into(), transcript: said.into() };
             let req = ExplanationsRequest { game: None, answers: answers.iter().map(answer).collect() };
-            explanations_handler(State(state.clone()), None, Json(req))
+            explanations_handler(State(state.clone()), None, HeaderMap::new(), Json(req))
         };
         let Json(found) = ask(&[("q1", "Lyon"), ("gone", "x")]).await.unwrap();
         assert_eq!(found, vec![None, None]);
@@ -1549,6 +1559,43 @@ mod tests {
         assert_eq!(ask(&[("q1", &too_long)]).await.unwrap_err(), StatusCode::PAYLOAD_TOO_LARGE);
         let too_many = vec![("q1", "x"); MAX_ROUND_SIZE as usize + 1];
         assert_eq!(ask(&too_many).await.unwrap_err(), StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test]
+    async fn over_its_limit_a_client_gets_cached_explanations_and_queues_nothing(pool: sqlx::PgPool) {
+        sqlx::query("INSERT INTO questions (id, question, answer) VALUES ('q1', 'Stolica Francji?', 'Paryż')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let state = test_state(pool);
+        let q = find_question(&state, "q1").await.unwrap();
+        let mistake = Mistake { explanation: "Lyon nie jest stolicą.".into(), article: "Paryż".into() };
+        let key = cache::key(state.judge.model(), &explain_prompt(&q, "Lyon"), &mistake_schema());
+        state.text_cache.put(&key, serde_json::to_string(&mistake).unwrap()).await.unwrap();
+        let ask = |client: &str, said: Vec<String>| {
+            let address = ("cloudfront-viewer-address".parse().unwrap(), client.parse().unwrap());
+            let headers = HeaderMap::from_iter([address]);
+            let answers = said.into_iter().map(|transcript| WrongAnswer { question_id: "q1".into(), transcript });
+            let req = ExplanationsRequest { game: None, answers: answers.collect() };
+            explanations_handler(State(state.clone()), None, headers, Json(req))
+        };
+        let waiting = |said: &str| {
+            state.preparer.is_waiting(&prepare::Prep::Explain { question: q.clone(), transcript: said.into() })
+        };
+
+        let made_up: Vec<String> = (0..=EXPLAIN_JOBS_PER_CLIENT).map(|i| format!("miasto {i}")).collect();
+        let Json(found) = ask("192.0.2.1:1000", made_up.clone()).await.unwrap();
+        assert!(found.iter().all(Option::is_none));
+        assert!(made_up[..EXPLAIN_JOBS_PER_CLIENT].iter().all(|said| waiting(said)));
+        assert!(!waiting(&made_up[EXPLAIN_JOBS_PER_CLIENT]));
+
+        let Json(found) = ask("192.0.2.1:2000", vec!["Lyon".into(), "Marsylia".into()]).await.unwrap();
+        assert_eq!(found, vec![Some(mistake), None]);
+        assert!(!waiting("Marsylia"));
+
+        let Json(found) = ask("192.0.2.2:1000", vec!["Marsylia".into()]).await.unwrap();
+        assert_eq!(found, vec![None]);
+        assert!(waiting("Marsylia"));
     }
 
     #[test]
@@ -1624,6 +1671,7 @@ mod tests {
             warm_up: None,
             judge_jobs: None,
             preparer: prepare::Preparer::default(),
+            explain_limit: limit::JobLimit::new(EXPLAIN_JOBS_PER_CLIENT, EXPLAIN_JOBS_WINDOW),
         })
     }
 

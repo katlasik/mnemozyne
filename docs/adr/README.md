@@ -58,4 +58,5 @@ the git history.
 | [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |
 | [0047](0047-question-ranking-by-all-players-answers.md) | Ranking of questions by the share of correct answers of all players | Accepted |
 | [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |
-| [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted |
+| [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted (amended by [0050](0050-explain-jobs-limited-per-client.md)) |
+| [0050](0050-explain-jobs-limited-per-client.md) | Each client may queue at most 40 new explain jobs in 10 minutes | Accepted |
