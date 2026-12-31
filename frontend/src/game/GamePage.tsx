@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useSession } from "../account/session";
 import { Header } from "../Header";
 import { LearnMore } from "../LearnMore";
 import { shownQuestion } from "../questionText";
-import { CustomGame } from "./CustomGame";
 import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
-import { Game, QUICK_GAME_SIZES, QUICK_ROUND } from "./engine";
+import { Game, QUICK_ROUND } from "./engine";
+import { ModeChoice, SoloChoice } from "./StartChoice";
 import { domView } from "./timerView";
 import { VerdictLine } from "./VerdictLine";
 
 /** The query parameter that shows the debug tools (`/?debug`). */
 const DEBUG_PARAM = "debug";
+/** The query parameter of the start screen's mode, and its value for the single-player choice (`/?mode=solo`). */
+const MODE_PARAM = "mode";
+const SOLO_MODE = "solo";
 
 export function GamePage() {
   const { t } = useTranslation();
@@ -26,10 +29,14 @@ export function GamePage() {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
   const { user } = useSession();
   const loggedIn = !!user;
-  const [customOpen, setCustomOpen] = useState(false);
-  const [params] = useSearchParams();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   /** The debug tools under the game, shown only with `?debug` in the address. */
   const debugTools = params.has(DEBUG_PARAM);
+  /** The single-player choice (`/?mode=solo`) instead of the mode choice; in the address, so the back button returns. */
+  const solo = params.get(MODE_PARAM) === SOLO_MODE;
+  /** The player moved between the mode choice and the single-player choice, so the new screen takes the focus. */
+  const [switched, setSwitched] = useState(false);
 
   useEffect(() => () => game.stop(), [game]);
   // the round is picked and the fixed lines are prepared when the page opens, so their speech is ready for the game
@@ -60,6 +67,50 @@ export function GamePage() {
   const cannotStart = state.starting || state.error === "unsupported" || waiting?.length !== 0;
   const reviewed = state.reviewing === null ? undefined : state.answers[state.reviewing];
 
+  const openSolo = () => {
+    setSwitched(true);
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(MODE_PARAM, SOLO_MODE);
+        return next;
+      },
+      { state: { fromModes: true } },
+    );
+  };
+  const closeSolo = () => {
+    setSwitched(true);
+    // back through the history when the mode choice is the page before, so the browser's back button doesn't return here
+    if ((location.state as { fromModes?: boolean } | null)?.fromModes) {
+      navigate(-1);
+      return;
+    }
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(MODE_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const status = (
+    <>
+      {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
+      {waiting?.map((service) => (
+        <p key={service} className="muted">
+          {t(`game.waiting.${service}`)}
+        </p>
+      ))}
+      {state.preparing !== null && (
+        <label className="preparing muted">
+          {t("game.preparing")}
+          <progress max={100} value={state.preparing} />
+        </label>
+      )}
+    </>
+  );
+
   return (
     <main>
       <Header>
@@ -80,53 +131,28 @@ export function GamePage() {
 
       {state.screen === "start" && (
         <section className="screen start">
-          {user && <h2 className="greeting">{t("game.greeting", { name: user.name })}</h2>}
-          <p className="lead">
-            {t("game.intro")}
-          </p>
-          {state.error && <p className="warning">{t(`game.errors.${state.error}`)}</p>}
-          {waiting?.map((service) => (
-            <p key={service} className="muted">
-              {t(`game.waiting.${service}`)}
-            </p>
-          ))}
-          {state.preparing !== null && (
-            <label className="preparing muted">
-              {t("game.preparing")}
-              <progress max={100} value={state.preparing} />
-            </label>
-          )}
-          {!customOpen && (
-            <div className="plates">
-              {QUICK_GAME_SIZES.map((count, i) => (
-                <button
-                  key={count}
-                  className={`plate ${i === 0 ? "primary" : "secondary"}`}
-                  disabled={cannotStart}
-                  onClick={() => void game.start(loggedIn, { count, tags: [] })}
-                >
-                  <Trans i18nKey="game.quickGame" count={count} components={{ num: <b />, noun: <span /> }} />
-                </button>
-              ))}
-              <button className="secondary wide" disabled={cannotStart} onClick={() => setCustomOpen(true)}>
-                {t("game.customGame")}
-              </button>
-              <button className="secondary wide" disabled={cannotStart} onClick={() => navigate("/multiplayer")}>
-                {t("game.multiplayer.title")}
-              </button>
-              <hr className="plates-separator" />
-              <button className="secondary wide" onClick={() => navigate("/questions")}>
-                {t("game.questions")}
-              </button>
-            </div>
-          )}
-          {customOpen && (
-            <CustomGame
-              loggedIn={loggedIn}
+          {solo ? (
+            <SoloChoice
+              name={user?.name}
               disabled={cannotStart}
+              focusFirst={switched}
+              loggedIn={loggedIn}
               onPlay={(settings) => void game.start(loggedIn, settings)}
-              onCancel={() => setCustomOpen(false)}
-            />
+              onBack={closeSolo}
+            >
+              {status}
+            </SoloChoice>
+          ) : (
+            <ModeChoice
+              name={user?.name}
+              disabled={cannotStart}
+              focusFirst={switched}
+              onSolo={openSolo}
+              onMultiplayer={() => navigate("/multiplayer")}
+              onQuestions={() => navigate("/questions")}
+            >
+              {status}
+            </ModeChoice>
           )}
         </section>
       )}
@@ -208,14 +234,7 @@ export function GamePage() {
             <button className="primary" disabled={state.starting} onClick={() => void game.playAgain(loggedIn)}>
               {t("game.playAgain")}
             </button>
-            <button
-              className="secondary"
-              disabled={state.starting}
-              onClick={() => {
-                setCustomOpen(false);
-                game.backToStart();
-              }}
-            >
+            <button className="secondary" disabled={state.starting} onClick={() => game.backToStart()}>
               {t("game.newGame")}
             </button>
             {loggedIn && (

@@ -69,6 +69,8 @@
   },
   "game": {
     "title": "Teleturniej",
+    "modeGreeting": "W co gramy, {{name}}?",
+    "solo": "Trening dla jednego gracza",
     "greeting": "Ile pytań, {{name}}?",
     "quickGame_one": "<num>{{count}}</num> <noun>pytanie</noun>",
     "quickGame_few": "<num>{{count}}</num> <noun>pytania</noun>",
@@ -80,6 +82,7 @@
     "questionCount_other": "{{count}} pytania",
     "intro": "Wybierz na ile pytań chcesz odpowiedzieć:",
     "customGame": "Inna",
+    "back": "Wstecz",
     "waiting": {
       "server": "Serwer nie odpowiada — czekam…",
       "llm": "Ładuję model językowy…",
