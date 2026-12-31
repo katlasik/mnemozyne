@@ -86,9 +86,9 @@ describe("playerForKey", () => {
     expect(playerForKey(state, "KeyD")).toBe(1);
     expect(playerForKey(state, "KeyJ")).toBeNull();
     expect(playerForKey(state, "KeyS")).toBeNull();
+    expect(playerForKey(state, "Digit1")).toBeNull();
     // matched on the code, not on the key's character
     expect(playerForKey(state, "a")).toBeNull();
-    expect(playerForKey(state, "Digit1")).toBeNull();
   });
 });
 
