@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useSession } from "../account/session";
 import { Header } from "../Header";
+import { LearnMore } from "../LearnMore";
 import { shownQuestion } from "../questionText";
 import { CustomGame } from "./CustomGame";
 import { GameBar } from "./GameBar";
@@ -186,6 +187,7 @@ export function GamePage() {
                       <div className="given">{t("game.yourAnswer", { answer: w.given || t("game.noAnswer") })}</div>
                     )}
                     <div className="expected">{w.explanation || t("game.correctAnswer", { answer: w.expected })}</div>
+                    {w.article && <LearnMore article={w.article} />}
                   </li>
                 ))}
               </ul>

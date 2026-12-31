@@ -385,6 +385,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .wrong-list .given { color: var(--bad); }
 .wrong-list .expected { color: var(--good); }
 
+/* the Wikipedia link under a wrong answer's explanation, in the summary and the history */
+.learn-more { color: var(--accent); font-size: 0.9rem; text-decoration: underline; text-underline-offset: 3px; }
+
 /* ---------- bar under the game: reports, and the debug tools with ?debug ---------- */
 
 .game-bar {

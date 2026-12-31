@@ -8,12 +8,14 @@
 import { speechT } from "../i18n";
 import {
   createGame,
+  fetchExplanations,
   fetchQuestions,
   fetchReady,
   finishGame,
   sendReport,
   submitAnswer,
   type AnswerResult,
+  type Explanation,
   type GameSettings,
   type PublicQuestion,
   type RoundReady,
@@ -42,6 +44,9 @@ export const READY_TO_START = 1;
 const READY_POLL_MS = 2000;
 const RECORD_TAIL_MS = 400;
 const AFTER_VERDICT_MS = 600;
+/** How often the summary asks for the explanations of wrong answers that aren't ready yet, and for how long. */
+const EXPLAIN_POLL_MS = 5000;
+const EXPLAIN_GIVE_UP_MS = 5 * 60_000;
 
 export type Screen = "start" | "game" | "end";
 export type Status = "listening" | "checking" | "paused" | null;
@@ -53,10 +58,28 @@ export type Verdict =
 export type GameError = "microphone" | "unsupported" | "loadQuestions" | null;
 
 export interface WrongAnswer {
+  questionId: string;
   question: string;
   given: string;
   expected: string;
+  /** The sentence with the correct answer, replaced after the game by why `given` is wrong (ADR 0047). */
   explanation?: string;
+  /** A Polish Wikipedia article title to learn more; comes with the explanation written after the game. */
+  article?: string;
+}
+
+/** `wrong` with the explanations `found` for its answers at `indices` (in the same order); null leaves one as it is. */
+export function withExplanations(
+  wrong: readonly WrongAnswer[],
+  indices: readonly number[],
+  found: readonly (Explanation | null)[],
+): WrongAnswer[] {
+  const updated = [...wrong];
+  indices.forEach((i, k) => {
+    const explained = found[k];
+    if (explained) updated[i] = { ...updated[i], explanation: explained.explanation, article: explained.article };
+  });
+  return updated;
 }
 
 /**
@@ -250,6 +273,8 @@ export class Game {
   private rereads = 0;
   /** The saved game the answers go to; null: the player is logged out or saving failed. */
   private gameId: number | null = null;
+  /** Counts the games started, so the explanations of an earlier game's wrong answers stop being asked for. */
+  private games = 0;
   /** The next round, picked before the player starts it (`pickAhead`). */
   private nextRound: { settings: GameSettings; questions: Promise<PublicQuestion[]> } | null = null;
 
@@ -522,6 +547,7 @@ export class Game {
     speech.prefetch(...firstLines(questions));
 
     this.gameId = null;
+    this.games++;
     if (loggedIn) {
       try {
         this.gameId = await createGame();
@@ -563,7 +589,35 @@ export class Game {
     this.set({ playing: false, screen: "end" });
     this.pickAhead(settings); // for "play again"
     if (this.gameId !== null) finishGame(this.gameId).catch(console.error); // a stopped game stays unfinished
+    void this.explainWrong(this.gameId);
     void speech.speak(speechT("gameOver", { score: this.state.score, total: questions.length }));
+  }
+
+  /**
+   * Asks the server why each wrong answer was wrong until every one is explained, a new game starts or
+   * `EXPLAIN_GIVE_UP_MS` pass (ADR 0047). The summary shows the sentence with the correct answer meanwhile, and keeps
+   * it for an answer the server can't explain.
+   */
+  private async explainWrong(gameId: number | null) {
+    const game = this.games;
+    const wrong = this.state.wrong;
+    const giveUpAt = Date.now() + EXPLAIN_GIVE_UP_MS;
+    let missing = wrong.map((_, i) => i);
+    while (missing.length > 0) {
+      const asked = missing.map((i) => ({ question_id: wrong[i].questionId, transcript: wrong[i].given }));
+      let found: (Explanation | null)[] = [];
+      try {
+        found = await fetchExplanations(asked, gameId);
+      } catch (e) {
+        console.error(e); // asked again on the next round
+      }
+      if (this.games !== game) return;
+      this.set({ wrong: withExplanations(this.state.wrong, missing, found) });
+      missing = missing.filter((_, k) => !found[k]);
+      if (missing.length === 0 || Date.now() + EXPLAIN_POLL_MS > giveUpAt) return;
+      await sleep(EXPLAIN_POLL_MS);
+      if (this.games !== game) return;
+    }
   }
 
   private async playQuestion(speech: Speech, q: PublicQuestion) {
@@ -616,7 +670,10 @@ export class Game {
     } else {
       const { expected, explanation } = result;
       this.set({
-        wrong: [...this.state.wrong, { question: q.question, given: result.transcript, expected, explanation }],
+        wrong: [
+          ...this.state.wrong,
+          { questionId: q.id, question: q.question, given: result.transcript, expected, explanation },
+        ],
         verdict: { kind: "bad", expected, explanation },
       });
       // the explanation is a full sentence that already contains the correct answer, so say only one

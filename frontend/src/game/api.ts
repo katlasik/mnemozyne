@@ -129,3 +129,34 @@ export async function submitAnswer(
   if (!res.ok) throw new Error(`answer failed: ${res.status}`);
   return res.json();
 }
+
+/** A finished game's wrong answer, whose explanation the summary asks for. */
+export interface WrongAnswerToExplain {
+  question_id: string;
+  /** What the server heard, as `submitAnswer` returned it. */
+  transcript: string;
+}
+
+/** Why an answer was wrong, written by the language model after the game (ADR 0047). */
+export interface Explanation {
+  explanation: string;
+  /** The title of a Polish Wikipedia article about the subject, as the model wrote it; may be empty. */
+  article: string;
+}
+
+/**
+ * The explanations of `answers`, in their order; null for one that isn't ready yet (ask again later) or can't be
+ * had. With a game id the server also saves them in that game.
+ */
+export async function fetchExplanations(
+  answers: readonly WrongAnswerToExplain[],
+  gameId: number | null,
+): Promise<(Explanation | null)[]> {
+  const res = await fetch("/api/explanations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ game: gameId, answers }),
+  });
+  if (!res.ok) throw new Error(`explanations failed: ${res.status}`);
+  return res.json();
+}
