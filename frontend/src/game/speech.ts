@@ -1,5 +1,5 @@
 // Speech output: Piper (neural, local) via /api/tts. If Piper fails, the line is skipped. Also plays the
-// verdict tones.
+// verdict tones and the buzzer ping of the multiplayer game.
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -181,7 +181,7 @@ export class Speech {
     });
   }
 
-  // --- verdict sounds: synthesized with Web Audio, so no sound files are needed ---
+  // --- game sounds: synthesized with Web Audio, so no sound files are needed ---
 
   /** Correct answer: short rising two-tone beep. */
   playGood() {
@@ -203,6 +203,11 @@ export class Speech {
       ],
       { type: "sawtooth", volume: 0.07, lowpass: 1200 },
     );
+  }
+
+  /** The buzzers open in the multiplayer game: one short, high ping. */
+  playBuzzersOpen() {
+    return this.playTones([{ freq: 1760, start: 0, dur: 0.15 }], { type: "triangle", volume: 0.1 });
   }
 
   /** Plays tones through a shared envelope; resolves when done. */

@@ -11,7 +11,9 @@ import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
-import { Game, QUICK_GAME_SIZES, QUICK_ROUND, type GameState, type GameView } from "./engine";
+import { Game, QUICK_GAME_SIZES, QUICK_ROUND } from "./engine";
+import { domView } from "./timerView";
+import { VerdictLine } from "./VerdictLine";
 
 /** The query parameter that shows the debug tools (`/?debug`). */
 const DEBUG_PARAM = "debug";
@@ -108,6 +110,9 @@ export function GamePage() {
               ))}
               <button className="secondary wide" disabled={cannotStart} onClick={() => setCustomOpen(true)}>
                 {t("game.customGame")}
+              </button>
+              <button className="secondary wide" disabled={cannotStart} onClick={() => navigate("/multiplayer")}>
+                {t("game.multiplayer.title")}
               </button>
               <hr className="plates-separator" />
               <button className="secondary wide" onClick={() => navigate("/questions")}>
@@ -228,47 +233,4 @@ export function GamePage() {
       )}
     </main>
   );
-}
-
-function VerdictLine({ verdict }: { verdict: GameState["verdict"] }) {
-  const { t } = useTranslation();
-  if (!verdict) return <div className="verdict" />;
-  switch (verdict.kind) {
-    case "good":
-      return <div className="verdict good">{t("game.verdict.good")}</div>;
-    case "bad":
-      return (
-        <div className="verdict bad">{verdict.explanation || t("game.verdict.bad", { expected: verdict.expected })}</div>
-      );
-    case "error":
-      return <div className="verdict bad">{t("game.verdict.error")}</div>;
-  }
-}
-
-/** Drives the timer bar directly on the DOM (it changes every frame). The mic level is not shown. */
-function domView(timerRef: React.RefObject<HTMLDivElement | null>): GameView {
-  return {
-    level() {},
-    timerStart(ms) {
-      const bar = timerRef.current;
-      if (!bar) return;
-      bar.style.transition = "none";
-      bar.style.width = "0%";
-      void bar.offsetWidth; // restart the transition
-      bar.style.transition = `width ${ms}ms linear`;
-      bar.style.width = "100%";
-    },
-    timerStop() {
-      const bar = timerRef.current;
-      if (!bar) return;
-      bar.style.width = getComputedStyle(bar).width;
-      bar.style.transition = "none";
-    },
-    timerReset() {
-      const bar = timerRef.current;
-      if (!bar) return;
-      bar.style.transition = "none";
-      bar.style.width = "0%";
-    },
-  };
 }

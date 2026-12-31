@@ -14,9 +14,10 @@ All commands run from `frontend/`.
 | Path | What |
 |---|---|
 | `src/Header.tsx` | Shared header, no app name. `back` adds the "← Wróć do gry" link on the left (every page but the game). Page-specific items (e.g. the score) are passed as `Header` children and land in `.header-right`. |
-| `src/main.tsx` | Router: `/` → `GamePage`, `/questions` → `QuestionsPage`, `/questions/tags` → `TagsPage`, `/login` → `LoginPage`, `/profile` → `ProfilePage`, `/profile/stats` → `StatsPage`, `/ranking` → `RankingPage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
+| `src/main.tsx` | Router: `/` → `GamePage`, `/multiplayer` → `MultiplayerPage`, `/questions` → `QuestionsPage`, `/questions/tags` → `TagsPage`, `/login` → `LoginPage`, `/profile` → `ProfilePage`, `/profile/stats` → `StatsPage`, `/ranking` → `RankingPage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
 | `src/account/` | Login and profile: `session.tsx` (`useSession()`: who is logged in, from `GET /api/me`), `LoginPage` (also takes the mailed codes that confirm an address or reset a password), `ProfilePage`. The token is an HttpOnly cookie the frontend never touches. |
 | `src/game/engine.ts` | `Game` class: the whole game loop, independent of React. |
+| `src/game/multiplayer.ts`, `multiplayerGame.ts` | The multiplayer buzzer game (ADR 0051): its rules as a pure state machine, and `MultiplayerGame`, its loop, which reuses the normal mode's speech, microphone and judge. |
 | `src/game/GamePage.tsx` | Renders `Game` state. Also `domView`, which drives the timer bar (ten LED segments, a CSS mask over one bar) directly on the DOM. |
 | `src/game/mic.ts` | Mic capture → mono f32 PCM at 16 kHz, voice-activity end detection. |
 | `src/game/speech.ts` | Piper TTS via `/api/tts` (no fallback voice: if Piper fails the line is skipped). Verdict tones. |

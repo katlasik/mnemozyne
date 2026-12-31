@@ -98,6 +98,43 @@
       "play": "Graj",
       "cancel": "Anuluj"
     },
+    "multiplayer": {
+      "title": "Gra dla wielu graczy",
+      "players": "Gracze",
+      "name": "Imię gracza {{number}}",
+      "key": "Klawisz gracza",
+      "remove": "Usuń gracza {{number}}",
+      "add": "Dodaj gracza",
+      "errors": {
+        "count": "Zagrać może od {{min}} do {{max}} graczy.",
+        "empty": "Wpisz imiona wszystkich graczy.",
+        "tooLong": "Imię może mieć najwyżej {{length}} znaków.",
+        "duplicate": "Każdy gracz musi mieć inne imię."
+      },
+      "points": "{{points}} pkt",
+      "chances_one": "{{count}} szansa",
+      "chances_few": "{{count}} szanse",
+      "chances_many": "{{count}} szans",
+      "chances_other": "{{count}} szansy",
+      "leave": "Zakończ grę",
+      "changePlayers": "Zmień graczy",
+      "prompt": {
+        "reading": "Słuchajcie pytania…",
+        "buzzersOpen": "Brzęczyki otwarte — kto pierwszy?",
+        "answering": "Odpowiada: {{name}}",
+        "choosing": "{{name}}: wybierz, kto odpowie na następne pytanie (klawisz lub kafelek gracza)",
+        "nobody": "Nikt się nie zgłosił.",
+        "nobodyAnswer": "Nikt się nie zgłosił. Poprawna odpowiedź: {{answer}}"
+      },
+      "end": {
+        "winner": "Wygrywa: {{name}}",
+        "tie": "Remis! Wygrywają: {{names}}",
+        "questions": "Pytania",
+        "right": "Dobrze odpowiada: {{name}}",
+        "wrong": "Źle odpowiada: {{name}}",
+        "nobody": "Nikt się nie zgłosił"
+      }
+    },
     "pause": "Pauza",
     "resume": "Wznów",
     "pauseShortcut": "Spacja",

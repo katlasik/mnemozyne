@@ -1,0 +1,50 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import i18n from "../i18n";
+import { newGame, step, type MultiplayerState } from "./multiplayer";
+import { PlayerTiles } from "./PlayerTiles";
+
+const tile = (name: string) => screen.getByText(name).closest("button")!;
+
+afterEach(cleanup);
+
+describe("the player tiles", () => {
+  const game = newGame(["Ala", "Bartek"], 10);
+  const open = step(game, { kind: "readingDone" });
+
+  it("show each player's key, points and chances", () => {
+    render(<PlayerTiles state={game} onPress={() => {}} />);
+    const ala = tile("Ala");
+    expect(ala.textContent).toContain("1");
+    expect(ala.textContent).toContain(i18n.t("game.multiplayer.points", { points: 0 }));
+    expect(ala.textContent).toContain(i18n.t("game.multiplayer.chances", { count: 3 }));
+  });
+
+  it("press a player's buzzer when tapped while the buzzers are open", () => {
+    const onPress = vi.fn();
+    render(<PlayerTiles state={open} onPress={onPress} />);
+    fireEvent.click(tile("Bartek"));
+    expect(onPress).toHaveBeenCalledWith(1);
+  });
+
+  it("can't be pressed while the question is read", () => {
+    render(<PlayerTiles state={game} onPress={() => {}} />);
+    expect(tile("Ala")).toHaveProperty("disabled", true);
+  });
+
+  it("grey out a player with no chances left", () => {
+    const players = open.players.map((p, i) => (i === 0 ? { ...p, chances: 0 } : p));
+    const out: MultiplayerState = { ...open, players };
+    render(<PlayerTiles state={out} onPress={() => {}} />);
+    expect(tile("Ala").className).toContain("out");
+    expect(tile("Ala")).toHaveProperty("disabled", true);
+    expect(tile("Bartek")).toHaveProperty("disabled", false);
+  });
+
+  it("light the player who answers", () => {
+    render(<PlayerTiles state={step(open, { kind: "press", player: 1 })} onPress={() => {}} />);
+    expect(tile("Bartek").className).toContain("lit");
+    expect(tile("Ala").className).not.toContain("lit");
+  });
+});

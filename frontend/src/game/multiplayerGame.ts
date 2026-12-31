@@ -1,0 +1,347 @@
+// The loop of the multiplayer buzzer game (ADR 0051), independent of React like `Game`: it reads the questions, opens
+// the buzzers, records and judges the answers with the normal mode's speech, microphone and judge, and feeds the
+// events to the rules in `multiplayer.ts`. Nothing is saved: the answers are judged without a game.
+
+import { speechT } from "../i18n";
+import { fetchExpected, fetchQuestions, submitAnswer, type GameSettings, type PublicQuestion } from "./api";
+import {
+  AFTER_VERDICT_MS,
+  ANSWER_MS,
+  browserSupported,
+  explainAnswers,
+  firstLines,
+  RECORD_TAIL_MS,
+  sayCorrection,
+  sleep,
+  waitUntilPrepared,
+  withExplanations,
+  type GameError,
+  type GameView,
+  type Verdict,
+} from "./engine";
+import { Mic } from "./mic";
+import { BUZZER_MS, newGame, step, winners, type MultiplayerEvent, type MultiplayerState } from "./multiplayer";
+import { loadVolume, Speech } from "./speech";
+
+export type MultiplayerScreen = "setup" | "game" | "end";
+
+/** A question of the game, as the end screen lists it. */
+export interface PlayedQuestion {
+  questionId: string;
+  question: string;
+  /** Empty when the judge failed and nobody learned the answer. */
+  expected: string;
+  /** Who answered it; null: nobody pressed. */
+  player: number | null;
+  /** null: nobody answered, or the answer couldn't be judged. */
+  correct: boolean | null;
+  /** What the server heard. */
+  given?: string;
+  /** The sentence with the correct answer, replaced after the game by why the answer is wrong (ADR 0049). */
+  explanation?: string;
+  article?: string;
+}
+
+export interface MultiplayerGameState {
+  screen: MultiplayerScreen;
+  /** Of the game being played (or last played); "play again" repeats them. */
+  names: string[];
+  settings: GameSettings;
+  game: MultiplayerState | null;
+  questions: PublicQuestion[];
+  played: PlayedQuestion[];
+  /** The answer is being recorded or judged. */
+  status: "listening" | "checking" | null;
+  verdict: Verdict;
+  error: GameError;
+  starting: boolean;
+  /** After Start, while the first questions are being prepared: how far they are, 0–100. */
+  preparing: number | null;
+}
+
+/** The winners' names: one, or all the names of a shared win. */
+export function winnerNames(state: MultiplayerState): string[] {
+  return winners(state.players).map((i) => state.players[i].name);
+}
+
+export class MultiplayerGame {
+  private state: MultiplayerGameState;
+  private readonly listeners = new Set<() => void>();
+  private readonly speech: Speech | null;
+  private readonly mic: Mic;
+  private stopped = false;
+  private onStop: () => void = () => {};
+  private stopSignal = this.newStopSignal();
+  /** Resolves the wait for a buzzer press or a choice; null when nobody is waited for. */
+  private pressed: (() => void) | null = null;
+  /** Counts the games started, so the explanations of an earlier game's wrong answers stop being asked for. */
+  private games = 0;
+
+  constructor(private readonly view: GameView) {
+    const supported = browserSupported();
+    this.state = {
+      screen: "setup",
+      names: [],
+      settings: { count: 0, tags: [] },
+      game: null,
+      questions: [],
+      played: [],
+      status: null,
+      verdict: null,
+      error: supported ? null : "unsupported",
+      starting: false,
+      preparing: null,
+    };
+    this.speech = supported ? new Speech(() => this.stopped, loadVolume()) : null;
+    this.mic = new Mic(() => {});
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = () => this.state;
+
+  private set(patch: Partial<MultiplayerGameState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((l) => l());
+  }
+
+  private newStopSignal() {
+    return new Promise<void>((r) => (this.onStop = r));
+  }
+
+  private dispatch(event: MultiplayerEvent) {
+    const game = this.state.game;
+    if (game) this.set({ game: step(game, event) });
+  }
+
+  /** A player's buzzer key or tile: a buzzer press, or choosing them; ignored when it doesn't count now. */
+  press(player: number) {
+    const game = this.state.game;
+    if (!game) return;
+    const event: MultiplayerEvent =
+      game.turn.kind === "choosing" ? { kind: "choose", player } : { kind: "press", player };
+    const next = step(game, event);
+    if (next === game) return;
+    this.set({ game: next });
+    this.pressed?.();
+  }
+
+  /** Waits for a press that counts, or until `ms` pass (null: no limit); true when someone pressed. */
+  private waitForPress(ms: number | null): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = ms === null ? undefined : setTimeout(() => done(false), ms);
+      const done = (pressed: boolean) => {
+        clearTimeout(timer);
+        this.pressed = null;
+        resolve(pressed);
+      };
+      this.pressed = () => done(true);
+      void this.stopSignal.then(() => done(false));
+    });
+  }
+
+  /** Ends any running game (e.g. the page is left) and releases the microphone. */
+  stop() {
+    this.stopped = true;
+    this.onStop();
+    this.speech?.stop();
+    this.speech?.cancelFetches();
+    this.mic.close();
+  }
+
+  /** Must be called directly from the click handler (unlocks audio playback). */
+  async start(names: string[], settings: GameSettings) {
+    if (!this.speech || this.state.starting || this.state.screen === "game") return;
+    const speech = this.speech;
+    speech.unlock();
+    this.stopped = false;
+    this.stopSignal = this.newStopSignal();
+    this.set({ starting: true, error: null, names, settings });
+
+    try {
+      await this.mic.open();
+    } catch (e) {
+      console.error(e);
+      this.set({ starting: false, error: "microphone" });
+      return;
+    }
+    let questions: PublicQuestion[];
+    try {
+      questions = await fetchQuestions(settings);
+      if (questions.length === 0) throw new Error("no questions match the settings");
+    } catch (e) {
+      console.error(e);
+      this.set({ starting: false, error: "loadQuestions" });
+      return;
+    }
+    const prepared = await waitUntilPrepared(questions, () => this.stopped, (preparing) => this.set({ preparing }));
+    if (!prepared) {
+      this.set({ starting: false });
+      return;
+    }
+    speech.prefetch(...firstLines(questions));
+
+    this.games++;
+    this.set({
+      screen: "game",
+      game: newGame(names, questions.length),
+      questions,
+      played: [],
+      verdict: null,
+      status: null,
+      starting: false,
+    });
+    while (!this.stopped && this.state.game && this.state.game.turn.kind !== "over") {
+      await this.playTurn(speech);
+    }
+    if (this.stopped) return;
+    this.set({ screen: "end" });
+    void this.explainWrong();
+    const best = winnerNames(this.state.game!);
+    const line = best.length === 1
+      ? speechT("multiplayer.winner", { name: best[0] })
+      : speechT("multiplayer.tie", { names: best.join(", ") });
+    void speech.speak(line);
+  }
+
+  /** One turn of the current question, from its reading until the game moves to another question or ends. */
+  private async playTurn(speech: Speech) {
+    const game = this.state.game!;
+    const q = this.state.questions[game.question];
+    const turn = game.turn;
+    switch (turn.kind) {
+      case "reading": {
+        this.set({ verdict: null });
+        this.view.timerReset();
+        if (turn.assigned !== null) {
+          await speech.speak(speechT("multiplayer.answers", { name: game.players[turn.assigned].name }));
+        }
+        speech.prefetch(q.question, this.state.questions[game.question + 1]?.question);
+        await speech.speak(q.question);
+        this.dispatch({ kind: "readingDone" });
+        return;
+      }
+      case "buzzersOpen": {
+        void speech.playBuzzersOpen();
+        this.view.timerStart(BUZZER_MS);
+        const pressed = await this.waitForPress(BUZZER_MS);
+        if (this.stopped) return;
+        if (pressed) {
+          this.view.timerReset();
+          const player = this.state.game!.turn;
+          if (player.kind === "answering") {
+            await speech.speak(speechT("multiplayer.answers", { name: game.players[player.player].name }));
+          }
+          return;
+        }
+        this.view.timerStop();
+        this.dispatch({ kind: "timeout" });
+        await this.revealUnanswered(speech, q);
+        return;
+      }
+      case "answering":
+        await this.answer(speech, q, turn.player);
+        return;
+      case "choosing":
+        await speech.speak(speechT("multiplayer.choose", { name: game.players[turn.chooser].name }));
+        await this.waitForPress(null);
+        return;
+      case "revealing":
+        this.dispatch({ kind: "next" });
+        return;
+      case "over":
+        return;
+    }
+  }
+
+  /** Nobody pressed: the host says so and gives the correct answer. */
+  private async revealUnanswered(speech: Speech, q: PublicQuestion) {
+    const expected = fetchExpected(q.id).catch((e) => {
+      console.error(e);
+      return "";
+    });
+    await speech.speak(speechT("multiplayer.nobody"));
+    const answer = await expected;
+    if (this.stopped) return;
+    this.set({
+      played: [
+        ...this.state.played,
+        { questionId: q.id, question: q.question, expected: answer, player: null, correct: null },
+      ],
+    });
+    if (answer) await speech.speak(answer);
+    await sleep(AFTER_VERDICT_MS);
+  }
+
+  /** `player` answers question `q`: recording, the judge, then the verdict. */
+  private async answer(speech: Speech, q: PublicQuestion, player: number) {
+    if (this.stopped) return; // the microphone is closed
+    this.set({ status: "listening" });
+    this.view.timerStart(ANSWER_MS);
+    const audio = await this.mic.record(ANSWER_MS, RECORD_TAIL_MS, this.stopSignal);
+    this.view.timerStop();
+    if (this.stopped) return;
+    this.set({ status: "checking" });
+    let result;
+    try {
+      result = await submitAnswer(q.id, audio, null);
+    } catch (e) {
+      console.error(e);
+      this.dispatch({ kind: "unjudged" });
+      this.set({
+        status: null,
+        verdict: { kind: "error" },
+        played: [...this.state.played, { questionId: q.id, question: q.question, expected: "", player, correct: null }],
+      });
+      await speech.speak(speechT("judgeFailed"));
+      await sleep(AFTER_VERDICT_MS);
+      return;
+    }
+    const { correct, expected, explanation, transcript } = result;
+    this.dispatch({ kind: "verdict", correct });
+    this.set({
+      status: null,
+      verdict: correct ? { kind: "good" } : { kind: "bad", expected, explanation },
+      played: [
+        ...this.state.played,
+        { questionId: q.id, question: q.question, expected, player, correct, given: transcript, explanation },
+      ],
+    });
+    if (correct) {
+      await speech.playGood();
+    } else {
+      await sayCorrection(speech, result);
+      const out = this.state.game!.players[player];
+      if (out.chances <= 0) await speech.speak(speechT("multiplayer.out", { name: out.name }));
+    }
+    await sleep(AFTER_VERDICT_MS);
+  }
+
+  /** Asks the server why each wrong answer was wrong, until a new game starts (ADR 0049). */
+  private explainWrong() {
+    const game = this.games;
+    const wrong = this.state.played.flatMap((p, i) => (p.correct === false ? [i] : []));
+    const asked = wrong.map((i) => {
+      const { questionId, given } = this.state.played[i];
+      return { question_id: questionId, transcript: given ?? "" };
+    });
+    return explainAnswers(asked, null, () => this.games !== game, (indices, found) =>
+      this.set({ played: withExplanations(this.state.played, indices.map((k) => wrong[k]), found) }),
+    );
+  }
+
+  /** Back to the setup, where the players and settings can be changed. */
+  backToSetup() {
+    if (this.state.starting || this.state.screen === "game") return;
+    this.set({ screen: "setup", error: null, game: null });
+  }
+
+  /** Plays a new game with the same players and settings. */
+  playAgain() {
+    this.set({ screen: "setup" });
+    return this.start(this.state.names, this.state.settings);
+  }
+}

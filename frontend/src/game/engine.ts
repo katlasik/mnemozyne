@@ -20,6 +20,7 @@ import {
   type GameSettings,
   type PublicQuestion,
   type RoundReady,
+  type WrongAnswerToExplain,
 } from "./api";
 import { Mic, WHISPER_RATE } from "./mic";
 import { clampVolume, loadVolume, saveVolume, Speech } from "./speech";
@@ -43,8 +44,8 @@ export const PREFETCH_AT_START = 2;
 export const READY_TO_START = 1;
 /** How often the server is asked how far the round is prepared while the game waits for it. */
 const READY_POLL_MS = 2000;
-const RECORD_TAIL_MS = 400;
-const AFTER_VERDICT_MS = 600;
+export const RECORD_TAIL_MS = 400;
+export const AFTER_VERDICT_MS = 600;
 /** How often the summary asks for the explanations of wrong answers that aren't ready yet, and for how long. */
 const EXPLAIN_POLL_MS = 5000;
 const EXPLAIN_GIVE_UP_MS = 5 * 60_000;
@@ -70,11 +71,11 @@ export interface WrongAnswer {
 }
 
 /** `wrong` with the explanations `found` for its answers at `indices` (in the same order); null leaves one as it is. */
-export function withExplanations(
-  wrong: readonly WrongAnswer[],
+export function withExplanations<T extends Pick<WrongAnswer, "explanation" | "article">>(
+  wrong: readonly T[],
   indices: readonly number[],
   found: readonly (Explanation | null)[],
-): WrongAnswer[] {
+): T[] {
   const updated = [...wrong];
   indices.forEach((i, k) => {
     const explained = found[k];
@@ -307,7 +308,77 @@ export const browserSupported = () =>
   !!navigator.mediaDevices &&
   "AudioWorkletNode" in window;
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Waits until the round's first questions are prepared on the server, reporting how far they are (null: done). False:
+ * the game was `stopped` meanwhile. If the server can't say, the game starts anyway: its questions are then spoken as
+ * written.
+ */
+export async function waitUntilPrepared(
+  questions: readonly PublicQuestion[],
+  stopped: () => boolean,
+  progress: (percent: number | null) => void,
+): Promise<boolean> {
+  const ids = questionsToPrepare(questions).map((q) => q.id);
+  for (;;) {
+    let { ready, percent }: RoundReady = { ready: ids.length, percent: 100 };
+    try {
+      ({ ready, percent } = await fetchReady(ids));
+    } catch (e) {
+      console.error(e);
+    }
+    if (stopped() || ready >= ids.length) {
+      progress(null);
+      return !stopped();
+    }
+    progress(percent);
+    await sleep(READY_POLL_MS);
+  }
+}
+
+/**
+ * Asks the server why each of the `answers` was wrong until every one is explained, `cancelled()` (a new game started)
+ * or `EXPLAIN_GIVE_UP_MS` pass (ADR 0049). `apply` gets the explanations `found` for the answers at `indices`, null for
+ * one not ready yet. The summary shows the sentence with the correct answer meanwhile, and keeps it for an answer the
+ * server can't explain.
+ */
+export async function explainAnswers(
+  answers: readonly WrongAnswerToExplain[],
+  gameId: number | null,
+  cancelled: () => boolean,
+  apply: (indices: number[], found: (Explanation | null)[]) => void,
+) {
+  const giveUpAt = Date.now() + EXPLAIN_GIVE_UP_MS;
+  let missing = answers.map((_, i) => i);
+  while (missing.length > 0) {
+    let found: (Explanation | null)[] = [];
+    try {
+      found = await fetchExplanations(missing.map((i) => answers[i]), gameId);
+    } catch (e) {
+      console.error(e); // all of them are asked for again after EXPLAIN_POLL_MS
+    }
+    if (cancelled()) return;
+    apply(missing, found);
+    missing = missing.filter((_, k) => !found[k]);
+    if (missing.length === 0 || Date.now() + EXPLAIN_POLL_MS > giveUpAt) return;
+    await sleep(EXPLAIN_POLL_MS);
+    if (cancelled()) return;
+  }
+}
+
+/** After a wrong answer: the horn, then the correct answer. */
+export async function sayCorrection(
+  speech: Speech,
+  { expected, explanation }: Pick<AnswerResult, "expected" | "explanation">,
+) {
+  // the explanation is a full sentence that already contains the correct answer, so say only one
+  const correction = explanation || expected;
+  const correctionSpeech = speech.fetch(correction); // synthesize while the horn plays
+  await speech.playBad();
+  await correctionSpeech;
+  await speech.speak(correction);
+}
 
 export class Game {
   private state: GameState;
@@ -560,28 +631,6 @@ export class Game {
   }
 
   /**
-   * Waits until the round's first questions are prepared on the server, showing how far they are. False: the game was
-   * stopped meanwhile. If the server can't say, the game starts anyway: its questions are then spoken as written.
-   */
-  private async waitUntilPrepared(questions: readonly PublicQuestion[]): Promise<boolean> {
-    const ids = questionsToPrepare(questions).map((q) => q.id);
-    for (;;) {
-      let { ready, percent }: RoundReady = { ready: ids.length, percent: 100 };
-      try {
-        ({ ready, percent } = await fetchReady(ids));
-      } catch (e) {
-        console.error(e);
-      }
-      if (this.stopped || ready >= ids.length) {
-        this.set({ preparing: null });
-        return !this.stopped;
-      }
-      this.set({ preparing: percent });
-      await sleep(READY_POLL_MS);
-    }
-  }
-
-  /**
    * Must be called directly from the click handler (unlocks audio playback). When `loggedIn`, the game
    * and its answers are saved; if that fails, it is played unsaved. With fewer questions available than
    * `settings.count`, it plays all of them.
@@ -611,7 +660,8 @@ export class Game {
       this.set({ starting: false, error: "loadQuestions" });
       return;
     }
-    if (!(await this.waitUntilPrepared(questions))) {
+    const prepared = await waitUntilPrepared(questions, () => this.stopped, (preparing) => this.set({ preparing }));
+    if (!prepared) {
       this.set({ starting: false });
       return;
     }
@@ -667,31 +717,13 @@ export class Game {
     void speech.speak(speechT("gameOver", { score: this.state.score, total: questions.length }));
   }
 
-  /**
-   * Asks the server why each wrong answer was wrong until every one is explained, a new game starts or
-   * `EXPLAIN_GIVE_UP_MS` pass (ADR 0049). The summary shows the sentence with the correct answer meanwhile, and keeps
-   * it for an answer the server can't explain.
-   */
-  private async explainWrong(gameId: number | null) {
+  /** Asks the server why each wrong answer was wrong, until a new game starts (ADR 0049). */
+  private explainWrong(gameId: number | null) {
     const game = this.games;
-    const wrong = this.state.wrong;
-    const giveUpAt = Date.now() + EXPLAIN_GIVE_UP_MS;
-    let missing = wrong.map((_, i) => i);
-    while (missing.length > 0) {
-      const asked = missing.map((i) => ({ question_id: wrong[i].questionId, transcript: wrong[i].given }));
-      let found: (Explanation | null)[] = [];
-      try {
-        found = await fetchExplanations(asked, gameId);
-      } catch (e) {
-        console.error(e); // all of them are asked for again after EXPLAIN_POLL_MS
-      }
-      if (this.games !== game) return;
-      this.set({ wrong: withExplanations(this.state.wrong, missing, found) });
-      missing = missing.filter((_, k) => !found[k]);
-      if (missing.length === 0 || Date.now() + EXPLAIN_POLL_MS > giveUpAt) return;
-      await sleep(EXPLAIN_POLL_MS);
-      if (this.games !== game) return;
-    }
+    const asked = this.state.wrong.map((w) => ({ question_id: w.questionId, transcript: w.given }));
+    return explainAnswers(asked, gameId, () => this.games !== game, (indices, found) =>
+      this.set({ wrong: withExplanations(this.state.wrong, indices, found) }),
+    );
   }
 
   private async playQuestion(speech: Speech, q: PublicQuestion) {
@@ -750,12 +782,7 @@ export class Game {
         ],
         verdict: { kind: "bad", expected, explanation },
       });
-      // the explanation is a full sentence that already contains the correct answer, so say only one
-      const correction = explanation || expected;
-      const correctionSpeech = speech.fetch(correction); // synthesize while the horn plays
-      await speech.playBad();
-      await correctionSpeech;
-      await speech.speak(correction);
+      await sayCorrection(speech, result);
     }
     await sleep(AFTER_VERDICT_MS);
   }

@@ -1,6 +1,14 @@
 {
   "judgeFailed": "Nie udało się ocenić odpowiedzi.",
   "gameOver": "Koniec gry. Twój wynik to {{score}} na {{total}}.",
+  "multiplayer": {
+    "answers": "Odpowiada: {{name}}.",
+    "choose": "{{name}}, wybierz, kto odpowie na następne pytanie.",
+    "nobody": "Nikt się nie zgłosił.",
+    "out": "{{name}} odpada z gry.",
+    "winner": "Koniec gry. Wygrywa: {{name}}.",
+    "tie": "Koniec gry. Remis. Wygrywają: {{names}}."
+  },
   "rules": {
     "questions_one": "Runda ma {{count}} pytanie.",
     "questions_few": "Runda ma {{count}} pytania.",

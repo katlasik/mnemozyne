@@ -4,7 +4,7 @@ import i18n, { speechT } from ".";
 
 describe("locales", () => {
   it("define every Polish plural form", () => {
-    for (const base of ["game.questionCount", "questions.total", "profile.gameCount", "tags.total"] as const) {
+    for (const base of ["game.questionCount", "questions.total", "profile.gameCount", "tags.total", "game.multiplayer.chances"] as const) {
       for (const n of [1, 2, 5, 12, 22, 25, 101]) {
         // a missing plural form would fall back to the raw key
         expect(i18n.t(base, { count: n })).toMatch(new RegExp(`^${n} `));
@@ -31,6 +31,9 @@ describe("locales", () => {
     expect(i18n.t("profile.gameCount", { count: 3 })).toBe("3 gry");
     expect(i18n.t("profile.gameCount", { count: 5 })).toBe("5 gier");
     expect(i18n.t("tags.total", { count: 22 })).toBe("22 tagi");
+    expect(i18n.t("game.multiplayer.chances", { count: 0 })).toBe("0 szans");
+    expect(i18n.t("game.multiplayer.chances", { count: 1 })).toBe("1 szansa");
+    expect(i18n.t("game.multiplayer.chances", { count: 3 })).toBe("3 szanse");
     expect(i18n.t("tags.confirmDelete", { name: "kino", count: 1 })).toBe("Usunąć tag „kino”? Straci go 1 pytanie.");
     expect(i18n.t("tags.confirmDelete", { name: "kino", count: 3 })).toBe("Usunąć tag „kino”? Stracą go 3 pytania.");
     expect(i18n.t("tags.confirmDelete", { name: "kino", count: 0 })).toBe("Usunąć tag „kino”? Straci go 0 pytań.");
@@ -39,6 +42,9 @@ describe("locales", () => {
 
   it("speak the spoken lines", () => {
     expect(speechT("gameOver", { score: 3, total: 40 })).toBe("Koniec gry. Twój wynik to 3 na 40.");
+    expect(speechT("multiplayer.answers", { name: "Ala" })).toBe("Odpowiada: Ala.");
+    expect(speechT("multiplayer.choose", { name: "Ala" })).toBe("Ala, wybierz, kto odpowie na następne pytanie.");
+    expect(speechT("multiplayer.tie", { names: "Ala, Bartek" })).toBe("Koniec gry. Remis. Wygrywają: Ala, Bartek.");
     expect(speechT("rules.questions", { count: 1 })).toBe("Runda ma 1 pytanie.");
     expect(speechT("rules.questions", { count: 30 })).toBe("Runda ma 30 pytań.");
     expect(speechT("rules.answer", { count: 3 })).toMatch(/Masz na to 3 sekundy\.$/);
