@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useSession } from "../account/session";
 import { Header } from "../Header";
@@ -206,6 +206,11 @@ export function GamePage() {
             >
               {t("game.newGame")}
             </button>
+            {loggedIn && (
+              <Link className="secondary" to="/profile">
+                {t("game.history")}
+              </Link>
+            )}
           </div>
         </section>
       )}

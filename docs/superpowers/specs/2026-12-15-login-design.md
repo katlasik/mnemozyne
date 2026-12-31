@@ -153,7 +153,7 @@ All JSON. "Auth" means a valid `mnemozyne_token` cookie; a missing, invalid or e
 | `DELETE /api/account` | yes | `{confirm_name}` → `204`, deletes the account with its games and answers and clears the cookie. `400` if `confirm_name` (trimmed) is not the player name, ignoring case. |
 | `POST /api/games` | yes | → `201 {id}` |
 | `POST /api/games/:id/finish` | yes | → `204`; `404` if the game is not yours |
-| `GET /api/profile` | yes | → `{name, games: [{id, started_at, finished_at, correct, answered}]}`, newest first |
+| `GET /api/profile` | yes | `?page` (1-based) → `{name, games: [{id, started_at, finished_at, correct, answered}], per_page, game_count, correct_total}`: one page of games, newest first, and the totals over all of them |
 | `GET /api/games/:id` | yes | → `{id, started_at, finished_at, answers: [{question, expected, transcript, correct}]}` in answer order; `404` if not yours |
 | `GET /api/stats` | yes | → the player's own statistics, see "Statystyki"; `401` also when the user no longer exists |
 | `GET /api/ranking?period=week\|all` | optional | → the public ranking, see "Ranking". `period` defaults to `all`; another value is `400`. Logged in, the response also says where the player stands. |
