@@ -11,7 +11,7 @@ the git history.
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted |
+| [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted (amended by [0046](0046-pronunciation-hints-in-the-question-text.md)) |
 | [0003](0003-ecs-fargate-in-eu-north-1.md) | Run on ECS Fargate (ARM) in eu-north-1, with Whisper and the judge scaling to zero | Accepted |
 | [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS, with the audio inline and a reply queue per app task | Accepted (amended by [0020](0020-workers-always-on.md)) |
 | [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md), [0024](0024-standalone-desktop-build.md), [0035](0035-accounts-in-cognito.md)) |
