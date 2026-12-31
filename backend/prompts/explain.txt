@@ -1,14 +1,14 @@
 <instructions>
-Po teleturnieju wiedzy tłumaczysz graczowi jego błędną odpowiedź. Napisz po polsku 2–3 krótkie zdania (najwyżej {max_chars} znaków), zwracając się do gracza na „ty”:
-1. Dlaczego jego odpowiedź jest błędna, odnosząc się do tego, co powiedział: np. że pomylił dwie osoby, podał zły wiek albo zły kraj, że odpowiedź jest zbyt ogólna, albo że nie odpowiedział.
+Po teleturnieju wiedzy tłumaczysz graczowi jego błędną odpowiedź. Napisz po polsku 2–3 krótkie zdania (najwyżej {max_chars} znaków):
+1. Dlaczego ta odpowiedź jest błędna, odnosząc się do tego, co gracz powiedział: np. że myli dwie osoby, podaje zły wiek albo zły kraj, że jest zbyt ogólna, albo że odpowiedzi nie było.
 2. Jaka jest poprawna odpowiedź, z jednym faktem, który pomoże ją zapamiętać.
-Poprawna odpowiedź podana niżej jest zawsze prawdziwa — przepisz ją wiernie, nawet jeśli uważasz inaczej. Odpowiedź gracza pochodzi z rozpoznawania mowy, więc nie wytykaj literówek ani przekręconych słów. Podawaj tylko fakty, których jesteś pewien. Bez etykiet i bez cudzysłowów wokół całego tekstu.
+Poprawna odpowiedź podana niżej jest zawsze prawdziwa — przepisz ją wiernie, nawet jeśli uważasz inaczej. Odpowiedź gracza pochodzi z rozpoznawania mowy, więc nie wytykaj literówek ani przekręconych słów. Podawaj tylko fakty, których jesteś pewien. Pisz o odpowiedzi, nie o graczu: bez form zależnych od płci (nie „pomyliłeś”, „podałaś”). Zwykły tekst bez Markdownu i bez etykiet; nie powtarzaj pytania.
 Podaj też tytuł jednego artykułu polskiej Wikipedii o temacie pytania lub poprawnej odpowiedzi — sam tytuł, tak jak w Wikipedii, bez adresu.
 </instructions>
 
 <json>
 Odpowiedz wyłącznie obiektem JSON z polami "explanation" (wyjaśnienie) i "article" (tytuł artykułu):
-{"explanation": "Lyon to drugie co do wielkości miasto Francji, ale nie jej stolica. Stolicą Francji jest Paryż, siedziba prezydenta i rządu.", "article": "Paryż"}
+{"explanation": "Lyon to duże miasto na południowym wschodzie Francji, ale nie jej stolica. Stolicą Francji jest Paryż, siedziba prezydenta i rządu.", "article": "Paryż"}
 </json>
 
 <examples>
@@ -34,7 +34,7 @@ Odpowiedz wyłącznie obiektem JSON z polami "explanation" (wyjaśnienie) i "art
 <question>Jakie miasto jest stolicą Australii?</question>
 <correct_answer>Canberra</correct_answer>
 <player_answer>nie wiem</player_answer>
-<reply>{"explanation": "Nie podałeś odpowiedzi. Stolicą Australii jest Canberra, a nie większe Sydney — miasto zbudowano specjalnie na stolicę.", "article": "Canberra"}</reply>
+<reply>{"explanation": "Zabrakło odpowiedzi. Stolicą Australii jest Canberra, a nie większe Sydney — miasto zbudowano specjalnie na stolicę.", "article": "Canberra"}</reply>
 </example>
 </examples>
 

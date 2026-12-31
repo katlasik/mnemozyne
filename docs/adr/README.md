@@ -52,7 +52,8 @@ the git history.
 | [0040](0040-backfill-marker-written-when-every-question-was-tried.md) | The backfill marker is written once every question was tried | Accepted |
 | [0041](0041-judge-worker-runs-one-background-job-at-a-time.md) | The judge worker runs one background job at a time, and keeps the judge prompt's slot | Accepted (amended by [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md)) |
 | [0042](0042-judge-worker-keeps-three-llama-slots.md) | The judge worker keeps 3 llama.cpp slots and reads the judge prompt again after every other foreground job | Superseded by [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) |
-| [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) | The judge worker keeps 3 llama.cpp slots; the slow warm-up came with the host, not the 4th slot | Accepted (amended by [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md)) |
+| [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) | The judge worker keeps 3 llama.cpp slots; the slow warm-up came with the host, not the 4th slot | Accepted (amended by [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md), [0047](0047-llm-explains-wrong-answers-after-the-game.md)) |
 | [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md) | Experiment: the judge runs ggml's NEON CPU backend on every Graviton | Accepted |
 | [0045](0045-smoke-test-only-after-deploys-and-on-demand.md) | The smoke test runs only after deploys and on demand, without the hourly schedule | Accepted |
 | [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |
+| [0047](0047-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted |

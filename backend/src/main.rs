@@ -80,7 +80,7 @@ const FACT_MAX_TOKENS: u32 = 256;
 /// Asked of the model so the summary's explanation of a wrong answer stays at 2–3 short sentences.
 const MAX_MISTAKE_CHARS: usize = 400;
 /// An explanation of up to MAX_MISTAKE_CHARS and an article title (ADR 0047).
-const EXPLAIN_MAX_TOKENS: u32 = 384;
+const EXPLAIN_MAX_TOKENS: u32 = 256;
 /// Longest transcript accepted by /api/explanations, in characters: what Whisper makes of MAX_AUDIO_SECS is far
 /// shorter, so this only stops forged requests.
 const MAX_EXPLAINED_TRANSCRIPT_CHARS: usize = 500;
