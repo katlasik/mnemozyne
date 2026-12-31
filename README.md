@@ -330,10 +330,12 @@ deploys don't lose them. Logins end with every deploy and every Fargate Spot rep
 
 ### 7. Smoke test
 
-`.github/workflows/smoke.yml` runs [`scripts/smoke.sh`](scripts/smoke.sh) against test after every deploy, hourly on
-weekdays in office hours and on demand ([ADR 0029](docs/adr/0029-smoke-test-in-github-actions.md)). It checks the
-status, a round of questions, a text verdict, speech and a spoken answer, each within a time limit, and keeps one issue
-labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from step 5):
+`.github/workflows/smoke.yml` runs [`scripts/smoke.sh`](scripts/smoke.sh) against test after every deploy and on
+demand ([ADR 0029](docs/adr/0029-smoke-test-in-github-actions.md),
+[0045](docs/adr/0045-smoke-test-only-after-deploys-and-on-demand.md)): never on a schedule, since every run starts the
+judge. It checks the status, a round of questions, a text verdict, speech and a spoken answer, each within a time
+limit, and keeps one issue labelled `smoke` open while it fails. It skips itself until test's URL is set (the URL from
+step 5):
 
 ```sh
 gh variable set TEST_URL --body "https://<distribution domain>"
@@ -464,7 +466,7 @@ The `answer` is the reference answer given to the judge — players may phrase i
   (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button.
   A question may put a word's pronunciation right after it, between slashes:
   `"Opera Carmen /Karmen/ została skomponowana przez jakiego kompozytora?"`. Speech reads the word that way,
-  players see the question without the hint (ADR 0045). Write the hint in Polish letters and in the word's own form
+  players see the question without the hint (ADR 0046). Write the hint in Polish letters and in the word's own form
   (`w Worcesterze /Łusterze/`); IPA (`Carmen /ˈkarmɛ̃n/`) is accepted, but Bielik 4.5B often misreads it
 - `POST /api/admin/questions/prepare` — `202`: prepares, in the background and behind every other text, the spoken
   texts of every question that aren't in the text cache yet (ADR 0039). Saving a question queues its own texts, an

@@ -38,7 +38,7 @@ the git history.
 | [0026](0026-judge-worker-answers-two-jobs-at-once.md) | The judge worker answers two jobs at once | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0041](0041-judge-worker-runs-one-background-job-at-a-time.md)) |
 | [0027](0027-structured-logging-and-request-tracing.md) | Structured logging: `tracing` with JSON on AWS, a request id from the app through the workers, metrics from the log lines | Accepted |
 | [0028](0028-whisper-small-model.md) | Transcribe with Whisper `small`, on the same 4 vCPU worker | Accepted (amended by [0032](0032-whisper-worker-on-8-vcpu.md)) |
-| [0029](0029-smoke-test-in-github-actions.md) | Smoke test of test in GitHub Actions, after every deploy and hourly | Accepted |
+| [0029](0029-smoke-test-in-github-actions.md) | Smoke test of test in GitHub Actions, after every deploy and hourly | Accepted (amended by [0045](0045-smoke-test-only-after-deploys-and-on-demand.md)) |
 | [0030](0030-separate-worker-for-speech-preparation.md) | A separate worker prepares spoken text; the judge worker only judges | Superseded by [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md) |
 | [0031](0031-piper-in-its-own-service.md) | Piper runs as its own always-on service, reached over Cloud Map | Accepted |
 | [0032](0032-whisper-worker-on-8-vcpu.md) | The Whisper worker runs on 8 vCPU and uses all of them | Accepted |
@@ -54,4 +54,5 @@ the git history.
 | [0042](0042-judge-worker-keeps-three-llama-slots.md) | The judge worker keeps 3 llama.cpp slots and reads the judge prompt again after every other foreground job | Superseded by [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) |
 | [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) | The judge worker keeps 3 llama.cpp slots; the slow warm-up came with the host, not the 4th slot | Accepted (amended by [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md)) |
 | [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md) | Experiment: the judge runs ggml's NEON CPU backend on every Graviton | Accepted |
-| [0045](0045-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |
+| [0045](0045-smoke-test-only-after-deploys-and-on-demand.md) | The smoke test runs only after deploys and on demand, without the hourly schedule | Accepted |
+| [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |

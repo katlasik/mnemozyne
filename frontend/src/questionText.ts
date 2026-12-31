@@ -1,5 +1,5 @@
 // A question can carry pronunciation hints for its speech: a word followed by how it sounds between slashes,
-// "Carmen /ˈkarmɛ̃n/" (ADR 0045). Players see the question without them; speech, the judge and the editor get the
+// "Carmen /ˈkarmɛ̃n/" (ADR 0046). Players see the question without them; speech, the judge and the editor get the
 // text as stored. Removing this fixed markup is the one exception to "no text processing" (AGENTS.md).
 
 /**

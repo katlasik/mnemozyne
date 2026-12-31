@@ -1,4 +1,4 @@
-# 0045. Pronunciation hints in the question text, hidden from players
+# 0046. Pronunciation hints in the question text, hidden from players
 
 - Status: Accepted
 - Date: 2026-12-30
