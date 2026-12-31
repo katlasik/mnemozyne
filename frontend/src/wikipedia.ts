@@ -1,4 +1,4 @@
-// Links to Polish Wikipedia for the article titles the language model names (ADR 0047).
+// Links to Polish Wikipedia for the article titles the language model names (ADR 0049).
 
 /**
  * A search for `title` on pl.wikipedia.org, never a URL the model wrote: a title it got slightly wrong still lands on

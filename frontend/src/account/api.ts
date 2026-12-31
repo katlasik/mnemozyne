@@ -48,7 +48,7 @@ export interface GameAnswer {
   expected: string;
   transcript: string;
   correct: boolean;
-  /** Why a wrong answer was wrong, written after the game (ADR 0047); null when it wasn't ready in time. */
+  /** Why a wrong answer was wrong, written after the game (ADR 0049); null when it wasn't ready in time. */
   explanation: string | null;
   /** A Polish Wikipedia article title that goes with `explanation`. */
   article: string | null;

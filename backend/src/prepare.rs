@@ -5,7 +5,7 @@
 //! never waits for the LLM, and a game starts once its first questions are prepared (`Preparer::ready`). A question
 //! is also queued when it is saved, and every question in a backfill (`Preparer::backfill`) behind everything else
 //! (ADR 0039), so a round mostly finds its texts in the cache already. The game summary's explanations of wrong
-//! answers are queued here too, behind what is waiting and ahead of a backfill (ADR 0047).
+//! answers are queued here too, behind what is waiting and ahead of a backfill (ADR 0049).
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -38,7 +38,7 @@ pub enum Prep {
     /// Everything said about the question: its spoken form, then what is said after a wrong answer (the sentence with
     /// its correct answer, as text and spoken).
     Question(Question),
-    /// The game summary's explanation of a wrong answer, the player's `transcript` of `question` (ADR 0047).
+    /// The game summary's explanation of a wrong answer, the player's `transcript` of `question` (ADR 0049).
     Explain { question: Question, transcript: String },
 }
 

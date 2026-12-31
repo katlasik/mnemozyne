@@ -368,7 +368,7 @@ pub struct GameAnswer {
     pub expected: String,
     pub transcript: String,
     pub correct: bool,
-    /// Why a wrong answer was wrong (ADR 0047); `None` for a correct one, and when it wasn't ready before the player
+    /// Why a wrong answer was wrong (ADR 0049); `None` for a correct one, and when it wasn't ready before the player
     /// left the summary.
     pub explanation: Option<String>,
     /// The Wikipedia article title that goes with `explanation`.

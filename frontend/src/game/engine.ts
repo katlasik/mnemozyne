@@ -62,7 +62,7 @@ export interface WrongAnswer {
   question: string;
   given: string;
   expected: string;
-  /** The sentence with the correct answer, replaced after the game by why `given` is wrong (ADR 0047). */
+  /** The sentence with the correct answer, replaced after the game by why `given` is wrong (ADR 0049). */
   explanation?: string;
   /** A Polish Wikipedia article title to learn more; comes with the explanation written after the game. */
   article?: string;
@@ -595,7 +595,7 @@ export class Game {
 
   /**
    * Asks the server why each wrong answer was wrong until every one is explained, a new game starts or
-   * `EXPLAIN_GIVE_UP_MS` pass (ADR 0047). The summary shows the sentence with the correct answer meanwhile, and keeps
+   * `EXPLAIN_GIVE_UP_MS` pass (ADR 0049). The summary shows the sentence with the correct answer meanwhile, and keeps
    * it for an answer the server can't explain.
    */
   private async explainWrong(gameId: number | null) {

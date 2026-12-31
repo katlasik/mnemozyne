@@ -79,7 +79,7 @@ const VERDICT_MAX_TOKENS: u32 = 64;
 const FACT_MAX_TOKENS: u32 = 256;
 /// Asked of the model so the summary's explanation of a wrong answer stays at 2–3 short sentences.
 const MAX_MISTAKE_CHARS: usize = 400;
-/// An explanation of up to MAX_MISTAKE_CHARS and an article title (ADR 0047).
+/// An explanation of up to MAX_MISTAKE_CHARS and an article title (ADR 0049).
 const EXPLAIN_MAX_TOKENS: u32 = 256;
 /// Longest transcript accepted by /api/explanations, in characters: what Whisper makes of MAX_AUDIO_SECS is far
 /// shorter, so this only stops forged requests.
@@ -253,7 +253,7 @@ struct AnswerQuery {
     game: Option<i64>,
 }
 
-/// The wrong answers of a finished game whose explanations the summary asks for (ADR 0047).
+/// The wrong answers of a finished game whose explanations the summary asks for (ADR 0049).
 #[derive(Deserialize)]
 struct ExplanationsRequest {
     /// The logged-in player's game to save the explanations to.
@@ -481,7 +481,7 @@ async fn work(config: Config) -> anyhow::Result<()> {
     serve(worker, queues.judge_jobs).await
 }
 
-/// The judge worker's LLM (ADR 0043, 0047). After a job whose prompt may have taken the judge prompt's slot
+/// The judge worker's LLM (ADR 0043, 0049). After a job whose prompt may have taken the judge prompt's slot
 /// (`read_again_after`), it reads the judge prompt again in the background. llama.cpp gives a prompt whose own slot is
 /// busy, or that shares nothing with what its slots hold, the least recently used free slot, which can be the judge
 /// prompt's: read again, the judge prompt's slot is newer than the others, so the next such prompt takes another one,
@@ -502,7 +502,7 @@ fn foreground_reads_judge_prompt_again(purpose: Purpose) -> bool {
 
 /// Background jobs run one at a time, and the fact and speech prompts always find their own slot (ADR 0041). The
 /// summary's explanations aren't read at start, so the first takes a free slot, which can be the judge prompt's
-/// (ADR 0047).
+/// (ADR 0049).
 fn background_reads_judge_prompt_again(purpose: Purpose) -> bool {
     !matches!(purpose, Purpose::Verdict | Purpose::Fact | Purpose::Speech)
 }
@@ -978,7 +978,7 @@ fn check_report(req: &ReportRequest) -> Result<(), StatusCode> {
 }
 
 /// The summary's explanations of a finished game's wrong answers, in the order asked; `null` for one that isn't
-/// ready yet, whose question is gone, or that the LLM could not explain (ADR 0047). Never waits for the LLM: what isn't
+/// ready yet, whose question is gone, or that the LLM could not explain (ADR 0049). Never waits for the LLM: what isn't
 /// in the text cache yet is queued as a background job, and the frontend asks again for what is still missing. With
 /// `game` and a logged-in player, each explanation found is also saved to that game's answer, when it is theirs.
 async fn explanations_handler(
@@ -1112,7 +1112,7 @@ struct Sentence {
     sentence: String,
 }
 
-/// The summary's explanation of a wrong answer (ADR 0047).
+/// The summary's explanation of a wrong answer (ADR 0049).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mistake {
     /// Why the answer is wrong, and the correct answer with a fact to remember it by.
@@ -1141,7 +1141,7 @@ async fn explain_mistake(judge: &dyn Judge, cache: &dyn TextCache, q: &Question)
 }
 
 /// Why the player's `answer` to `q` was wrong, with the correct answer, and a Polish Wikipedia article to read
-/// (ADR 0047). It depends on what the player said, so it is cached by question and transcript.
+/// (ADR 0049). It depends on what the player said, so it is cached by question and transcript.
 async fn explain_answer(judge: &dyn Judge, cache: &dyn TextCache, q: &Question, answer: &str)
     -> anyhow::Result<Mistake> {
     let prompt = explain_prompt(q, answer);

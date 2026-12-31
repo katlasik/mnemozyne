@@ -137,7 +137,7 @@ export interface WrongAnswerToExplain {
   transcript: string;
 }
 
-/** Why an answer was wrong, written by the language model after the game (ADR 0047). */
+/** Why an answer was wrong, written by the language model after the game (ADR 0049). */
 export interface Explanation {
   explanation: string;
   /** The title of a Polish Wikipedia article about the subject, as the model wrote it; may be empty. */

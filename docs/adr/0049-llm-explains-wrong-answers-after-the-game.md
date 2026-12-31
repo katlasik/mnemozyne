@@ -1,4 +1,4 @@
-# 0047. The LLM explains each wrong answer after the game, with a Wikipedia search link
+# 0049. The LLM explains each wrong answer after the game, with a Wikipedia search link
 
 - Status: Accepted
 - Date: 2026-12-31
