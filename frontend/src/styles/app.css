@@ -229,7 +229,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .game-modes { display: flex; flex-wrap: wrap; gap: 12px; }
 
-/* the quick games as big number plates, "Własna gra" across under them */
+/* the start screens' buttons: the quick games as big number plates, the wide buttons across under them */
 .plates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .plates .plate { flex-direction: column; gap: 2px; padding: 18px 4px 14px; }
 .plate b { font: 900 3.75rem/0.9 var(--font-display); }

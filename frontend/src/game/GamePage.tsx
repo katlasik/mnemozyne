@@ -21,6 +21,14 @@ const DEBUG_PARAM = "debug";
 const MODE_PARAM = "mode";
 const SOLO_MODE = "solo";
 
+/** `params` with the single-player choice switched on or off, the other parameters (`?debug`) kept. */
+function withSolo(params: URLSearchParams, solo: boolean): URLSearchParams {
+  const next = new URLSearchParams(params);
+  if (solo) next.set(MODE_PARAM, SOLO_MODE);
+  else next.delete(MODE_PARAM);
+  return next;
+}
+
 export function GamePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -69,14 +77,7 @@ export function GamePage() {
 
   const openSolo = () => {
     setSwitched(true);
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(MODE_PARAM, SOLO_MODE);
-        return next;
-      },
-      { state: { fromModes: true } },
-    );
+    setParams((prev) => withSolo(prev, true), { state: { fromModes: true } });
   };
   const closeSolo = () => {
     setSwitched(true);
@@ -85,14 +86,7 @@ export function GamePage() {
       navigate(-1);
       return;
     }
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete(MODE_PARAM);
-        return next;
-      },
-      { replace: true },
-    );
+    setParams((prev) => withSolo(prev, false), { replace: true });
   };
   const status = (
     <>
