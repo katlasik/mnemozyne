@@ -111,7 +111,9 @@ flowchart LR
 
 1. **Loading the page**: CloudFront serves `index.html` and the hashed assets from S3 (assets from its cache after the
    first visit). The start screen picks the next round right away, so its spoken texts are prepared while the
-   player chooses a game.
+   player chooses a game. It also sends the game's fixed lines (the rules of each quick game, "could not judge") to
+   `/api/speech/prepare`, which queues the spoken form of those not in the cache yet; each client may queue 32 new
+   ones in 10 minutes ([0051](adr/0051-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
 2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
@@ -127,12 +129,15 @@ flowchart LR
    model or prompts (a question the LLM can't prepare doesn't make the next start backfill again), after an import,
    and on `POST /api/admin/questions/prepare` ([0039](adr/0039-texts-prepared-when-a-question-is-saved.md),
    [0040](adr/0040-backfill-marker-written-when-every-question-was-tried.md)).
-3. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
+3. **The rules**: the host reads them aloud while their card is shown, and the card closes when the reading ends,
+   or after 5 s when it can't be played; "Zaczynamy" cuts it short. The first questions are synthesized meanwhile
+   ([0051](adr/0051-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
+4. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. A question may carry pronunciation hints (`Carmen /ˈkarmɛ̃n/`): the spoken form follows them, and the
    screen shows the question without them ([0046](adr/0046-pronunciation-hints-in-the-question-text.md)). It never
    waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form is queued for the
    next time.
-4. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
+5. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
    [0004](adr/0004-whisper-and-judge-requests-over-sqs.md)), then the transcript on `judge-jobs`, and waits for each
    reply on its own reply queue. For a wrong answer it also gets the correct-answer sentence (cached like the spoken lines).
    Both have to arrive within 27 s of the request, before API Gateway's 30 s. Without a verdict the app answers 503.
@@ -144,7 +149,7 @@ flowchart LR
    questions page suggestion the worker reads the judge prompt again, so it keeps its slot among the 4
    ([0043](adr/0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md),
    [0049](adr/0049-llm-explains-wrong-answers-after-the-game.md)).
-5. **The summary**: when the game ends, the browser sends the wrong answers (question and transcript) to
+6. **The summary**: when the game ends, the browser sends the wrong answers (question and transcript) to
    `/api/explanations`, which never waits for the LLM. It returns the explanations already in the DynamoDB cache and
    queues the others as background jobs, behind the texts already waiting and ahead of a backfill. Each one says why
    the answer is wrong and names a Polish Wikipedia article. The summary shows the correct-answer sentence at once,

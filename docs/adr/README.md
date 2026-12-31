@@ -31,7 +31,7 @@ the git history.
 | [0019](0019-one-day-of-rds-backups.md) | Test's database keeps 1 day of backups, the free plan's limit | Accepted |
 | [0020](0020-workers-always-on.md) | Keep one Whisper and one judge task running all the time | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0038](0038-judge-on-an-on-demand-16-vcpu-fargate-task.md)) |
 | [0021](0021-bot-reads-test-logs.md) | The bot reads test's logs through a read-only OIDC role | Accepted |
-| [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0039](0039-texts-prepared-when-a-question-is-saved.md)) |
+| [0022](0022-speech-text-prepared-before-the-game.md) | Spoken text is prepared before the game, and speech never waits for the LLM | Accepted (amended by [0030](0030-separate-worker-for-speech-preparation.md), [0039](0039-texts-prepared-when-a-question-is-saved.md), [0051](0051-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)) |
 | [0023](0023-game-starts-when-its-first-questions-are-prepared.md) | A game starts when its first questions are prepared | Accepted |
 | [0024](0024-standalone-desktop-build.md) | Standalone desktop build: a Tauri app with everything in one process | Accepted |
 | [0025](0025-game-starts-when-its-first-question-is-prepared.md) | A game starts when its first question is prepared | Accepted |
@@ -60,3 +60,4 @@ the git history.
 | [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |
 | [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted (amended by [0050](0050-explain-jobs-limited-per-client.md)) |
 | [0050](0050-explain-jobs-limited-per-client.md) | Each client may queue at most 40 new explain jobs in 10 minutes | Accepted |
+| [0051](0051-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md) | The rules are read aloud, and the start screen has the game's fixed lines prepared | Accepted |
