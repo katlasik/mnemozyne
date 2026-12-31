@@ -4,7 +4,8 @@
 //! a time and never while a verdict is waiting, and kept in the text cache. /api/tts then only reads the cache and
 //! never waits for the LLM, and a game starts once its first questions are prepared (`Preparer::ready`). A question
 //! is also queued when it is saved, and every question in a backfill (`Preparer::backfill`) behind everything else
-//! (ADR 0039), so a round mostly finds its texts in the cache already.
+//! (ADR 0039), so a round mostly finds its texts in the cache already. The game summary's explanations of wrong
+//! answers are queued here too, behind what is waiting and ahead of a backfill (ADR 0047).
 
 use std::{
     collections::{HashSet, VecDeque},

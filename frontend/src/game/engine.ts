@@ -609,7 +609,7 @@ export class Game {
       try {
         found = await fetchExplanations(asked, gameId);
       } catch (e) {
-        console.error(e); // asked again on the next round
+        console.error(e); // all of them are asked for again after EXPLAIN_POLL_MS
       }
       if (this.games !== game) return;
       this.set({ wrong: withExplanations(this.state.wrong, missing, found) });

@@ -1141,8 +1141,7 @@ async fn explain_mistake(judge: &dyn Judge, cache: &dyn TextCache, q: &Question)
 }
 
 /// Why the player's `answer` to `q` was wrong, with the correct answer, and a Polish Wikipedia article to read
-/// (ADR 0047).
-/// It depends on what the player said, so it is cached by question and transcript.
+/// (ADR 0047). It depends on what the player said, so it is cached by question and transcript.
 async fn explain_answer(judge: &dyn Judge, cache: &dyn TextCache, q: &Question, answer: &str)
     -> anyhow::Result<Mistake> {
     let prompt = explain_prompt(q, answer);
