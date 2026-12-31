@@ -51,8 +51,6 @@ export function ProfilePage() {
     const abort = new AbortController();
     fetchProfile(page, abort.signal)
       .then((p) => {
-        const lastPage = lastPageOf(p.game_count, p.per_page);
-        if (page > lastPage) return setPage(lastPage);
         setProfile(p);
         setLoadError(false);
       })
