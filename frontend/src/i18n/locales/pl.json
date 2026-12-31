@@ -130,9 +130,6 @@
       "bad": "✗ Źle",
       "unjudged": "Nie udało się ocenić odpowiedzi.",
       "heard": "Usłyszano: {{answer}}",
-    "right": "Dobrze",
-    "wrong": "Źle",
-    "onlyWrong": "Tylko błędne",
       "reread": "Przeczytaj ponownie",
       "resume": "Wznów grę"
     },
