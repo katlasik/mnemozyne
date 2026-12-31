@@ -60,3 +60,4 @@ the git history.
 | [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |
 | [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted (amended by [0050](0050-explain-jobs-limited-per-client.md)) |
 | [0050](0050-explain-jobs-limited-per-client.md) | Each client may queue at most 40 new explain jobs in 10 minutes | Accepted |
+| [0051](0051-multiplayer-buzzer-game-on-one-computer.md) | A multiplayer buzzer game on one computer: buzzers, 3 chances, 10/20 points, the winner picks the next player | Accepted |
