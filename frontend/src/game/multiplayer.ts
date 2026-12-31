@@ -117,7 +117,7 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
 }
 
 /** The game ends when at most one player is left or the current question was the last one. */
-export function isOver(state: MultiplayerState): boolean {
+function isOver(state: MultiplayerState): boolean {
   const left = state.players.filter((p) => !isOut(p)).length;
   return left <= 1 || state.question + 1 >= state.questions;
 }
