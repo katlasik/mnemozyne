@@ -93,6 +93,8 @@
       "tagCount": "({{questions}})",
       "available": "dostępne: {{available}}",
       "availableAtMost": "dostępne: najwyżej {{available}}",
+      "mistakes": "Pytania, na które odpowiedziałem źle",
+      "noMistakes": "Nie masz jeszcze złych odpowiedzi na te pytania.",
       "play": "Graj",
       "cancel": "Anuluj"
     },

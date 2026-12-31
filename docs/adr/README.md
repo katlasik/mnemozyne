@@ -57,3 +57,4 @@ the git history.
 | [0045](0045-smoke-test-only-after-deploys-and-on-demand.md) | The smoke test runs only after deploys and on demand, without the hourly schedule | Accepted |
 | [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |
 | [0047](0047-question-ranking-by-all-players-answers.md) | Ranking of questions by the share of correct answers of all players | Accepted |
+| [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |

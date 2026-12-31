@@ -15,12 +15,28 @@ export interface AnswerResult {
 export interface GameSettings {
   count: number;
   tags: string[];
+  /** Most of the round from the questions the player last answered wrong (ADR 0048); needs a login. */
+  mistakes?: boolean;
 }
 
-export function questionsUrl({ count, tags }: GameSettings): string {
+export function questionsUrl({ count, tags, mistakes }: GameSettings): string {
   const params = new URLSearchParams({ count: String(count) });
   if (tags.length > 0) params.set("tags", tags.join(","));
+  if (mistakes) params.set("mistakes", "true");
   return `/api/questions?${params}`;
+}
+
+export function mistakesUrl(tags: readonly string[]): string {
+  if (tags.length === 0) return "/api/questions/mistakes";
+  return `/api/questions/mistakes?${new URLSearchParams({ tags: tags.join(",") })}`;
+}
+
+/** How many questions with `tags` (none: all) the logged-in player last answered wrong. */
+export async function fetchMistakes(tags: readonly string[], signal?: AbortSignal): Promise<number> {
+  const res = await fetch(mistakesUrl(tags), { signal });
+  if (!res.ok) throw new Error(`mistakes failed: ${res.status}`);
+  const { count }: { count: number } = await res.json();
+  return count;
 }
 
 export async function fetchQuestions(settings: GameSettings): Promise<PublicQuestion[]> {

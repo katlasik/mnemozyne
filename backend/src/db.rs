@@ -339,6 +339,52 @@ pub async fn random_round(pool: &PgPool, n: i64, tags: &[String]) -> Result<Vec<
     .await
 }
 
+/// The share of a practice round (ADR 0048) taken from the player's mistakes, in percent.
+const MISTAKES_PERCENT: i64 = 75;
+
+/// How many of a practice round's `n` questions come from the player's mistakes: `MISTAKES_PERCENT` of them rounded
+/// down, but at least one (none are taken anyway when there are no mistakes).
+pub fn mistakes_share(n: i64) -> i64 {
+    (n * MISTAKES_PERCENT / 100).max(1)
+}
+
+/// The questions matching `$2` (tags, as in `random_round`) with `mistake`: whether the latest answer of the player
+/// `$1` to it, in any game, was wrong (ADR 0048).
+const CANDIDATES_SQL: &str = "WITH latest AS (
+         SELECT DISTINCT ON (a.question_id) a.question_id, a.correct
+         FROM game_answers a JOIN games g ON g.id = a.game_id
+         WHERE g.user_id = $1 AND a.question_id IS NOT NULL
+         ORDER BY a.question_id, a.answered_at DESC, a.id DESC
+     ), candidates AS (
+         SELECT q.id, q.question, q.answer,
+                EXISTS (SELECT 1 FROM latest l WHERE l.question_id = q.id AND NOT l.correct) AS mistake
+         FROM questions q
+         WHERE cardinality($2::text[]) = 0
+            OR EXISTS (SELECT 1 FROM question_tags t WHERE t.question_id = q.id AND t.tag = ANY ($2))
+     )";
+
+/// How many questions with `tags` (all when empty) the player last answered wrong (ADR 0048).
+pub async fn mistakes_count(pool: &PgPool, user_id: i64, tags: &[String]) -> Result<i64, sqlx::Error> {
+    let sql = format!("{CANDIDATES_SQL} SELECT COUNT(*) FROM candidates WHERE mistake");
+    sqlx::query_scalar(&sql).bind(user_id).bind(tags).fetch_one(pool).await
+}
+
+/// A practice round (ADR 0048) of up to `n` questions with `tags`: `mistakes_share(n)` random ones from the player's
+/// mistakes, filled up with random other questions (other mistakes only when the rest runs out), shuffled.
+pub async fn practice_round(pool: &PgPool, user_id: i64, n: i64, tags: &[String]) -> Result<Vec<Question>, sqlx::Error> {
+    let sql = format!(
+        "{CANDIDATES_SQL}, from_mistakes AS (
+             SELECT * FROM candidates WHERE mistake ORDER BY random() LIMIT $4
+         ), fill AS (
+             SELECT * FROM candidates WHERE id NOT IN (SELECT id FROM from_mistakes)
+             ORDER BY mistake, random() LIMIT $3 - (SELECT COUNT(*) FROM from_mistakes)
+         )
+         SELECT id, question, answer FROM (SELECT * FROM from_mistakes UNION ALL SELECT * FROM fill) round
+         ORDER BY random()"
+    );
+    sqlx::query_as(&sql).bind(user_id).bind(tags).bind(n).bind(mistakes_share(n)).fetch_all(pool).await
+}
+
 /// Every question, for preparing their texts (ADR 0039).
 pub async fn all_questions(pool: &PgPool) -> Result<Vec<Question>, sqlx::Error> {
     sqlx::query_as("SELECT id, question, answer FROM questions ORDER BY id").fetch_all(pool).await
@@ -1015,6 +1061,112 @@ mod tests {
         let answers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM game_answers").fetch_one(&pool).await.unwrap();
         assert_eq!(answers, 1);
         assert!(account(&pool, ola).await.unwrap().is_some());
+    }
+
+    #[test]
+    fn mistakes_share_is_three_quarters_rounded_down_but_at_least_one() {
+        assert_eq!(mistakes_share(10), 7);
+        assert_eq!(mistakes_share(4), 3);
+        assert_eq!(mistakes_share(2), 1);
+        assert_eq!(mistakes_share(1), 1);
+    }
+
+    /// Inserts the questions `ids` (text `<id>?`), each tagged with `tag` when given.
+    async fn insert_tagged(pool: &PgPool, ids: &[&str], tag: Option<&str>) {
+        for id in ids {
+            insert(pool, &[(id, &format!("{id}?"), "x")]).await;
+            if let Some(tag) = tag {
+                let new_tag = "INSERT INTO tags (name) VALUES ($1) ON CONFLICT DO NOTHING";
+                sqlx::query(new_tag).bind(tag).execute(pool).await.unwrap();
+                sqlx::query("INSERT INTO question_tags (question_id, tag) VALUES ($1, $2)")
+                    .bind(id)
+                    .bind(tag)
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+
+    /// Saves the user's answers in a new game, in order.
+    async fn answer_all(pool: &PgPool, user: i64, answers: &[(&str, bool)]) {
+        let game = create_game(pool, user).await.unwrap();
+        for &(id, correct) in answers {
+            assert!(save_answer(pool, user, game, &question(id), "x", correct).await.unwrap());
+        }
+    }
+
+    /// The ids of a round's questions that are among `ids`, sorted.
+    fn among(round: &[Question], ids: &[&str]) -> Vec<String> {
+        let mut found: Vec<String> =
+            round.iter().filter(|q| ids.contains(&q.id.as_str())).map(|q| q.id.clone()).collect();
+        found.sort();
+        found
+    }
+
+    #[sqlx::test]
+    async fn mistakes_are_questions_whose_latest_answer_by_the_player_was_wrong(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let ola = player(&pool, "Ola").await;
+        insert_tagged(&pool, &["m1", "m2", "m3", "gone"], None).await;
+        answer_all(&pool, ala, &[("m1", true), ("m2", false), ("m3", false), ("gone", false)]).await;
+        answer_all(&pool, ala, &[("m1", false), ("m3", true)]).await;
+        answer_all(&pool, ola, &[("a1", false), ("m1", true)]).await;
+        sqlx::query("DELETE FROM questions WHERE id = 'gone'").execute(&pool).await.unwrap();
+        assert_eq!(mistakes_count(&pool, ala, &[]).await.unwrap(), 2);
+        let round = practice_round(&pool, ala, 10, &[]).await.unwrap();
+        assert_eq!(round.len(), 5);
+        assert_eq!(mistakes_count(&pool, ola, &[]).await.unwrap(), 1);
+    }
+
+    #[sqlx::test]
+    async fn practice_round_takes_its_share_from_a_larger_pool_and_fills_up_with_the_rest(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let mistakes = ["m1", "m2", "m3", "m4", "m5", "m6"];
+        insert_tagged(&pool, &mistakes, None).await;
+        answer_all(&pool, ala, &mistakes.map(|id| (id, false))).await;
+        for _ in 0..5 {
+            let round = practice_round(&pool, ala, 4, &[]).await.unwrap();
+            assert_eq!(round.len(), 4);
+            assert_eq!(among(&round, &mistakes).len(), 3);
+            assert_eq!(among(&round, &["a1", "a2"]).len(), 1);
+        }
+    }
+
+    #[sqlx::test]
+    async fn practice_round_uses_a_smaller_pool_whole_and_fills_up_with_random_questions(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        insert_tagged(&pool, &["m1", "r1", "r2", "r3", "r4"], None).await;
+        answer_all(&pool, ala, &[("m1", false), ("r1", true)]).await;
+        let round = practice_round(&pool, ala, 4, &[]).await.unwrap();
+        assert_eq!(round.len(), 4);
+        assert_eq!(among(&round, &["m1"]), ["m1"]);
+        let mut ids: Vec<&str> = round.iter().map(|q| q.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 4);
+    }
+
+    #[sqlx::test]
+    async fn practice_round_without_mistakes_is_a_random_round(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        answer_all(&pool, ala, &[("a1", true)]).await;
+        assert_eq!(mistakes_count(&pool, ala, &[]).await.unwrap(), 0);
+        assert_eq!(practice_round(&pool, ala, 3, &[]).await.unwrap().len(), 2);
+    }
+
+    #[sqlx::test]
+    async fn practice_round_takes_only_mistakes_and_questions_with_the_selected_tags(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        insert_tagged(&pool, &["s1", "s2", "s3"], Some("sport")).await;
+        insert_tagged(&pool, &["h1", "h2"], Some("historia")).await;
+        answer_all(&pool, ala, &[("s1", false), ("h1", false), ("h2", false)]).await;
+        let sport = strings(&["sport"]);
+        assert_eq!(mistakes_count(&pool, ala, &sport).await.unwrap(), 1);
+        assert_eq!(mistakes_count(&pool, ala, &[]).await.unwrap(), 3);
+        let round = practice_round(&pool, ala, 10, &sport).await.unwrap();
+        assert_eq!(among(&round, &["s1", "s2", "s3"]), ["s1", "s2", "s3"]);
+        assert_eq!(round.len(), 3);
     }
 
     #[sqlx::test]

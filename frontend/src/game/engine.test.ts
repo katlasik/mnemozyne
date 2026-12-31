@@ -127,6 +127,12 @@ describe("roundCovers", () => {
     expect(roundCovers(ahead, { count: 5, tags: ["sport"] })).toBe(false);
     expect(roundCovers(ahead, { count: 5, tags: [] })).toBe(false);
   });
+
+  it("never lets a random round stand in for one from the player's mistakes, or the other way round", () => {
+    expect(roundCovers(QUICK_ROUND, { count: 5, tags: [], mistakes: true })).toBe(false);
+    expect(roundCovers({ count: 10, tags: [], mistakes: true }, { count: 5, tags: [] })).toBe(false);
+    expect(roundCovers({ count: 10, tags: [], mistakes: true }, { count: 5, tags: [], mistakes: true })).toBe(true);
+  });
 });
 
 function memoryStorage() {
