@@ -25,7 +25,14 @@ describe("lastPageOf", () => {
 });
 
 describe("shownAnswers", () => {
-  const answer = (question: string, correct: boolean): GameAnswer => ({ question, expected: "", transcript: "", correct });
+  const answer = (question: string, correct: boolean): GameAnswer => ({
+    question,
+    expected: "",
+    transcript: "",
+    correct,
+    explanation: null,
+    article: null,
+  });
   const answers = [answer("a", true), answer("b", false), answer("c", true), answer("d", false)];
 
   it("keeps only the wrong answers, in order, when asked to", () => {

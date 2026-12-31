@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate } from "react-router-dom";
 
 import { Header } from "../Header";
+import { LearnMore } from "../LearnMore";
 import { shownQuestion } from "../questionText";
 import { Pager } from "../questions/Pager";
 import { AccountSettings } from "./AccountSettings";
@@ -151,7 +152,10 @@ function GameRow({ game }: { game: GameSummary }) {
                 {shownQuestion(a.question)}
               </div>
               <div className="given">{t("profile.heard", { answer: a.transcript || t("game.noAnswer") })}</div>
-              {!a.correct && <div className="expected">{t("game.correctAnswer", { answer: a.expected })}</div>}
+              {!a.correct && (
+                <div className="expected">{a.explanation || t("game.correctAnswer", { answer: a.expected })}</div>
+              )}
+              {!a.correct && a.article && <LearnMore article={a.article} />}
             </li>
           ))}
         </ul>

@@ -22,6 +22,8 @@ pub enum Purpose {
     Verdict,
     /// The sentence stating the correct answer.
     Fact,
+    /// Why the player's answer was wrong, for the game summary.
+    Explain,
     /// Rewriting a line into the words to say.
     Speech,
     /// Suggesting tags for questions (questions page).
@@ -40,6 +42,7 @@ impl Purpose {
         match self {
             Self::Verdict => "verdict",
             Self::Fact => "fact",
+            Self::Explain => "explain",
             Self::Speech => "speech",
             Self::Tags => "tags",
             Self::Check => "check",

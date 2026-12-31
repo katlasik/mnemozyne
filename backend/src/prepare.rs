@@ -4,7 +4,8 @@
 //! a time and never while a verdict is waiting, and kept in the text cache. /api/tts then only reads the cache and
 //! never waits for the LLM, and a game starts once its first questions are prepared (`Preparer::ready`). A question
 //! is also queued when it is saved, and every question in a backfill (`Preparer::backfill`) behind everything else
-//! (ADR 0039), so a round mostly finds its texts in the cache already.
+//! (ADR 0039), so a round mostly finds its texts in the cache already. The game summary's explanations of wrong
+//! answers are queued here too, behind what is waiting and ahead of a backfill (ADR 0049).
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -17,7 +18,7 @@ use std::{
 use tokio::sync::{watch, Notify};
 
 use crate::{
-    explain_mistake, explanation,
+    explain_answer, explain_mistake, explanation,
     services::{Judge, TextCache},
     speakable, Grade, Question,
 };
@@ -37,6 +38,8 @@ pub enum Prep {
     /// Everything said about the question: its spoken form, then what is said after a wrong answer (the sentence with
     /// its correct answer, as text and spoken).
     Question(Question),
+    /// The game summary's explanation of a wrong answer, the player's `transcript` of `question` (ADR 0049).
+    Explain { question: Question, transcript: String },
 }
 
 /// What waits to be prepared.
@@ -210,6 +213,12 @@ impl Preparer {
         }
     }
 
+    /// `prep` waits to be prepared.
+    #[cfg(test)]
+    pub fn is_waiting(&self, prep: &Prep) -> bool {
+        self.lock().waiting.contains(prep)
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
         // each change is a push, a pop or a remove, so the queue stays consistent even if a holder panicked
         self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -253,6 +262,10 @@ impl Preparer {
             Prep::Speech(text) => {
                 no_verdicts(verdicts).await;
                 speakable(judge, cache, text).await?;
+            }
+            Prep::Explain { question, transcript } => {
+                no_verdicts(verdicts).await;
+                explain_answer(judge, cache, question, transcript).await?;
             }
             Prep::Question(q) => {
                 no_verdicts(verdicts).await;

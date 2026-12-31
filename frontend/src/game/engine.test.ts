@@ -17,7 +17,9 @@ import {
   rulesItems,
   saveDebug,
   unansweredQuestion,
+  withExplanations,
   type AnswerRecord,
+  type WrongAnswer,
 } from "./engine";
 
 describe("rulesItems", () => {
@@ -167,5 +169,32 @@ describe("debug mode setting", () => {
       },
     };
     expect(loadDebug(blocked, true)).toBe(false);
+  });
+});
+
+describe("withExplanations", () => {
+  const wrong = (questionId: string): WrongAnswer => ({
+    questionId,
+    question: `${questionId}?`,
+    given: "x",
+    expected: "y",
+    explanation: "Poprawna to y.",
+  });
+
+  it("replaces the explanations found and keeps the rest", () => {
+    const before = [wrong("a"), wrong("b"), wrong("c")];
+    const found = [{ explanation: "x to nie y.", article: "Y" }, null];
+    const after = withExplanations(before, [0, 2], found);
+    expect(after.map((w) => [w.explanation, w.article])).toEqual([
+      ["x to nie y.", "Y"],
+      ["Poprawna to y.", undefined],
+      ["Poprawna to y.", undefined],
+    ]);
+    expect(before[0].article).toBeUndefined();
+  });
+
+  it("leaves every answer as it is when the server answered nothing", () => {
+    const before = [wrong("a")];
+    expect(withExplanations(before, [0], [])).toEqual(before);
   });
 });

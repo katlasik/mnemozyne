@@ -118,6 +118,7 @@
     "yourAnswer": "Twoja odpowiedź: {{answer}}",
     "noAnswer": "(brak)",
     "correctAnswer": "Poprawna: {{answer}}",
+    "learnMore": "Więcej w Wikipedii: {{article}}",
     "playAgain": "Zagraj jeszcze raz",
     "history": "Historia gier",
     "newGame": "Nowa gra",

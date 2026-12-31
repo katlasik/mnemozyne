@@ -476,6 +476,11 @@ The `answer` is the reference answer given to the judge — players may phrase i
   import and an app start with a new model or prompts run this by themselves. Needs a login
 - `POST /api/answer/{id}` — body: mono f32 little-endian PCM at 16 kHz; returns transcript + verdict
 - `POST /api/judge` — `{ "id", "answer" }` text answer, useful for testing the judge
+- `POST /api/explanations` — `{ "game"?, "answers": [{ "question_id", "transcript" }] }`, the wrong answers of a
+  finished game; returns `[{ "explanation", "article" } | null]` in the same order, `null` for one not ready yet. It
+  never waits for the LLM: what isn't in the text cache is queued as a background job, so ask again for the rest.
+  With `game` and a login, each explanation found is saved to that game (ADR 0049). `400` for more than 100 answers,
+  `413` for a transcript over 500 characters
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running). It says the text's spoken
   form from the text cache, or the text as written when it isn't prepared yet (ADR 0022)
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a

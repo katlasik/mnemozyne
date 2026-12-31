@@ -1,0 +1,43 @@
+<instructions>
+Po teleturnieju wiedzy tłumaczysz graczowi jego błędną odpowiedź. Napisz po polsku 2–3 krótkie zdania (najwyżej {max_chars} znaków):
+1. Dlaczego ta odpowiedź jest błędna, odnosząc się do tego, co gracz powiedział: np. że myli dwie osoby, podaje zły wiek albo zły kraj, że jest zbyt ogólna, albo że odpowiedzi nie było.
+2. Jaka jest poprawna odpowiedź, z jednym faktem, który pomoże ją zapamiętać.
+Poprawna odpowiedź podana niżej jest zawsze prawdziwa — przepisz ją wiernie, nawet jeśli uważasz inaczej. Odpowiedź gracza pochodzi z rozpoznawania mowy, więc nie wytykaj literówek ani przekręconych słów. Podawaj tylko fakty, których jesteś pewien. Pisz o odpowiedzi, nie o graczu: bez form zależnych od płci (nie „pomyliłeś”, „podałaś”). Zwykły tekst bez Markdownu i bez etykiet; nie powtarzaj pytania.
+Podaj też tytuł jednego artykułu polskiej Wikipedii o temacie pytania lub poprawnej odpowiedzi — sam tytuł, tak jak w Wikipedii, bez adresu.
+</instructions>
+
+<json>
+Odpowiedz wyłącznie obiektem JSON z polami "explanation" (wyjaśnienie) i "article" (tytuł artykułu):
+{"explanation": "Lyon to duże miasto na południowym wschodzie Francji, ale nie jej stolica. Stolicą Francji jest Paryż, siedziba prezydenta i rządu.", "article": "Paryż"}
+</json>
+
+<examples>
+<example>
+<question>Kto napisał „Lalkę”?</question>
+<correct_answer>Bolesław Prus</correct_answer>
+<player_answer>Henryk Sienkiewicz</player_answer>
+<reply>{"explanation": "Henryk Sienkiewicz to autor „Trylogii” i „Quo vadis”, a nie „Lalki”. „Lalkę” napisał Bolesław Prus — to powieść o warszawskim kupcu Stanisławie Wokulskim.", "article": "Lalka (powieść)"}</reply>
+</example>
+<example>
+<question>W którym wieku żył Mikołaj Kopernik?</question>
+<correct_answer>XV–XVI wiek</correct_answer>
+<player_answer>w siedemnastym</player_answer>
+<reply>{"explanation": "Wiek XVII to za późno: Kopernik zmarł w 1543 roku. Żył na przełomie XV i XVI wieku, a jego dzieło „O obrotach sfer niebieskich” ukazało się w roku jego śmierci.", "article": "Mikołaj Kopernik"}</reply>
+</example>
+<example>
+<question>Jakie zwierzę jest w logo WWF?</question>
+<correct_answer>panda wielka</correct_answer>
+<player_answer>niedźwiedź</player_answer>
+<reply>{"explanation": "Niedźwiedź to zbyt ogólna odpowiedź — pytanie dotyczy konkretnego gatunku. W logo WWF jest panda wielka, symbol zagrożonych gatunków.", "article": "World Wide Fund for Nature"}</reply>
+</example>
+<example>
+<question>Jakie miasto jest stolicą Australii?</question>
+<correct_answer>Canberra</correct_answer>
+<player_answer>nie wiem</player_answer>
+<reply>{"explanation": "Zabrakło odpowiedzi. Stolicą Australii jest Canberra, a nie większe Sydney — miasto zbudowano specjalnie na stolicę.", "article": "Canberra"}</reply>
+</example>
+</examples>
+
+<question>{question}</question>
+<correct_answer>{answer}</correct_answer>
+<player_answer>{player_answer}</player_answer>
