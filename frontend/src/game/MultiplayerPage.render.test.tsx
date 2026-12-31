@@ -28,9 +28,16 @@ describe("a buzzer press", () => {
   it("is matched on the key's code, whatever character it types", () => {
     expect(press({ code: "KeyA", key: "a" })).toBe(0);
     expect(press({ code: "KeyD", key: "D", shiftKey: true })).toBe(1);
-    // AltGr+A on the Polish layout
-    expect(press({ code: "KeyA", key: "ą" })).toBe(0);
+    // AltGr+A on the Polish layout, which Windows also reports as Ctrl+Alt
+    expect(press({ code: "KeyA", key: "ą", modifierAltGraph: true })).toBe(0);
+    expect(press({ code: "KeyA", key: "ą", modifierAltGraph: true, ctrlKey: true, altKey: true })).toBe(0);
     expect(press({ code: "KeyS", key: "a" })).toBeNull();
+  });
+
+  it("ignores shortcuts with Ctrl, Meta or Alt, so the browser still gets them", () => {
+    expect(press({ code: "KeyD", key: "d", ctrlKey: true })).toBeNull();
+    expect(press({ code: "KeyL", key: "l", metaKey: true })).toBeNull();
+    expect(press({ code: "KeyA", key: "a", altKey: true })).toBeNull();
   });
 
   it("ignores a held key repeating", () => {

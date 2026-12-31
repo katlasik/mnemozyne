@@ -20,6 +20,8 @@ Caps Lock and AltGr (on the Polish layout AltGr+A types `ą`).
 - **Keys are matched on `KeyboardEvent.code`** (`KeyA`, …, `Digit1`, …), the physical key, so the layout, Shift, Caps
   Lock and AltGr don't matter. The tiles and the setup screen show the key in upper case ("A", "D", …).
 - **A held key's repeats and typing in a text field are no presses.** Tapping a tile stays a buzzer.
+- **Presses with Ctrl, Meta or Alt held are no presses**, so browser shortcuts like Ctrl+D and Ctrl+L keep working.
+  AltGr (`getModifierState("AltGraph")`) and Shift still buzz, although Windows reports AltGr as Ctrl+Alt.
 
 The rest of 0051 stands.
 

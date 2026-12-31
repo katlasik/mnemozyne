@@ -92,7 +92,6 @@ export function newGame(names: readonly string[], questions: number): Multiplaye
   return { players, question: 0, questions, turn: reading(null, false) };
 }
 
-/** The player whose buzzer key `key` is, or null. */
 /** The player whose buzzer key has this `KeyboardEvent.code`, or null. */
 export function playerForKey(state: MultiplayerState, code: string): number | null {
   const player = state.players.findIndex((p) => p.key.code === code);

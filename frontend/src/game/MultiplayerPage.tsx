@@ -17,12 +17,14 @@ import { domView } from "./timerView";
 import { VerdictLine } from "./VerdictLine";
 
 /**
- * The player whose buzzer this key press is, or null: held keys repeat and typing in a text field are no presses.
- * Matched on `code`, so the layout, Shift, Caps Lock and AltGr letters don't matter (ADR 0053).
+ * The player whose buzzer this key press is, or null: held keys repeat, typing in a text field and shortcuts with
+ * Ctrl, Meta or Alt are no presses. Matched on `code`, so the layout, Shift, Caps Lock and AltGr letters don't matter
+ * (ADR 0053). AltGr still buzzes although Windows reports it as Ctrl+Alt.
  */
 export function buzzerPress(state: MultiplayerState, e: KeyboardEvent): number | null {
   const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea"));
-  if (e.repeat || typing) return null;
+  const shortcut = !e.getModifierState("AltGraph") && (e.ctrlKey || e.metaKey || e.altKey);
+  if (e.repeat || typing || shortcut) return null;
   return playerForKey(state, e.code);
 }
 
