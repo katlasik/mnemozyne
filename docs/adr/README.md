@@ -56,3 +56,4 @@ the git history.
 | [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md) | Experiment: the judge runs ggml's NEON CPU backend on every Graviton | Accepted |
 | [0045](0045-smoke-test-only-after-deploys-and-on-demand.md) | The smoke test runs only after deploys and on demand, without the hourly schedule | Accepted |
 | [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |
+| [0047](0047-question-ranking-by-all-players-answers.md) | Ranking of questions by the share of correct answers of all players | Accepted |
