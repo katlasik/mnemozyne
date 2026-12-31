@@ -16,7 +16,7 @@ correct-answer sentence.
 
 | Part | Job |
 |---|---|
-| **Frontend** (React) | The game and the `/questions` page; plays speech, records answers |
+| **Frontend** (React) | The game, the `/questions` page and the `/ranking` of the easiest and hardest questions by all players' answers ([0047](adr/0047-question-ranking-by-all-players-answers.md)); plays speech, records answers |
 | **Server** | The API: questions, speech, answers; sends work to the engines below |
 | **Piper** | Text to speech, with a Polish voice |
 | **Whisper** | Speech to text for the player's answer, with the `small` model ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)) |
