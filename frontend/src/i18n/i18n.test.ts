@@ -10,6 +10,11 @@ describe("locales", () => {
         expect(i18n.t(base, { count: n })).toMatch(new RegExp(`^${n} `));
       }
     }
+    for (const base of ["rules.questions", "rules.answer"] as const) {
+      for (const n of [1, 2, 5, 12, 22, 25, 101]) {
+        expect(speechT(base, { count: n })).toMatch(new RegExp(` ${n} `));
+      }
+    }
     for (const n of [1, 2, 5, 12, 22, 25, 101]) {
       expect(i18n.t("game.quickGame", { count: n })).toMatch(new RegExp(`^<num>${n}</num> <noun>pyta`));
     }
@@ -40,5 +45,9 @@ describe("locales", () => {
     expect(speechT("multiplayer.answers", { name: "Ala" })).toBe("Odpowiada: Ala.");
     expect(speechT("multiplayer.choose", { name: "Ala" })).toBe("Ala, wybierz, kto odpowie na następne pytanie.");
     expect(speechT("multiplayer.tie", { names: "Ala, Bartek" })).toBe("Koniec gry. Remis. Wygrywają: Ala, Bartek.");
+    expect(speechT("rules.questions", { count: 1 })).toBe("Runda ma 1 pytanie.");
+    expect(speechT("rules.questions", { count: 30 })).toBe("Runda ma 30 pytań.");
+    expect(speechT("rules.answer", { count: 3 })).toMatch(/Masz na to 3 sekundy\.$/);
+    expect(speechT("rules.answer", { count: 5 })).toMatch(/Masz na to 5 sekund\.$/);
   });
 });

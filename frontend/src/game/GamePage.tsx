@@ -32,8 +32,11 @@ export function GamePage() {
   const debugTools = params.has(DEBUG_PARAM);
 
   useEffect(() => () => game.stop(), [game]);
-  // the round is picked when the page opens, so its speech is ready when the player starts it
-  useEffect(() => game.pickAhead(QUICK_ROUND), [game]);
+  // the round is picked and the fixed lines are prepared when the page opens, so their speech is ready for the game
+  useEffect(() => {
+    game.pickAhead(QUICK_ROUND);
+    game.prepareFixedLines();
+  }, [game]);
 
   useEffect(() => {
     if (!state.playing) return;
@@ -175,6 +178,7 @@ export function GamePage() {
         <RulesPopup
           questions={state.questions.length}
           saved={state.rules.saved}
+          countdown={state.rules.countdown}
           onClose={() => game.dismissRules()}
         />
       )}
