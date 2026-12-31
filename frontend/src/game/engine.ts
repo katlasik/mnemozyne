@@ -202,10 +202,14 @@ export function rereadLines({ question, result }: AnswerRecord): string[] {
   return result ? [question, result.expected] : [question];
 }
 
-/** A round picked for `ahead` can be played with `settings`: the same tags, and at least as many questions. */
+/**
+ * A round picked for `ahead` can be played with `settings`: the same tags, both from the player's mistakes or
+ * neither, and at least as many questions.
+ */
 export function roundCovers(ahead: GameSettings, settings: GameSettings): boolean {
   const sorted = (tags: string[]) => [...tags].sort().join("\n");
-  return ahead.count >= settings.count && sorted(ahead.tags) === sorted(settings.tags);
+  return ahead.count >= settings.count && sorted(ahead.tags) === sorted(settings.tags)
+    && !!ahead.mistakes === !!settings.mistakes;
 }
 
 /** The questions a game of `questions` waits for before it starts: the first READY_TO_START, or all in a short one. */

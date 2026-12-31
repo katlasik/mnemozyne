@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { answerUrl, questionsUrl, readyUrl } from "./api";
+import { answerUrl, mistakesUrl, questionsUrl, readyUrl } from "./api";
 
 describe("readyUrl", () => {
   it("sends the ids comma-separated, in order", () => {
@@ -22,6 +22,18 @@ describe("questionsUrl", () => {
 
   it("encodes characters that would break the query string", () => {
     expect(questionsUrl({ count: 5, tags: ["a&b=c"] })).toBe("/api/questions?count=5&tags=a%26b%3Dc");
+  });
+
+  it("asks for a round from the player's mistakes only when chosen", () => {
+    expect(questionsUrl({ count: 4, tags: [], mistakes: true })).toBe("/api/questions?count=4&mistakes=true");
+    expect(questionsUrl({ count: 4, tags: [], mistakes: false })).toBe("/api/questions?count=4");
+  });
+});
+
+describe("mistakesUrl", () => {
+  it("counts the whole pool without tags and only the tagged questions with them", () => {
+    expect(mistakesUrl([])).toBe("/api/questions/mistakes");
+    expect(mistakesUrl(["sport", "kino"])).toBe("/api/questions/mistakes?tags=sport%2Ckino");
   });
 });
 

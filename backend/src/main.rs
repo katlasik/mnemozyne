@@ -245,6 +245,22 @@ struct RoundQuery {
     count: Option<i64>,
     /// Comma-separated; a question matches if it has any of them. All questions when absent or empty.
     tags: Option<String>,
+    /// A practice round from the player's mistakes (ADR 0048); needs a login.
+    #[serde(default)]
+    mistakes: bool,
+}
+
+/// Query string of /api/questions/mistakes.
+#[derive(Deserialize)]
+struct MistakesQuery {
+    /// As in `RoundQuery`.
+    tags: Option<String>,
+}
+
+/// How many questions are in the player's mistakes pool (ADR 0048).
+#[derive(Serialize)]
+struct MistakesCount {
+    count: i64,
 }
 
 /// Query string of /api/answer.
@@ -369,6 +385,7 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/api/questions", get(questions_handler))
         .route("/api/questions/ready", get(ready_handler))
+        .route("/api/questions/mistakes", get(mistakes_handler))
         .route("/api/tags", get(tags_handler))
         .route("/api/status", get(status_handler))
         .route("/api/judge", post(judge_handler).layer(middleware::from_fn(logging::with_request_id)))
@@ -634,19 +651,40 @@ fn internal_error(e: sqlx::Error) -> StatusCode {
 /// start being prepared.
 async fn questions_handler(
     State(state): State<Arc<AppState>>,
+    user: Option<auth::AuthUser>,
     Query(query): Query<RoundQuery>,
 ) -> Result<Json<Vec<PublicQuestion>>, StatusCode> {
     let count = query.count.unwrap_or(ROUND_SIZE);
     if !(1..=MAX_ROUND_SIZE).contains(&count) {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let practice_for = match (query.mistakes, user) {
+        (false, _) => None,
+        (true, Some(auth::AuthUser(user_id))) => Some(user_id),
+        (true, None) => return Err(StatusCode::UNAUTHORIZED),
+    };
     if let Some(warm_up) = &state.warm_up {
         warm_up.send();
     }
     let tags = comma_list(query.tags.as_deref().unwrap_or_default());
-    let round = db::random_round(&state.db, count, &tags).await.map_err(internal_error)?;
+    let round = match practice_for {
+        Some(user_id) => db::practice_round(&state.db, user_id, count, &tags).await,
+        None => db::random_round(&state.db, count, &tags).await,
+    };
+    let round = round.map_err(internal_error)?;
     state.preparer.round(&round);
     Ok(Json(round.into_iter().map(PublicQuestion::from).collect()))
+}
+
+/// The size of the player's mistakes pool with the given tags, shown next to the practice option.
+async fn mistakes_handler(
+    State(state): State<Arc<AppState>>,
+    auth::AuthUser(user_id): auth::AuthUser,
+    Query(query): Query<MistakesQuery>,
+) -> Result<Json<MistakesCount>, StatusCode> {
+    let tags = comma_list(query.tags.as_deref().unwrap_or_default());
+    let count = db::mistakes_count(&state.db, user_id, &tags).await.map_err(internal_error)?;
+    Ok(Json(MistakesCount { count }))
 }
 
 /// The items of a comma-separated query parameter (`tags=a,b`), trimmed; empty items are skipped.

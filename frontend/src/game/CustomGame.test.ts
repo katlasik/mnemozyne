@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { availableQuestions, toggleTag } from "./CustomGame";
+import { availableQuestions, mistakesOption, toggleTag } from "./CustomGame";
 
 const TAGS = [
   { tag: "historia", count: 12 },
@@ -34,5 +34,17 @@ describe("availableQuestions", () => {
   it("ignores a checked tag that is no longer in use", () => {
     expect(availableQuestions(TAGS, ["sport", "gone"])).toEqual({ count: 7, exact: true });
     expect(availableQuestions(TAGS, ["gone"])).toBeNull();
+  });
+});
+
+describe("mistakesOption", () => {
+  it("is hidden from guests and while the pool size is unknown", () => {
+    expect(mistakesOption(false, 3)).toBe("hidden");
+    expect(mistakesOption(true, null)).toBe("hidden");
+  });
+
+  it("is disabled with an empty pool and available otherwise", () => {
+    expect(mistakesOption(true, 0)).toBe("empty");
+    expect(mistakesOption(true, 1)).toBe("available");
   });
 });

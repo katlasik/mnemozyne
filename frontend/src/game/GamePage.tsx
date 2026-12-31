@@ -114,6 +114,7 @@ export function GamePage() {
           )}
           {customOpen && (
             <CustomGame
+              loggedIn={loggedIn}
               disabled={cannotStart}
               onPlay={(settings) => void game.start(loggedIn, settings)}
               onCancel={() => setCustomOpen(false)}
