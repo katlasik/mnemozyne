@@ -453,7 +453,7 @@ export class Game {
     }
   }
 
-  /** Closes the rules popup early; the first question follows (after a resume, if paused). */
+  /** Closes the rules popup early and stops reading them; the first question follows. */
   dismissRules() {
     this.closeRules?.();
   }
