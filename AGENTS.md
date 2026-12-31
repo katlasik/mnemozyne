@@ -16,7 +16,8 @@ The app never parses, normalizes or rewrites natural-language text: no regexes o
 no word lists, no inflection rules, no stripping labels or quotes from model output. Whenever text
 has to be understood or transformed (judging answers, preparing text for speech, cleaning up a reply),
 ask the LLM (Ollama) and change the prompt when the result is wrong. Code only moves text around
-as opaque strings.
+as opaque strings. The one exception is fixed markup, which is syntax, not language: the frontend hides a
+question's pronunciation hints (`Carmen /ˈkarmɛ̃n/`) from players (ADR 0046).
 
 ## Scout rule
 

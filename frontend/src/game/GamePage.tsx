@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { useSession } from "../account/session";
 import { Header } from "../Header";
+import { shownQuestion } from "../questionText";
 import { CustomGame } from "./CustomGame";
 import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
@@ -147,7 +148,7 @@ export function GamePage() {
           )}
           {/* kept mounted during a review: the timer bar is driven through its ref */}
           <div hidden={!!reviewed}>
-            <h2 className="question-text">{state.questions[state.index]?.question}</h2>
+            <h2 className="question-text">{shownQuestion(state.questions[state.index]?.question ?? "")}</h2>
             <div className="timer">
               <div ref={timerRef} className="timer-bar" />
             </div>
@@ -180,7 +181,7 @@ export function GamePage() {
               <ul className="wrong-list">
                 {state.wrong.map((w, i) => (
                   <li key={i}>
-                    <div className="q">{w.question}</div>
+                    <div className="q">{shownQuestion(w.question)}</div>
                     {state.debug && (
                       <div className="given">{t("game.yourAnswer", { answer: w.given || t("game.noAnswer") })}</div>
                     )}

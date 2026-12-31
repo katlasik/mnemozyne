@@ -88,6 +88,7 @@ export function QuestionForm({
           {t("questions.form.cancel")}
         </button>
       </div>
+      <p className="muted pronunciation-hint">{t("questions.form.pronunciationHint")}</p>
       <TagInput tags={input.tags} onChange={(tags) => setInput((prev) => ({ ...prev, tags }))} />
       <AiTools input={input} onChange={setInput} />
       {error && <p className="error">{t(error.key, { message: error.message, max: MAX_TAG_CHARS })}</p>}

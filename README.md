@@ -463,7 +463,11 @@ The `answer` is the reference answer given to the judge — players may phrase i
   per line (other fields are ignored). A line with the id of an existing question overwrites it, a line whose text
   another question already has is skipped, any other line adds a question; returns `{ "added", "updated",
   "skipped" }`. If any line is bad, nothing is imported: `400` with `bad_lines` and the first 20 `lines`
-  (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button
+  (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button.
+  A question may put a word's pronunciation right after it, between slashes:
+  `"Opera Carmen /Karmen/ została skomponowana przez jakiego kompozytora?"`. Speech reads the word that way,
+  players see the question without the hint (ADR 0046). Write the hint in Polish letters and in the word's own form
+  (`w Worcesterze /Łusterze/`); IPA (`Carmen /ˈkarmɛ̃n/`) is accepted, but Bielik 4.5B often misreads it
 - `POST /api/admin/questions/prepare` — `202`: prepares, in the background and behind every other text, the spoken
   texts of every question that aren't in the text cache yet (ADR 0039). Saving a question queues its own texts, an
   import and an app start with a new model or prompts run this by themselves. Needs a login
