@@ -1,7 +1,7 @@
 // "Własna gra": the player picks the number of questions and, optionally, tags and (when logged in) a practice round
 // from their mistakes (ADR 0048).
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { fetchMistakes, fetchTags, type GameSettings, type TagCount } from "./api";
@@ -41,12 +41,15 @@ export function CustomGame({
   disabled,
   onPlay,
   onCancel,
+  children,
 }: {
   loggedIn: boolean;
   disabled: boolean;
   /** Called from the submit event, so the game can still unlock audio playback. */
   onPlay: (settings: GameSettings) => void;
   onCancel: () => void;
+  /** More settings, shown above the number of questions (the players' names in the multiplayer game). */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [count, setCount] = useState(String(DEFAULT_QUESTIONS));
@@ -91,6 +94,7 @@ export function CustomGame({
 
   return (
     <form className="custom-game" onSubmit={submit}>
+      {children}
       <label className="question-count">
         {t("game.custom.count")}
         <input

@@ -12,6 +12,7 @@ import {
   ranking,
   START_CHANCES,
   step,
+  tileView,
   winners,
   type MultiplayerEvent,
   type MultiplayerState,
@@ -222,3 +223,34 @@ describe("ranking", () => {
     expect(ranking(players([10, 30, 10, 20]))).toEqual([1, 3, 0, 2]);
   });
 });
+
+describe("tileView", () => {
+  const game = newGame(NAMES, 10);
+
+  it("lets nobody press while the question is read", () => {
+    expect(tileView(game, 0)).toEqual({ lit: false, out: false, pressable: false });
+  });
+
+  it("lets every player who is in press once the buzzers open", () => {
+    const open = play({ ...game, players: withChances(game.players, 2, 0) }, readingDone);
+    expect(tileView(open, 0)).toEqual({ lit: false, out: false, pressable: true });
+    expect(tileView(open, 2)).toEqual({ lit: false, out: true, pressable: false });
+  });
+
+  it("lights the player who answers", () => {
+    const answering = play(game, readingDone, press(1));
+    expect(tileView(answering, 1)).toEqual({ lit: true, out: false, pressable: false });
+    expect(tileView(answering, 0).lit).toBe(false);
+  });
+
+  it("lights the chooser and lets every player who is in be chosen", () => {
+    const choosing = play(game, readingDone, press(1), right);
+    expect(tileView(choosing, 1)).toEqual({ lit: true, out: false, pressable: true });
+    expect(tileView(choosing, 0)).toEqual({ lit: false, out: false, pressable: true });
+  });
+});
+
+/** `players` with `player`'s chances set to `chances`. */
+function withChances(players: MultiplayerState["players"], player: number, chances: number) {
+  return players.map((p, i) => (i === player ? { ...p, chances } : p));
+}

@@ -98,6 +98,24 @@
       "play": "Graj",
       "cancel": "Anuluj"
     },
+    "multiplayer": {
+      "players": "Gracze",
+      "name": "Imię gracza {{number}}",
+      "key": "Klawisz gracza",
+      "remove": "Usuń gracza {{number}}",
+      "add": "Dodaj gracza",
+      "errors": {
+        "count": "Zagrać może od {{min}} do {{max}} graczy.",
+        "empty": "Wpisz imiona wszystkich graczy.",
+        "tooLong": "Imię może mieć najwyżej {{length}} znaków.",
+        "duplicate": "Każdy gracz musi mieć inne imię."
+      },
+      "points": "{{points}} pkt",
+      "chances_one": "{{count}} szansa",
+      "chances_few": "{{count}} szanse",
+      "chances_many": "{{count}} szans",
+      "chances_other": "{{count}} szansy"
+    },
     "pause": "Pauza",
     "resume": "Wznów",
     "pauseShortcut": "Spacja",

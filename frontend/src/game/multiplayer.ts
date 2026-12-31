@@ -66,7 +66,12 @@ export function namesError(names: readonly string[]): NamesError | null {
 
 /** A new game: every player gets the next buzzer key, no points and all their chances; the first question is read. */
 export function newGame(names: readonly string[], questions: number): MultiplayerState {
-  const players = names.map((name, i) => ({ name: name.trim(), key: BUZZER_KEYS[i], points: 0, chances: START_CHANCES }));
+  const players = names.map((name, i) => ({
+    name: name.trim(),
+    key: BUZZER_KEYS[i],
+    points: 0,
+    chances: START_CHANCES,
+  }));
   return { players, question: 0, questions, turn: reading(null, false) };
 }
 
@@ -78,6 +83,24 @@ export function playerForKey(state: MultiplayerState, key: string): number | nul
 
 export function isOut(player: Player): boolean {
   return player.chances <= 0;
+}
+
+/** How a player's tile shows. */
+export interface TileView {
+  /** The player has the question or chooses who answers the next one. */
+  lit: boolean;
+  out: boolean;
+  /** Pressing the player's key or tile does something now: a buzzer press or choosing them. */
+  pressable: boolean;
+}
+
+export function tileView(state: MultiplayerState, player: number): TileView {
+  const turn = state.turn;
+  const lit =
+    (turn.kind === "answering" && turn.player === player) || (turn.kind === "choosing" && turn.chooser === player);
+  const active = isActive(state, player);
+  const pressable = active && (turn.kind === "buzzersOpen" || turn.kind === "choosing");
+  return { lit, out: !active, pressable };
 }
 
 /** The next state after `event`; an event that doesn't fit the current turn changes nothing. */

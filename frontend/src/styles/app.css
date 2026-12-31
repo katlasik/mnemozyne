@@ -28,6 +28,17 @@
   --line: #7f73c6;
   /* dims the page behind a popup */
   --overlay: rgba(27, 19, 80, 0.6);
+  /* the players' colours in the multiplayer game: tile edges and key badges, never text */
+  --player-1: #d6264f;
+  --player-2: #1f6fd6;
+  --player-3: #13894f;
+  --player-4: #c46a00;
+  --player-5: #7a3ad8;
+  --player-6: #0e8a8a;
+  --player-7: #c2338f;
+  --player-8: #5f7a00;
+  --player-9: #8a5a2b;
+  --player-10: #4a4f6a;
 
   --font-body: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Big Shoulders Display", "Archivo", Impact, "Arial Narrow", sans-serif;
@@ -52,6 +63,17 @@
   --track: #2f2577;
   --line: #7a6dd0;
   --overlay: rgba(5, 2, 20, 0.72);
+  /* the players' colours in the multiplayer game: tile edges and key badges, never text */
+  --player-1: #ff6b88;
+  --player-2: #6aa8ff;
+  --player-3: #3ee08f;
+  --player-4: #ffa53e;
+  --player-5: #b98bff;
+  --player-6: #3fd6d6;
+  --player-7: #ff7ac8;
+  --player-8: #b5d63e;
+  --player-9: #d8a06a;
+  --player-10: #a9aed0;
 }
 
 * { box-sizing: border-box; }
@@ -181,6 +203,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* ---------- form fields ---------- */
 
 .custom-game input[type="number"],
+.player-name input,
 .login-form input,
 .settings-form input,
 .report-form textarea,
@@ -236,6 +259,80 @@ button:disabled { opacity: 0.5; cursor: default; }
 .mistakes-choice .hint { flex-basis: 100%; }
 .custom-game p { margin: 0; }
 .custom-game .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* ---------- multiplayer ---------- */
+
+.player-1 { --player-color: var(--player-1); }
+.player-2 { --player-color: var(--player-2); }
+.player-3 { --player-color: var(--player-3); }
+.player-4 { --player-color: var(--player-4); }
+.player-5 { --player-color: var(--player-5); }
+.player-6 { --player-color: var(--player-6); }
+.player-7 { --player-color: var(--player-7); }
+.player-8 { --player-color: var(--player-8); }
+.player-9 { --player-color: var(--player-9); }
+.player-10 { --player-color: var(--player-10); }
+
+.player-names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.player-names legend { font-weight: 700; padding: 0; margin-bottom: 6px; }
+.player-name { display: flex; align-items: center; gap: 8px; }
+.player-name input { width: 14em; }
+.player-name button.secondary { padding: 8px 12px; }
+
+/* the buzzer key, on a badge in the player's colour */
+.player-name kbd,
+.player-tile kbd {
+  min-width: 2em;
+  padding: 2px 6px;
+  border-radius: 8px;
+  border: 3px solid var(--player-color);
+  background: var(--card);
+  color: var(--text);
+  font: 900 1.2rem/1.2 var(--font-display);
+  text-align: center;
+}
+
+.player-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.player-tile {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  border-top: 6px solid var(--player-color);
+  font: inherit;
+  cursor: pointer;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--track);
+  text-align: left;
+}
+/* waiting for a press is not a disabled control, so it keeps its full colour; only players who are out are grey */
+.player-tile:disabled { opacity: 1; }
+.player-tile .name { font-weight: 800; overflow-wrap: anywhere; }
+.player-tile .points { grid-column: 1 / -1; font: 900 1.6rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.player-tile .chances { grid-column: 1 / -1; color: var(--muted); font-size: 0.9rem; }
+.player-tile.lit { background: var(--board); color: var(--on-board); box-shadow: inset 0 0 0 3px var(--gold); }
+.player-tile.lit .chances { color: var(--on-board); }
+.player-tile.out { filter: grayscale(1); opacity: 0.5; }
 
 /* ---------- game ---------- */
 
