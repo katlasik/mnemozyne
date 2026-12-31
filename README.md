@@ -445,8 +445,11 @@ The `answer` is the reference answer given to the judge — players may phrase i
 ## API
 
 - `GET /api/questions?count=N&tags=a,b` — shuffled round (without answers); `count` 1–100, default 40
-  (out of range → `400`); with `tags`, only questions carrying any of them.
+  (out of range → `400`); with `tags`, only questions carrying any of them. With `mistakes=true` (needs a login,
+  `401` without), 75% of the round comes from the questions the player last answered wrong (ADR 0047).
   Picking a round also starts preparing its spoken texts in the background (ADR 0022)
+- `GET /api/questions/mistakes?tags=a,b` — `{ "count" }`: how many questions (with any of the tags) the logged-in
+  player last answered wrong; `401` without a login
 - `GET /api/questions/ready?ids=a,b` — `{ "ready", "percent" }`: how many of the questions, from the first, have
   their spoken texts prepared, and how far all of them are (up to 100 ids, more → `400`). The game
   starts once its first one is (ADR 0025)

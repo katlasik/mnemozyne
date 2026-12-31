@@ -53,7 +53,7 @@ export function CustomGame({
   const [tags, setTags] = useState<TagCount[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
   const [loadError, setLoadError] = useState(false);
-  /** How many questions with the checked tags the player last answered wrong; null until known. */
+  /** How many questions with the checked tags the player last answered wrong; null until first known. */
   const [pool, setPool] = useState<number | null>(null);
   const [mistakes, setMistakes] = useState(false);
 
@@ -72,7 +72,6 @@ export function CustomGame({
   useEffect(() => {
     if (!loggedIn) return;
     const abort = new AbortController();
-    setPool(null);
     fetchMistakes(checked, abort.signal)
       .then(setPool)
       .catch((err) => {
