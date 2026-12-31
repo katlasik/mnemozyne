@@ -50,9 +50,12 @@ A URL written by the model can be made up or point anywhere. A title it gets sli
   repeating the correct answer, and the verdicts during the game are as fast as before: explanations wait for them
   and run on the background lane.
 - On the measured prompt (~1050 tokens), a 4-core machine took ~72 s for the first explanation, which read the whole
-  prompt, and 22–47 s for the next ones, mostly generation of 54–111 tokens. The 16 vCPU judge worker is several times
+  prompt, and 20–47 s for the next ones, mostly generation of 54–111 tokens. The 16 vCPU judge worker is several times
   faster, but a game with many wrong answers still takes a minute or more to explain all of them. The summary fills in
   answer by answer.
+- The extra fact is the model's own knowledge, unlike the expected answer, which the prompt makes it copy. Bielik 4.5B
+  sometimes gets it wrong: in the measurement it put four legs on each part of a spider's body. A wrong fact is fixed
+  in the prompt, or by a bigger model.
 - An explanation is saved only when the summary asks for it after it is ready. A player who leaves the summary
   earlier keeps the game in the history without it. One that is ready later is still in the text cache for the next
   player who gives the same answer.
