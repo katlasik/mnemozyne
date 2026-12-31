@@ -13,6 +13,8 @@ A voice quiz in Polish. The browser reads the questions of a game aloud (10, 20 
 seconds to answer out loud. The
 server transcribes the answer, a language model judges it, and wrong answers are listed at the end with the
 correct-answer sentence.
+A logged-in player can choose a practice round: 75% of its questions come from those they last answered wrong, the
+rest are random ([0047](adr/0047-practice-round-from-the-players-mistakes.md)).
 
 | Part | Job |
 |---|---|
