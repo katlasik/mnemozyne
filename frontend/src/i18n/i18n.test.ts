@@ -37,5 +37,8 @@ describe("locales", () => {
 
   it("speak the spoken lines", () => {
     expect(speechT("gameOver", { score: 3, total: 40 })).toBe("Koniec gry. Twój wynik to 3 na 40.");
+    expect(speechT("multiplayer.answers", { name: "Ala" })).toBe("Odpowiada: Ala.");
+    expect(speechT("multiplayer.choose", { name: "Ala" })).toBe("Ala, wybierz, kto odpowie na następne pytanie.");
+    expect(speechT("multiplayer.tie", { names: "Ala, Bartek" })).toBe("Koniec gry. Remis. Wygrywają: Ala, Bartek.");
   });
 });

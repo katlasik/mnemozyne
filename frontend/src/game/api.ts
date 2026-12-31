@@ -146,6 +146,18 @@ export async function submitAnswer(
   return res.json();
 }
 
+/** The correct answer to question `id`, for when nobody answered it: the judge is asked about an empty answer. */
+export async function fetchExpected(id: string): Promise<string> {
+  const res = await fetch("/api/judge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, answer: "" }),
+  });
+  if (!res.ok) throw new Error(`judge failed: ${res.status}`);
+  const verdict: Omit<AnswerResult, "transcript"> = await res.json();
+  return verdict.expected;
+}
+
 /** A finished game's wrong answer, whose explanation the summary asks for. */
 export interface WrongAnswerToExplain {
   question_id: string;

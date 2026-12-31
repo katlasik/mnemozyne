@@ -162,6 +162,14 @@ describe("step", () => {
     expect(state.turn.kind).toBe("reading");
   });
 
+  it("moves on without points or a lost chance when the answer can't be judged", () => {
+    let state = play(newGame(NAMES, 10), readingDone, press(1), { kind: "unjudged" });
+    expect(state.turn).toEqual({ kind: "revealing", reason: "unjudged" });
+    expect(state.players[1]).toMatchObject({ points: 0, chances: START_CHANCES });
+    state = step(state, next);
+    expect(state.turn).toEqual({ kind: "reading", assigned: null, selfChosen: false });
+  });
+
   it("ignores a time-out once someone has pressed", () => {
     const state = play(newGame(NAMES, 10), readingDone, press(0));
     expect(step(state, timeout)).toBe(state);

@@ -192,6 +192,11 @@ export class Speech {
     );
   }
 
+  /** The buzzers open in the multiplayer game: one short, high ping. */
+  playBuzzersOpen() {
+    return this.playTones([{ freq: 1760, start: 0, dur: 0.15 }], { type: "triangle", volume: 0.1 });
+  }
+
   /** Plays tones through a shared envelope; resolves when done. */
   private playTones(
     tones: Tone[],

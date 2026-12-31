@@ -31,8 +31,11 @@ export type Turn =
   | { kind: "answering"; player: number; selfChosen: boolean }
   /** `chooser` answered right and chooses who answers the next question. */
   | { kind: "choosing"; chooser: number }
-  /** The host says the correct answer after a wrong answer or when nobody pressed; then the next question. */
-  | { kind: "revealing"; reason: "wrong" | "nobody" }
+  /**
+   * After a wrong answer or when nobody pressed, the host says the correct answer; after an answer the judge couldn't
+   * judge, that it failed. Then the next question.
+   */
+  | { kind: "revealing"; reason: "wrong" | "nobody" | "unjudged" }
   | { kind: "over" };
 
 export interface MultiplayerState {
@@ -49,6 +52,8 @@ export type MultiplayerEvent =
   | { kind: "press"; player: number }
   | { kind: "timeout" }
   | { kind: "verdict"; correct: boolean }
+  /** The judge failed: nobody gains points or loses a chance, and the next question goes to the buzzers. */
+  | { kind: "unjudged" }
   | { kind: "choose"; player: number }
   | { kind: "next" };
 
@@ -129,6 +134,9 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
       const players = update(state.players, turn.player, (p) => ({ ...p, chances: p.chances - 1 }));
       return { ...state, players, turn: { kind: "revealing", reason: "wrong" } };
     }
+    case "unjudged":
+      if (turn.kind !== "answering") return state;
+      return { ...state, turn: { kind: "revealing", reason: "unjudged" } };
     case "choose":
       if (turn.kind !== "choosing" || !isActive(state, event.player)) return state;
       return { ...state, question: state.question + 1, turn: reading(event.player, event.player === turn.chooser) };
