@@ -73,6 +73,64 @@ describe("speech prefetch", () => {
   });
 });
 
+describe("speech stop", () => {
+  let answer: () => void;
+  let started: number;
+
+  beforeEach(() => {
+    started = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (answer = () => resolve(new Response("wav"))))),
+    );
+    // just enough Web Audio to play a line: each source ends as soon as it starts
+    class FakeAudioContext {
+      currentTime = 0;
+      destination = {};
+      resume = () => Promise.resolve();
+      createGain = () => ({ gain: { value: 1 }, connect: () => {} });
+      decodeAudioData = () => Promise.resolve({ duration: 1 });
+      createBufferSource = () => {
+        const src = {
+          buffer: null,
+          onended: null as (() => void) | null,
+          connect: () => {},
+          start: () => {
+            started++;
+            src.onended?.();
+          },
+          stop: () => {},
+        };
+        return src;
+      };
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("plays a line whose audio arrives", async () => {
+    const speech = new Speech(() => false);
+    speech.unlock();
+    const spoken = speech.speak("zasady");
+    answer();
+    expect(await spoken).toBe(true);
+    expect(started).toBe(1);
+  });
+
+  it("doesn't play a line stopped while its audio is still being fetched", async () => {
+    const speech = new Speech(() => false);
+    speech.unlock();
+    const spoken = speech.speak("zasady");
+    speech.stop();
+    answer();
+    expect(await spoken).toBe(false);
+    expect(started).toBe(0);
+  });
+});
+
 describe("volume", () => {
   it("clamps to 0..1 and reads numeric strings", () => {
     expect(clampVolume(1.5)).toBe(1);
