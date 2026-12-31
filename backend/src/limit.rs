@@ -12,7 +12,7 @@ use axum::http::HeaderMap;
 use tokio::time::Instant;
 
 /// The viewer's address and port, which CloudFront adds to every request it passes on (`198.51.100.10:46532`).
-const VIEWER_ADDRESS_HEADER: &str = "cloudfront-viewer-address";
+pub const VIEWER_ADDRESS_HEADER: &str = "cloudfront-viewer-address";
 /// The client of a request without CloudFront's header (a local run, the API's own URL): all of them share one limit.
 const UNKNOWN_CLIENT: &str = "";
 

@@ -1573,7 +1573,7 @@ mod tests {
         let key = cache::key(state.judge.model(), &explain_prompt(&q, "Lyon"), &mistake_schema());
         state.text_cache.put(&key, serde_json::to_string(&mistake).unwrap()).await.unwrap();
         let ask = |client: &str, said: Vec<String>| {
-            let address = ("cloudfront-viewer-address".parse().unwrap(), client.parse().unwrap());
+            let address = (limit::VIEWER_ADDRESS_HEADER.parse().unwrap(), client.parse().unwrap());
             let headers = HeaderMap::from_iter([address]);
             let answers = said.into_iter().map(|transcript| WrongAnswer { question_id: "q1".into(), transcript });
             let req = ExplanationsRequest { game: None, answers: answers.collect() };
