@@ -119,28 +119,34 @@ export class Speech {
     this.currentAudio?.stop(); // fires onended, which resolves speak()
   }
 
-  speak(text: string): Promise<void> {
-    return this.say(text, this.silenced);
+  /**
+   * Says `text` unless the game is paused or stopped. `onStart` gets how long the line lasts, in ms, when it starts
+   * playing. Resolves to whether it was played (also when cut short); false: silenced, or Piper failed.
+   */
+  speak(text: string, onStart?: (ms: number) => void): Promise<boolean> {
+    return this.say(text, this.silenced, onStart);
   }
 
   /**
    * Speaks a line the player asked for, also while the game is paused (re-reading a past question).
    * `cancelled()` true means: don't start it any more.
    */
-  speakOnRequest(text: string, cancelled: () => boolean): Promise<void> {
+  speakOnRequest(text: string, cancelled: () => boolean): Promise<boolean> {
     return this.say(text, cancelled);
   }
 
-  private async say(text: string, silenced: () => boolean): Promise<void> {
-    if (silenced()) return; // a silenced line doesn't cut off one asked for while paused
+  private async say(text: string, silenced: () => boolean, onStart?: (ms: number) => void): Promise<boolean> {
+    if (silenced()) return false; // a silenced line doesn't cut off one asked for while paused
     this.stop();
     const wav = await this.fetch(text);
     this.cache.delete(text); // each text is spoken once; keep the cache small
-    if (silenced() || !wav || !this.ctx) return;
+    if (silenced() || !wav || !this.ctx) return false;
     try {
-      await this.playBuffer(await this.ctx.decodeAudioData(await wav.arrayBuffer()));
+      await this.playBuffer(await this.ctx.decodeAudioData(await wav.arrayBuffer()), onStart);
+      return true;
     } catch (e) {
       console.error("cannot play Piper audio", e);
+      return false;
     }
   }
 
@@ -153,7 +159,7 @@ export class Speech {
     return this.playBuffer(buffer);
   }
 
-  private playBuffer(buffer: AudioBuffer): Promise<void> {
+  private playBuffer(buffer: AudioBuffer, onStart?: (ms: number) => void): Promise<void> {
     const ctx = this.ctx!;
     return new Promise((resolve) => {
       const src = ctx.createBufferSource();
@@ -165,6 +171,7 @@ export class Speech {
       };
       this.currentAudio = src;
       src.start();
+      onStart?.(buffer.duration * 1000);
     });
   }
 

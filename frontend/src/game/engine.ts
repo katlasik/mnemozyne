@@ -2,8 +2,8 @@
 // GamePage via useSyncExternalStore) and drives the fast-changing visuals — the mic level and the
 // timer bar — through `GameView` callbacks so they don't re-render the page 300× a second.
 //
-// Pausing while a question is read out or recorded aborts it (it restarts on resume); pausing while
-// an answer is being judged lets the verdict through and stops before the next question.
+// Pausing while the rules or a question are read out, or an answer is recorded, aborts it (it restarts on resume);
+// pausing while an answer is being judged lets the verdict through and stops before the next question.
 
 import { speechT } from "../i18n";
 import {
@@ -12,6 +12,7 @@ import {
   fetchQuestions,
   fetchReady,
   finishGame,
+  prepareSpeech,
   sendReport,
   submitAnswer,
   type AnswerResult,
@@ -33,9 +34,9 @@ const DEFAULT_SETTINGS: GameSettings = { count: QUICK_GAME_SIZES[0], tags: [] };
  */
 export const QUICK_ROUND: GameSettings = { count: Math.max(...QUICK_GAME_SIZES), tags: [] };
 export const ANSWER_MS = 3000;
-/** How long the rules are shown before the first question (unless closed earlier). */
+/** How long the rules are shown before the first question when they can't be read aloud (unless closed earlier). */
 export const RULES_MS = 5000;
-/** How many questions are synthesized while the rules are shown; each takes the server a second or two. */
+/** How many questions are synthesized while the rules are read; each takes the server a second or two. */
 export const PREFETCH_AT_START = 2;
 /** A game starts once this many of its first questions are prepared on the server; the rest are prepared meanwhile
  * (ADR 0025). */
@@ -174,11 +175,18 @@ export interface GameState {
   /** Of the report about `lastAnswer`. */
   reportStatus: ReportStatus;
   /** The rules popup shown before the first question; null: not shown. */
-  rules: { saved: boolean } | null;
+  rules: RulesShown | null;
   /** The answered questions of this game, in question order. */
   answers: AnswerRecord[];
   /** Index in `answers` of the past question shown instead of the current one (the game is paused). */
   reviewing: number | null;
+}
+
+/** The rules popup while it is shown. */
+export interface RulesShown {
+  saved: boolean;
+  /** How long until the popup closes by itself, in ms, from when this was set; null: not known yet. */
+  countdown: number | null;
 }
 
 /** One answered question. */
@@ -220,6 +228,46 @@ export function questionsToPrepare<T>(questions: readonly T[]): T[] {
 /** The texts to synthesize before the game starts: the first questions, in the order they are read. */
 export function firstLines(questions: readonly PublicQuestion[]): string[] {
   return questions.slice(0, PREFETCH_AT_START).map((q) => q.question);
+}
+
+/** The rules read aloud before the first question of a game of `questions` questions. */
+export function rulesSpeech(questions: number, saved: boolean): string {
+  return [
+    speechT("rules.questions", { count: questions }),
+    speechT("rules.answer", { count: ANSWER_MS / 1000 }),
+    speechT("rules.sounds"),
+    speechT(saved ? "rules.saved" : "rules.notSaved"),
+  ].join(" ");
+}
+
+/**
+ * The fixed lines a game says, whose spoken forms the server prepares when the start screen opens (ADR 0051): the
+ * rules of every quick game and "could not judge". The game summary's line has the score in it, too many variants.
+ */
+export function fixedLines(): string[] {
+  const rules = QUICK_GAME_SIZES.flatMap((n) => [rulesSpeech(n, true), rulesSpeech(n, false)]);
+  return [...rules, speechT("judgeFailed")];
+}
+
+/**
+ * Waits until the rules are over: when `speak` (reading them aloud) ends, or `fallbackMs` after they were shown when
+ * they couldn't be read (Piper failed or isn't running); `onFallback` then gets the time left. `closed` (the player
+ * started the game) ends the wait at once.
+ */
+export async function rulesRead(
+  speak: () => Promise<boolean>,
+  closed: Promise<void>,
+  onFallback: (ms: number) => void,
+  fallbackMs = RULES_MS,
+): Promise<void> {
+  const shownAt = Date.now();
+  const read = speak().then(async (spoken) => {
+    if (spoken) return;
+    const left = Math.max(0, fallbackMs - (Date.now() - shownAt));
+    onFallback(left);
+    await sleep(left);
+  });
+  await Promise.race([read, closed]);
 }
 
 export interface RuleItem {
@@ -273,6 +321,8 @@ export class Game {
   private onResume: (() => void) | null = null;
   /** Closes the rules popup and lets the first question start; null when the popup is not shown. */
   private closeRules: (() => void) | null = null;
+  /** Counts the times the rules were shown, so the countdown of an earlier showing (cut short by a pause) is dropped. */
+  private rulesShown = 0;
   /** Counts "read again" clicks, so that a newer one cuts an older one short. */
   private rereads = 0;
   /** The saved game the answers go to; null: the player is logged out or saving failed. */
@@ -392,7 +442,6 @@ export class Game {
   private setPaused(paused: boolean) {
     if (!this.state.playing || this.state.paused === paused) return;
     if (paused) {
-      this.dismissRules(); // the game then waits for resume, not for the popup's timer
       this.set({ paused, status: "paused" });
       this.speech?.stop();
       this.onAbort();
@@ -409,17 +458,32 @@ export class Game {
     this.closeRules?.();
   }
 
-  private showRules(saved: boolean) {
-    this.set({ rules: { saved } });
-    return new Promise<void>((resolve) => {
-      const timer = setTimeout(() => this.dismissRules(), RULES_MS);
-      this.closeRules = () => {
-        clearTimeout(timer);
-        this.closeRules = null;
-        this.set({ rules: null });
-        resolve();
+  /**
+   * Shows the rules and reads them aloud until the reading ends or the player closes them. A pause hides them, and
+   * they are read again from the start after resume, like a question.
+   */
+  private async showRules(speech: Speech, text: string, saved: boolean) {
+    for (;;) {
+      await this.waitIfPaused();
+      if (this.stopped) return;
+      const shown = ++this.rulesShown;
+      const setCountdown = (countdown: number) => {
+        if (shown === this.rulesShown && this.state.rules) this.set({ rules: { saved, countdown } });
       };
-    });
+      let dismissed = false;
+      const closed = new Promise<void>((resolve) => {
+        this.closeRules = () => {
+          dismissed = true;
+          speech.stop();
+          resolve();
+        };
+      });
+      this.set({ rules: { saved, countdown: null } });
+      await Promise.race([rulesRead(() => speech.speak(text, setCountdown), closed, setCountdown), this.abortSignal]);
+      this.closeRules = null;
+      this.set({ rules: null });
+      if (dismissed || !this.interrupted) return;
+    }
   }
 
   /** Pauses the game and shows answered question `i` in place of the current one. It can't be answered again. */
@@ -455,7 +519,6 @@ export class Game {
   stop() {
     this.stopped = true; // also ends waiting for the round (`waitUntilPrepared`)
     if (this.state.playing) {
-      this.dismissRules(); // no timer left to start the game later
       this.onAbort();
       this.onResume?.();
     }
@@ -465,6 +528,11 @@ export class Game {
   }
 
   // --- game ---
+
+  /** Has the server prepare the spoken forms of the game's fixed lines while the player is on the start screen. */
+  prepareFixedLines() {
+    prepareSpeech(fixedLines()).catch(console.error); // they are then prepared when first spoken
+  }
 
   /**
    * Picks the next round for `settings` now, so the server prepares its spoken texts while the player is still on
@@ -547,8 +615,6 @@ export class Game {
       this.set({ starting: false });
       return;
     }
-    // the first questions are synthesized while the game is created and the rules are shown
-    speech.prefetch(...firstLines(questions));
 
     this.gameId = null;
     this.games++;
@@ -559,6 +625,10 @@ export class Game {
         console.error(e); // play it unsaved
       }
     }
+    const saved = this.gameId !== null;
+    const rules = rulesSpeech(questions.length, saved);
+    // the first questions are synthesized while the rules are read
+    speech.prefetch(rules, ...firstLines(questions));
 
     this.set({
       screen: "game",
@@ -572,7 +642,7 @@ export class Game {
       paused: false,
       starting: false,
     });
-    await this.showRules(this.gameId !== null);
+    await this.showRules(speech, rules, saved);
 
     while (this.state.index < questions.length) {
       await this.waitIfPaused();

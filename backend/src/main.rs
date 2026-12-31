@@ -90,6 +90,12 @@ const MAX_EXPLAINED_TRANSCRIPT_CHARS: usize = 500;
 /// so a player never meets it, but a script can't keep the judge worker busy. Explanations already cached are free.
 const EXPLAIN_JOBS_PER_CLIENT: usize = 40;
 const EXPLAIN_JOBS_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// Most texts one /api/speech/prepare request may name: the start screen's fixed lines (ADR 0051).
+const MAX_PREPARED_TEXTS: usize = 16;
+/// New spoken-form jobs one client may queue through /api/speech/prepare within SPEECH_JOBS_WINDOW (ADR 0051): a few
+/// start screens' worth of fixed lines. Texts already cached are free.
+const SPEECH_JOBS_PER_CLIENT: usize = 32;
+const SPEECH_JOBS_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// A speech rewrite gets SPEAKABLE_TOKENS_PER_CHAR per character of its text (numbers grow into words, names are
 /// listed with their spelling) plus SPEAKABLE_BASE_TOKENS, up to SPEAKABLE_MAX_TOKENS.
 const SPEAKABLE_TOKENS_PER_CHAR: u32 = 3;
@@ -194,11 +200,18 @@ struct AppState {
     preparer: prepare::Preparer,
     /// How many new explain jobs each client may queue (ADR 0050).
     explain_limit: limit::JobLimit,
+    /// How many new spoken-form jobs each client may queue through /api/speech/prepare (ADR 0051).
+    speech_limit: limit::JobLimit,
 }
 
 #[derive(Deserialize)]
 struct TtsRequest {
     text: String,
+}
+
+#[derive(Deserialize)]
+struct PrepareSpeechRequest {
+    texts: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -381,6 +394,7 @@ async fn main() -> anyhow::Result<()> {
         judge_jobs,
         preparer: prepare::Preparer::default(),
         explain_limit: limit::JobLimit::new(EXPLAIN_JOBS_PER_CLIENT, EXPLAIN_JOBS_WINDOW),
+        speech_limit: limit::JobLimit::new(SPEECH_JOBS_PER_CLIENT, SPEECH_JOBS_WINDOW),
     });
     {
         let state = state.clone();
@@ -399,6 +413,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/judge", post(judge_handler).layer(middleware::from_fn(logging::with_request_id)))
         .route("/api/answer/:id", post(answer_handler).layer(middleware::from_fn(logging::with_request_id)))
         .route("/api/tts", post(tts_handler).layer(middleware::from_fn(logging::with_request_id)))
+        .route("/api/speech/prepare", post(prepare_speech_handler))
         .route("/api/explanations", post(explanations_handler))
         .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
         .merge(admin::router())
@@ -882,6 +897,31 @@ async fn tts_handler(
             Err(StatusCode::SERVICE_UNAVAILABLE)
         }
     }
+}
+
+/// Queues the spoken forms of `texts` that aren't in the text cache yet, so their first /api/tts already says the
+/// rewrite: the start screen sends the game's fixed lines, such as the rules read before the first question (ADR 0051).
+/// Never waits for the LLM. Each client may queue only SPEECH_JOBS_PER_CLIENT new texts in a while, since it needs no
+/// login.
+async fn prepare_speech_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<PrepareSpeechRequest>,
+) -> StatusCode {
+    if req.texts.len() > MAX_PREPARED_TEXTS || req.texts.iter().any(|text| text.trim().is_empty()) {
+        return StatusCode::BAD_REQUEST;
+    }
+    if req.texts.iter().any(|text| text.chars().count() > MAX_TTS_CHARS) {
+        return StatusCode::PAYLOAD_TOO_LARGE;
+    }
+    let mut missing = Vec::new();
+    for text in req.texts {
+        if speakable_if_ready(state.judge.as_ref(), state.text_cache.as_ref(), &text).await.is_none() {
+            missing.push(prepare::Prep::Speech(text));
+        }
+    }
+    state.preparer.add(state.speech_limit.admit(limit::client(&headers), missing, Instant::now()));
+    StatusCode::ACCEPTED
 }
 
 /// Text answer — handy for testing the judge without a microphone.
@@ -1647,6 +1687,33 @@ mod tests {
             Box::pin(async { anyhow::bail!("no speech-to-text in tests") })
         }
     }
+    #[sqlx::test]
+    async fn preparing_speech_queues_only_what_is_not_cached_within_the_clients_limit(pool: sqlx::PgPool) {
+        let state = test_state(pool);
+        let ask = |client: &str, texts: Vec<String>| {
+            let address = (limit::VIEWER_ADDRESS_HEADER.parse().unwrap(), client.parse().unwrap());
+            let req = PrepareSpeechRequest { texts };
+            prepare_speech_handler(State(state.clone()), HeaderMap::from_iter([address]), Json(req))
+        };
+        let waiting = |text: &str| state.preparer.is_waiting(&prepare::Prep::Speech(text.into()));
+        let key = cache::key(state.judge.model(), &speakable_prompt("Gotowe."), &speakable_schema());
+        state.text_cache.put(&key, r#"{"names": [], "text": "Gotowe."}"#.into()).await.unwrap();
+
+        assert_eq!(ask("192.0.2.1:1000", vec!["Gotowe.".into(), "Zasady.".into()]).await, StatusCode::ACCEPTED);
+        assert!(waiting("Zasady."));
+        assert!(!waiting("Gotowe."));
+
+        let lines: Vec<String> = (0..SPEECH_JOBS_PER_CLIENT).map(|i| format!("Linia {i}.")).collect();
+        for chunk in lines.chunks(MAX_PREPARED_TEXTS) {
+            assert_eq!(ask("192.0.2.1:1000", chunk.to_vec()).await, StatusCode::ACCEPTED);
+        }
+        assert!(waiting(&lines[SPEECH_JOBS_PER_CLIENT - 2]));
+        assert!(!waiting(&lines[SPEECH_JOBS_PER_CLIENT - 1]), "the client's limit counts the first request too");
+
+        assert_eq!(ask("192.0.2.1:1000", vec![" ".into()]).await, StatusCode::BAD_REQUEST);
+        assert_eq!(ask("192.0.2.1:1000", vec!["a".into(); MAX_PREPARED_TEXTS + 1]).await, StatusCode::BAD_REQUEST);
+        assert_eq!(ask("192.0.2.1:1000", vec!["a".repeat(MAX_TTS_CHARS + 1)]).await, StatusCode::PAYLOAD_TOO_LARGE);
+    }
 
     /// An `AppState` on `db` for handler tests: a canned judge, no speech-to-text or Piper, and accounts in memory.
     pub(crate) fn test_state(db: sqlx::PgPool) -> Arc<AppState> {
@@ -1672,6 +1739,7 @@ mod tests {
             judge_jobs: None,
             preparer: prepare::Preparer::default(),
             explain_limit: limit::JobLimit::new(EXPLAIN_JOBS_PER_CLIENT, EXPLAIN_JOBS_WINDOW),
+        speech_limit: limit::JobLimit::new(SPEECH_JOBS_PER_CLIENT, SPEECH_JOBS_WINDOW),
         })
     }
 

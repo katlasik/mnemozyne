@@ -57,6 +57,16 @@ export interface RoundReady {
   percent: number;
 }
 
+/** Asks the server to prepare the spoken forms of `texts` now, so their first `/api/tts` says them right (ADR 0051). */
+export async function prepareSpeech(texts: readonly string[]): Promise<void> {
+  const res = await fetch("/api/speech/prepare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ texts }),
+  });
+  if (!res.ok) throw new Error(`speech prepare failed: ${res.status}`);
+}
+
 /** How far the questions `ids` are prepared on the server. */
 export async function fetchReady(ids: readonly string[]): Promise<RoundReady> {
   const res = await fetch(readyUrl(ids));

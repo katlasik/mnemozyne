@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "../i18n";
 import {
   ANSWER_MS,
   dotState,
   firstLines,
+  fixedLines,
   loadDebug,
   PREFETCH_AT_START,
   QUICK_GAME_SIZES,
@@ -15,12 +16,99 @@ import {
   rereadLines,
   roundCovers,
   rulesItems,
+  rulesRead,
+  RULES_MS,
+  rulesSpeech,
   saveDebug,
   unansweredQuestion,
   withExplanations,
   type AnswerRecord,
   type WrongAnswer,
 } from "./engine";
+
+describe("rulesSpeech", () => {
+  it("says the question count, the answer time, the sounds and whether the game is saved", () => {
+    expect(rulesSpeech(10, true)).toBe(
+      "Runda ma 10 pytań. Odpowiadaj na głos, kiedy przeczytam pytanie. Masz na to 3 sekundy. "
+        + "Wesoły sygnał znaczy, że odpowiedź jest dobra, a klakson, że zła. Wynik zapiszę w Twoim profilu.",
+    );
+    expect(rulesSpeech(22, false)).toMatch(/^Runda ma 22 pytania\. .* Gra bez logowania nie jest zapisywana\.$/);
+  });
+});
+
+describe("fixedLines", () => {
+  it("has the rules of every quick game, saved and not, and no line twice", () => {
+    const lines = fixedLines();
+    for (const n of QUICK_GAME_SIZES) {
+      expect(lines).toContain(rulesSpeech(n, true));
+      expect(lines).toContain(rulesSpeech(n, false));
+    }
+    expect(new Set(lines).size).toBe(lines.length);
+  });
+});
+
+describe("rulesRead", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** A reading that ends with `spoken` when `finish` is called. */
+  function reading() {
+    let finish: (spoken: boolean) => void = () => {};
+    const speak = () => new Promise<boolean>((resolve) => (finish = resolve));
+    return { speak, finish: (spoken: boolean) => finish(spoken) };
+  }
+  const never = new Promise<void>(() => {});
+
+  it("waits for the reading to end, however long it takes", async () => {
+    const { speak, finish } = reading();
+    let done = false;
+    void rulesRead(speak, never, () => {}).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(RULES_MS * 3);
+    expect(done).toBe(false);
+    finish(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+  });
+
+  it("ends at once when the player starts the game", async () => {
+    const { speak } = reading();
+    let start: () => void = () => {};
+    const closed = new Promise<void>((resolve) => (start = resolve));
+    let done = false;
+    void rulesRead(speak, closed, () => {}).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1000);
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+  });
+
+  it("falls back to RULES_MS from when the rules were shown when they can't be read", async () => {
+    const { speak, finish } = reading();
+    const onFallback = vi.fn();
+    let done = false;
+    void rulesRead(speak, never, onFallback).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1000);
+    finish(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFallback).toHaveBeenCalledWith(RULES_MS - 1000);
+    await vi.advanceTimersByTimeAsync(RULES_MS - 1001);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+  });
+
+  it("ends at once when the reading failed after RULES_MS", async () => {
+    const { speak, finish } = reading();
+    const onFallback = vi.fn();
+    let done = false;
+    void rulesRead(speak, never, onFallback).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(RULES_MS + 1000);
+    finish(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFallback).toHaveBeenCalledWith(0);
+    expect(done).toBe(true);
+  });
+});
 
 describe("rulesItems", () => {
   const texts = (questions: number, saved: boolean) =>
