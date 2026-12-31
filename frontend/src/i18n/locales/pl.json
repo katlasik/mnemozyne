@@ -3,6 +3,18 @@
     "backToGame": "← Wróć do gry"
   },
   "pageTitle": "{{page}} · {{app}}",
+  "ranking": {
+    "title": "Ranking pytań",
+    "heading": "Ranking pytań",
+    "link": "Ranking",
+    "loadError": "Nie udało się wczytać rankingu.",
+    "tags": "Tylko pytania z tagami",
+    "threshold": "Odpowiedzi wszystkich graczy. Pytanie trafia do rankingu po {{min}} odpowiedziach.",
+    "empty": "Brak — żadne pytanie nie ma jeszcze tylu odpowiedzi.",
+    "easiest": "Najłatwiejsze",
+    "hardest": "Najtrudniejsze",
+    "counts": "dobrze: {{correct}} z {{answered}}"
+  },
   "stats": {
     "title": "Statystyki",
     "heading": "Statystyki",
