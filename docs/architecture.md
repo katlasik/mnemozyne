@@ -14,11 +14,11 @@ seconds to answer out loud. The
 server transcribes the answer, a language model judges it, and wrong answers are listed at the end with the
 correct-answer sentence.
 A logged-in player can choose a practice round: 75% of its questions come from those they last answered wrong, the
-rest are random ([0047](adr/0047-practice-round-from-the-players-mistakes.md)).
+rest are random ([0048](adr/0048-practice-round-from-the-players-mistakes.md)).
 
 | Part | Job |
 |---|---|
-| **Frontend** (React) | The game and the `/questions` page; plays speech, records answers |
+| **Frontend** (React) | The game, the `/questions` page and the `/ranking` of the easiest and hardest questions by all players' answers ([0047](adr/0047-question-ranking-by-all-players-answers.md)); plays speech, records answers |
 | **Server** | The API: questions, speech, answers; sends work to the engines below |
 | **Piper** | Text to speech, with a Polish voice |
 | **Whisper** | Speech to text for the player's answer, with the `small` model ([0006](adr/0006-whisper-on-the-server.md), [0028](adr/0028-whisper-small-model.md)) |

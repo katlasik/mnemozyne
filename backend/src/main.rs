@@ -13,6 +13,7 @@ mod jobs;
 mod llm;
 mod logging;
 mod prepare;
+mod ranking;
 mod services;
 #[cfg(feature = "aws")]
 mod sqs;
@@ -236,7 +237,7 @@ struct RoundQuery {
     count: Option<i64>,
     /// Comma-separated; a question matches if it has any of them. All questions when absent or empty.
     tags: Option<String>,
-    /// A practice round from the player's mistakes (ADR 0047); needs a login.
+    /// A practice round from the player's mistakes (ADR 0048); needs a login.
     #[serde(default)]
     mistakes: bool,
 }
@@ -248,7 +249,7 @@ struct MistakesQuery {
     tags: Option<String>,
 }
 
-/// How many questions are in the player's mistakes pool (ADR 0047).
+/// How many questions are in the player's mistakes pool (ADR 0048).
 #[derive(Serialize)]
 struct MistakesCount {
     count: i64,
@@ -371,6 +372,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(auth::router())
         .merge(google::router())
         .merge(stats::router())
+        .merge(ranking::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }));
     // on AWS CloudFront serves the frontend and every other path is a 404 (ADR 0011)

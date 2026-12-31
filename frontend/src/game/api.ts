@@ -15,7 +15,7 @@ export interface AnswerResult {
 export interface GameSettings {
   count: number;
   tags: string[];
-  /** Most of the round from the questions the player last answered wrong (ADR 0047); needs a login. */
+  /** Most of the round from the questions the player last answered wrong (ADR 0048); needs a login. */
   mistakes?: boolean;
 }
 

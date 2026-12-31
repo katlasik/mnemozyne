@@ -1,5 +1,5 @@
 // "Własna gra": the player picks the number of questions and, optionally, tags and (when logged in) a practice round
-// from their mistakes (ADR 0047).
+// from their mistakes (ADR 0048).
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";

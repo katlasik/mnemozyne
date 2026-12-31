@@ -83,7 +83,7 @@ async fn stats(
 }
 
 pub async fn player_stats(pool: &PgPool, user_id: i64) -> Result<PlayerStats, sqlx::Error> {
-    let games = db::list_games(pool, user_id).await?;
+    let games = db::list_games(pool, user_id, None, 0).await?;
     Ok(PlayerStats {
         summary: summary(&games),
         recent_games: recent_games(&games),

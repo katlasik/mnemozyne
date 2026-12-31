@@ -339,7 +339,7 @@ pub async fn random_round(pool: &PgPool, n: i64, tags: &[String]) -> Result<Vec<
     .await
 }
 
-/// The share of a practice round (ADR 0047) taken from the player's mistakes, in percent.
+/// The share of a practice round (ADR 0048) taken from the player's mistakes, in percent.
 const MISTAKES_PERCENT: i64 = 75;
 
 /// How many of a practice round's `n` questions come from the player's mistakes: `MISTAKES_PERCENT` of them rounded
@@ -349,7 +349,7 @@ pub fn mistakes_share(n: i64) -> i64 {
 }
 
 /// The questions matching `$2` (tags, as in `random_round`) with `mistake`: whether the latest answer of the player
-/// `$1` to it, in any game, was wrong (ADR 0047).
+/// `$1` to it, in any game, was wrong (ADR 0048).
 const CANDIDATES_SQL: &str = "WITH latest AS (
          SELECT DISTINCT ON (a.question_id) a.question_id, a.correct
          FROM game_answers a JOIN games g ON g.id = a.game_id
@@ -363,13 +363,13 @@ const CANDIDATES_SQL: &str = "WITH latest AS (
             OR EXISTS (SELECT 1 FROM question_tags t WHERE t.question_id = q.id AND t.tag = ANY ($2))
      )";
 
-/// How many questions with `tags` (all when empty) the player last answered wrong (ADR 0047).
+/// How many questions with `tags` (all when empty) the player last answered wrong (ADR 0048).
 pub async fn mistakes_count(pool: &PgPool, user_id: i64, tags: &[String]) -> Result<i64, sqlx::Error> {
     let sql = format!("{CANDIDATES_SQL} SELECT COUNT(*) FROM candidates WHERE mistake");
     sqlx::query_scalar(&sql).bind(user_id).bind(tags).fetch_one(pool).await
 }
 
-/// A practice round (ADR 0047) of up to `n` questions with `tags`: `mistakes_share(n)` random ones from the player's
+/// A practice round (ADR 0048) of up to `n` questions with `tags`: `mistakes_share(n)` random ones from the player's
 /// mistakes, filled up with random other questions (other mistakes only when the rest runs out), shuffled.
 pub async fn practice_round(pool: &PgPool, user_id: i64, n: i64, tags: &[String]) -> Result<Vec<Question>, sqlx::Error> {
     let sql = format!(
@@ -607,17 +607,38 @@ pub async fn save_report(pool: &PgPool, r: NewReport<'_>) -> Result<i64, sqlx::E
 }
 
 /// The user's games, newest first, with how many answers each has and how many were correct.
-pub async fn list_games(pool: &PgPool, user_id: i64) -> Result<Vec<GameSummary>, sqlx::Error> {
+/// `limit` and `offset` cut out one page; a `None` limit returns them all.
+pub async fn list_games(
+    pool: &PgPool,
+    user_id: i64,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<GameSummary>, sqlx::Error> {
     sqlx::query_as(
         "SELECT g.id, g.started_at, g.finished_at,
                 COUNT(a.id) FILTER (WHERE a.correct) AS correct, COUNT(a.id) AS answered
          FROM games g LEFT JOIN game_answers a ON a.game_id = g.id
          WHERE g.user_id = $1
          GROUP BY g.id
-         ORDER BY g.started_at DESC, g.id DESC",
+         ORDER BY g.started_at DESC, g.id DESC
+         LIMIT $2 OFFSET $3",
     )
     .bind(user_id)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(pool)
+    .await
+}
+
+/// How many games the user has, and how many correct answers in all of them.
+pub async fn game_totals(pool: &PgPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM games WHERE user_id = $1),
+                (SELECT COUNT(*) FROM game_answers a JOIN games g ON g.id = a.game_id
+                 WHERE g.user_id = $1 AND a.correct)",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
     .await
 }
 
@@ -1164,10 +1185,28 @@ mod tests {
         let other = player(&pool, "Ola").await;
         create_game(&pool, other).await.unwrap();
 
-        let games = list_games(&pool, ala).await.unwrap();
+        let games = list_games(&pool, ala, None, 0).await.unwrap();
         let summary: Vec<_> = games.iter().map(|g| (g.id, g.correct, g.answered)).collect();
         assert_eq!(summary, vec![(newer, 0, 0), (older, 2, 3)]);
         assert!(games.iter().all(|g| g.finished_at.is_none()));
+        assert_eq!(game_totals(&pool, ala).await.unwrap(), (2, 2));
+    }
+
+    #[sqlx::test]
+    async fn games_are_listed_one_page_at_a_time(pool: PgPool) {
+        let ala = player(&pool, "Ala").await;
+        let mut ids = Vec::new();
+        for _ in 0..5 {
+            ids.push(create_game(&pool, ala).await.unwrap());
+        }
+        ids.reverse(); // newest first
+        let page = |limit, offset| list_games(&pool, ala, Some(limit), offset);
+        let second: Vec<_> = page(2, 2).await.unwrap().iter().map(|g| g.id).collect();
+        assert_eq!(second, ids[2..4]);
+        let last: Vec<_> = page(2, 4).await.unwrap().iter().map(|g| g.id).collect();
+        assert_eq!(last, ids[4..]);
+        assert!(page(2, 6).await.unwrap().is_empty());
+        assert_eq!(game_totals(&pool, ala).await.unwrap(), (5, 0));
     }
 
     #[sqlx::test]
@@ -1564,6 +1603,200 @@ mod stats_tests {
         assert_eq!(stats.recent_games.len(), 1);
         let json = serde_json::to_string(&stats).unwrap();
         assert!(!json.contains("Ola") && !json.contains("a?"), "{json}");
+    }
+}
+
+// =====================================================================================================================
+// Ranking (`ranking.rs`): the questions all players find easiest and hardest (ADR 0047).
+//
+// Every stored answer counts, from every player; anonymous games aren't stored. Only questions that still exist are
+// ranked (a deleted question has no tags to filter by and can't be played any more), with their current text and
+// answer. A question's difficulty is its share of correct answers.
+// =====================================================================================================================
+
+/// A ranked question: no player names or transcripts, only counts.
+#[derive(Debug, PartialEq, Serialize, sqlx::FromRow)]
+pub struct RankedQuestion {
+    pub question: String,
+    pub expected: String,
+    pub answered: i64,
+    pub correct: i64,
+    /// In the hardest list rather than the easiest one.
+    #[serde(skip)]
+    pub hardest: bool,
+}
+
+/// The questions with at least `min_answers` answers, with any of `tags` (all questions when empty), split into the
+/// easiest (highest share correct first) and the hardest (lowest first), at most `limit` each and never the same
+/// question in both: with fewer than `2 * limit` ranked questions the easier half are the easiest. Ties go to the
+/// question with more answers, then to the id. The easiest come first, then the hardest.
+pub async fn question_ranking(
+    pool: &PgPool,
+    min_answers: i64,
+    tags: &[String],
+    limit: i64,
+) -> Result<Vec<RankedQuestion>, sqlx::Error> {
+    sqlx::query_as(
+        "WITH per_question AS (
+             SELECT q.id, q.question, q.answer, COUNT(*) AS answered, COUNT(*) FILTER (WHERE a.correct) AS correct
+             FROM questions q JOIN game_answers a ON a.question_id = q.id
+             WHERE cardinality($2::text[]) = 0
+                OR EXISTS (SELECT 1 FROM question_tags t WHERE t.question_id = q.id AND t.tag = ANY ($2))
+             GROUP BY q.id
+             HAVING COUNT(*) >= $1
+         ), ranked AS (
+             SELECT *, ROW_NUMBER() OVER (ORDER BY correct::float8 / answered DESC, answered DESC, id) AS easy_rank,
+                    LEAST($3, (COUNT(*) OVER () + 1) / 2) AS easy_count
+             FROM per_question
+         ), hard AS (
+             SELECT *, ROW_NUMBER() OVER (ORDER BY correct::float8 / answered, answered DESC, id) AS hard_rank
+             FROM ranked WHERE easy_rank > easy_count
+         )
+         SELECT question, answer AS expected, answered, correct, hardest FROM (
+             SELECT question, answer, answered, correct, false AS hardest, easy_rank AS position FROM ranked
+             WHERE easy_rank <= easy_count
+             UNION ALL
+             SELECT question, answer, answered, correct, true, hard_rank FROM hard WHERE hard_rank <= $3
+         ) r
+         ORDER BY hardest, position",
+    )
+    .bind(min_answers)
+    .bind(tags)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+#[cfg(test)]
+mod ranking_tests {
+    use super::*;
+
+    async fn question(pool: &PgPool, id: &str, tags: &[&str]) {
+        sqlx::query("INSERT INTO questions (id, question, answer) VALUES ($1, $1 || '?', $1 || '!')")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+        for tag in tags {
+            let insert = "INSERT INTO tags (name) VALUES ($1) ON CONFLICT DO NOTHING";
+            sqlx::query(insert).bind(tag).execute(pool).await.unwrap();
+            sqlx::query("INSERT INTO question_tags (question_id, tag) VALUES ($1, $2)")
+                .bind(id)
+                .bind(tag)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+    }
+
+    /// `correct` right and `wrong` wrong answers to `id`, each in a game of its own player, so they come from many
+    /// players.
+    async fn answers(pool: &PgPool, id: &str, correct: usize, wrong: usize) {
+        let q = get_question(pool, id).await.unwrap().unwrap();
+        for i in 0..correct + wrong {
+            let name = format!("{id}-{i}");
+            let user = create_user(pool, &name, &format!("{name}@example.com"), &name).await.unwrap();
+            let game = create_game(pool, user).await.unwrap();
+            assert!(save_answer(pool, user, game, &q, "odpowiedź", i < correct).await.unwrap());
+        }
+    }
+
+    /// The ranking as (question, answered, correct, hardest).
+    async fn ranking(pool: &PgPool, min: i64, tags: &[&str], limit: i64) -> Vec<(String, i64, i64, bool)> {
+        let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+        let rows = question_ranking(pool, min, &tags, limit).await.unwrap();
+        rows.into_iter().map(|r| (r.question, r.answered, r.correct, r.hardest)).collect()
+    }
+
+    fn row(question: &str, answered: i64, correct: i64, hardest: bool) -> (String, i64, i64, bool) {
+        (question.to_string(), answered, correct, hardest)
+    }
+
+    #[sqlx::test]
+    async fn no_answers_rank_no_questions(pool: PgPool) {
+        question(&pool, "a", &[]).await;
+        assert!(ranking(&pool, 5, &[], 20).await.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn questions_with_too_few_answers_are_not_ranked(pool: PgPool) {
+        question(&pool, "a", &[]).await;
+        question(&pool, "b", &[]).await;
+        answers(&pool, "a", 5, 0).await;
+        answers(&pool, "b", 4, 0).await;
+        assert_eq!(ranking(&pool, 5, &[], 20).await, vec![row("a?", 5, 5, false)]);
+    }
+
+    #[sqlx::test]
+    async fn the_easier_half_is_easiest_and_ties_go_to_more_answers(pool: PgPool) {
+        for id in ["a", "b", "c", "d", "e"] {
+            question(&pool, id, &[]).await;
+        }
+        answers(&pool, "a", 5, 0).await; // 100%
+        answers(&pool, "b", 3, 3).await; // 50%, more answers than "c"
+        answers(&pool, "c", 3, 2).await; // 60%
+        answers(&pool, "d", 0, 5).await; // 0%
+        answers(&pool, "e", 4, 4).await; // 50%, the most answers at 50%
+        assert_eq!(
+            ranking(&pool, 5, &[], 20).await,
+            vec![
+                row("a?", 5, 5, false),
+                row("c?", 5, 3, false),
+                row("e?", 8, 4, false),
+                row("d?", 5, 0, true),
+                row("b?", 6, 3, true),
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    async fn each_list_holds_at_most_the_limit(pool: PgPool) {
+        for (i, id) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+            question(&pool, id, &[]).await;
+            answers(&pool, id, i, 5 - i).await;
+        }
+        let rows = ranking(&pool, 5, &[], 2).await;
+        assert_eq!(
+            rows,
+            vec![row("e?", 5, 4, false), row("d?", 5, 3, false), row("a?", 5, 0, true), row("b?", 5, 1, true)]
+        );
+    }
+
+    #[sqlx::test]
+    async fn the_tag_filter_keeps_questions_with_any_of_the_tags(pool: PgPool) {
+        question(&pool, "a", &["sport"]).await;
+        question(&pool, "b", &["historia", "sport"]).await;
+        question(&pool, "c", &["historia"]).await;
+        question(&pool, "d", &[]).await;
+        for id in ["a", "b", "c", "d"] {
+            answers(&pool, id, 5, 0).await;
+        }
+        let questions = |rows: Vec<(String, i64, i64, bool)>| rows.into_iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(questions(ranking(&pool, 5, &["historia"], 20).await), vec!["b?", "c?"]);
+        assert_eq!(questions(ranking(&pool, 5, &["sport", "historia"], 20).await), vec!["a?", "b?", "c?"]);
+        assert_eq!(questions(ranking(&pool, 5, &[], 20).await), vec!["a?", "b?", "c?", "d?"]);
+    }
+
+    #[sqlx::test]
+    async fn a_deleted_question_leaves_the_ranking_and_an_edit_shows_the_new_text(pool: PgPool) {
+        question(&pool, "a", &[]).await;
+        question(&pool, "b", &[]).await;
+        answers(&pool, "a", 5, 0).await;
+        answers(&pool, "b", 5, 0).await;
+        delete(&pool, "a").await.unwrap();
+        sqlx::query("UPDATE questions SET question = 'nowe?', answer = 'nowa!' WHERE id = 'b'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rows = question_ranking(&pool, 5, &[], 20).await.unwrap();
+        let edited = RankedQuestion {
+            question: "nowe?".into(),
+            expected: "nowa!".into(),
+            answered: 5,
+            correct: 5,
+            hardest: false,
+        };
+        assert_eq!(rows, vec![edited]);
     }
 }
 

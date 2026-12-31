@@ -1,4 +1,4 @@
-# 0047. A practice round takes 75% of its questions from the player's mistakes
+# 0048. A practice round takes 75% of its questions from the player's mistakes
 
 - Status: Accepted
 - Date: 2026-12-31

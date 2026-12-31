@@ -14,13 +14,14 @@ All commands run from `frontend/`.
 | Path | What |
 |---|---|
 | `src/Header.tsx` | Shared header, no app name. `back` adds the "← Wróć do gry" link on the left (every page but the game). Page-specific items (e.g. the score) are passed as `Header` children and land in `.header-right`. |
-| `src/main.tsx` | Router: `/` → `GamePage`, `/questions` → `QuestionsPage`, `/questions/tags` → `TagsPage`, `/login` → `LoginPage`, `/profile` → `ProfilePage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
+| `src/main.tsx` | Router: `/` → `GamePage`, `/questions` → `QuestionsPage`, `/questions/tags` → `TagsPage`, `/login` → `LoginPage`, `/profile` → `ProfilePage`, `/profile/stats` → `StatsPage`, `/ranking` → `RankingPage`, `*` → redirect to `/`. Sets `document.title`. Wraps everything in `SessionProvider`. |
 | `src/account/` | Login and profile: `session.tsx` (`useSession()`: who is logged in, from `GET /api/me`), `LoginPage` (also takes the mailed codes that confirm an address or reset a password), `ProfilePage`. The token is an HttpOnly cookie the frontend never touches. |
 | `src/game/engine.ts` | `Game` class: the whole game loop, independent of React. |
 | `src/game/GamePage.tsx` | Renders `Game` state. Also `domView`, which drives the timer bar (ten LED segments, a CSS mask over one bar) directly on the DOM. |
 | `src/game/mic.ts` | Mic capture → mono f32 PCM at 16 kHz, voice-activity end detection. |
 | `src/game/speech.ts` | Piper TTS via `/api/tts` (no fallback voice: if Piper fails the line is skipped). Verdict tones. |
 | `src/game/api.ts`, `src/questions/api.ts`, `src/account/api.ts` | The only places that call `fetch`. |
+| `src/ranking/` | The ranking of questions by all players' answers (ADR 0047), open to everyone. |
 | `src/questions/` | Questions page: `QuestionsPage`, `TagsPage`, `QuestionForm`, `Pager`. Editing is shown only to a logged-in user. |
 | `src/i18n/` | i18next setup, typed keys, `locales/pl.json`, `locales/speech.pl.json`. The app is Polish only. |
 | `src/styles/app.css` | All styles. One file, with CSS variables in `:root` and `:root[data-theme="dark"]`. |
