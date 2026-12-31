@@ -57,7 +57,7 @@ export interface RoundReady {
   percent: number;
 }
 
-/** Asks the server to prepare the spoken forms of `texts` now, so their first `/api/tts` says them right (ADR 0051). */
+/** Asks the server to prepare the spoken forms of `texts` now, so their first `/api/tts` says them right (ADR 0052). */
 export async function prepareSpeech(texts: readonly string[]): Promise<void> {
   const res = await fetch("/api/speech/prepare", {
     method: "POST",

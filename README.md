@@ -484,7 +484,7 @@ The `answer` is the reference answer given to the judge — players may phrase i
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running). It says the text's spoken
   form from the text cache, or the text as written when it isn't prepared yet (ADR 0022)
 - `POST /api/speech/prepare` — `{ "texts": [...] }`, queues the spoken forms of the texts not in the text cache yet,
-  so their first `/api/tts` says them right; the start screen sends the game's fixed lines (ADR 0051). Returns `202`
+  so their first `/api/tts` says them right; the start screen sends the game's fixed lines (ADR 0052). Returns `202`
   at once; each client may queue 32 new texts in 10 minutes. `400` for more than 16 texts or a blank one, `413` for
   one over 1000 characters
 - `POST /api/reports` — `{ "question_id", "transcript"?, "correct", "explanation"?, "note", "audio" }` saves a

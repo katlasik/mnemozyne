@@ -1,4 +1,4 @@
-# 0051. The rules are read aloud, and the start screen has the game's fixed lines prepared
+# 0052. The rules are read aloud, and the start screen has the game's fixed lines prepared
 
 - Status: Accepted
 - Date: 2026-12-31

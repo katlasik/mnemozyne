@@ -241,7 +241,7 @@ export function rulesSpeech(questions: number, saved: boolean): string {
 }
 
 /**
- * The fixed lines a game says, whose spoken forms the server prepares when the start screen opens (ADR 0051): the
+ * The fixed lines a game says, whose spoken forms the server prepares when the start screen opens (ADR 0052): the
  * rules of every quick game and "could not judge". The game summary's line has the score in it, too many variants.
  */
 export function fixedLines(): string[] {

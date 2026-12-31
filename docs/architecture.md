@@ -15,6 +15,9 @@ server transcribes the answer, a language model judges it, and wrong answers are
 correct-answer sentence.
 A logged-in player can choose a practice round: 75% of its questions come from those they last answered wrong, the
 rest are random ([0048](adr/0048-practice-round-from-the-players-mistakes.md)).
+Several players at one computer can play a buzzer game: the first to press their key after the question is read
+answers, each player has 3 chances, and a right answer lets them choose who answers next; nothing of it is saved
+([0051](adr/0051-multiplayer-buzzer-game-on-one-computer.md)).
 
 | Part | Job |
 |---|---|
@@ -113,7 +116,7 @@ flowchart LR
    first visit). The start screen picks the next round right away, so its spoken texts are prepared while the
    player chooses a game. It also sends the game's fixed lines (the rules of each quick game, "could not judge") to
    `/api/speech/prepare`, which queues the spoken form of those not in the cache yet; each client may queue 32 new
-   ones in 10 minutes ([0051](adr/0051-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
+   ones in 10 minutes ([0052](adr/0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
 2. **Opening a game**: the app sends a warm-up job to both queues, so cold workers start while the player reads the
    first question. The browser asks again until the app says the workers are ready; API Gateway ends requests after
    30 s, so nothing waits longer than that. Picking the round also queues its spoken texts: a background task in the
@@ -131,7 +134,7 @@ flowchart LR
    [0040](adr/0040-backfill-marker-written-when-every-question-was-tried.md)).
 3. **The rules**: the host reads them aloud while their card is shown, and the card closes when the reading ends,
    or after 5 s when it can't be played; "Zaczynamy" cuts it short. The first questions are synthesized meanwhile
-   ([0051](adr/0051-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
+   ([0052](adr/0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
 4. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
    audio. A question may carry pronunciation hints (`Carmen /ˈkarmɛ̃n/`): the spoken form follows them, and the
    screen shows the question without them ([0046](adr/0046-pronunciation-hints-in-the-question-text.md)). It never

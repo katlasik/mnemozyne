@@ -90,9 +90,9 @@ const MAX_EXPLAINED_TRANSCRIPT_CHARS: usize = 500;
 /// so a player never meets it, but a script can't keep the judge worker busy. Explanations already cached are free.
 const EXPLAIN_JOBS_PER_CLIENT: usize = 40;
 const EXPLAIN_JOBS_WINDOW: Duration = Duration::from_secs(10 * 60);
-/// Most texts one /api/speech/prepare request may name: the start screen's fixed lines (ADR 0051).
+/// Most texts one /api/speech/prepare request may name: the start screen's fixed lines (ADR 0052).
 const MAX_PREPARED_TEXTS: usize = 16;
-/// New spoken-form jobs one client may queue through /api/speech/prepare within SPEECH_JOBS_WINDOW (ADR 0051): a few
+/// New spoken-form jobs one client may queue through /api/speech/prepare within SPEECH_JOBS_WINDOW (ADR 0052): a few
 /// start screens' worth of fixed lines. Texts already cached are free.
 const SPEECH_JOBS_PER_CLIENT: usize = 32;
 const SPEECH_JOBS_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -200,7 +200,7 @@ struct AppState {
     preparer: prepare::Preparer,
     /// How many new explain jobs each client may queue (ADR 0050).
     explain_limit: limit::JobLimit,
-    /// How many new spoken-form jobs each client may queue through /api/speech/prepare (ADR 0051).
+    /// How many new spoken-form jobs each client may queue through /api/speech/prepare (ADR 0052).
     speech_limit: limit::JobLimit,
 }
 
@@ -900,7 +900,7 @@ async fn tts_handler(
 }
 
 /// Queues the spoken forms of `texts` that aren't in the text cache yet, so their first /api/tts already says the
-/// rewrite: the start screen sends the game's fixed lines, such as the rules read before the first question (ADR 0051).
+/// rewrite: the start screen sends the game's fixed lines, such as the rules read before the first question (ADR 0052).
 /// Never waits for the LLM. Each client may queue only SPEECH_JOBS_PER_CLIENT new texts in a while, since it needs no
 /// login.
 async fn prepare_speech_handler(
