@@ -13,7 +13,28 @@
     "nobody": "Nikt się nie zgłosił.",
     "out": "{{name}} odpada z gry.",
     "winner": "Koniec gry. Wygrywa: {{name}}.",
-    "tie": "Koniec gry. Remis. Wygrywają: {{names}}."
+    "tie": "Koniec gry. Remis. Wygrywają: {{names}}.",
+    "rules": {
+      "keys_one": "Każdy z was ma swój klawisz, pokazany na kafelku, i {{count}} szansę, czyli zieloną lampkę.",
+      "keys_few": "Każdy z was ma swój klawisz, pokazany na kafelku, i {{count}} szanse, czyli zielone lampki.",
+      "keys_many": "Każdy z was ma swój klawisz, pokazany na kafelku, i {{count}} szans, czyli zielonych lampek.",
+      "keys_other": "Każdy z was ma swój klawisz, pokazany na kafelku, i {{count}} szansy, czyli zielonej lampki.",
+      "buzzers": "Czytam pytanie, a kiedy usłyszycie sygnał, kto pierwszy naciśnie swój klawisz, ten odpowiada na głos.",
+      "points_one": "Dobra odpowiedź daje {{count}} punkt, zła zabiera szansę, a kto straci wszystkie, odpada.",
+      "points_few": "Dobra odpowiedź daje {{count}} punkty, zła zabiera szansę, a kto straci wszystkie, odpada.",
+      "points_many": "Dobra odpowiedź daje {{count}} punktów, zła zabiera szansę, a kto straci wszystkie, odpada.",
+      "points_other": "Dobra odpowiedź daje {{count}} punktu, zła zabiera szansę, a kto straci wszystkie, odpada.",
+      "choose_one": "Kiedy ktoś zbierze {{count}} dobrą odpowiedź, od tej pory ten, kto odpowie dobrze, wybiera, kto odpowie na następne pytanie.",
+      "choose_few": "Kiedy ktoś zbierze {{count}} dobre odpowiedzi, od tej pory ten, kto odpowie dobrze, wybiera, kto odpowie na następne pytanie.",
+      "choose_many": "Kiedy ktoś zbierze {{count}} dobrych odpowiedzi, od tej pory ten, kto odpowie dobrze, wybiera, kto odpowie na następne pytanie.",
+      "choose_other": "Kiedy ktoś zbierze {{count}} dobrej odpowiedzi, od tej pory ten, kto odpowie dobrze, wybiera, kto odpowie na następne pytanie.",
+      "how": "Wystarczy powiedzieć imię albo numer gracza, na siebie, a kiedy zostaje dwóch graczy, także przeciwnik.",
+      "self_one": "Kto wybierze siebie i odpowie dobrze, dostaje {{count}} punkt.",
+      "self_few": "Kto wybierze siebie i odpowie dobrze, dostaje {{count}} punkty.",
+      "self_many": "Kto wybierze siebie i odpowie dobrze, dostaje {{count}} punktów.",
+      "self_other": "Kto wybierze siebie i odpowie dobrze, dostaje {{count}} punktu.",
+      "end": "Gra kończy się, kiedy zostaje jeden gracz albo skończą się pytania. Wygrywa ten, kto ma najwięcej punktów."
+    }
   },
   "rules": {
     "questions_one": "Runda ma {{count}} pytanie.",
