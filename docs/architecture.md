@@ -23,7 +23,9 @@ says who answers next (a name, a number, "siebie", "przeciwnik"); `/api/choose` 
 tells which player it names. The host says how to choose only after 10 s without a choice
 ([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)), except when choosing starts after a question
 won on the buzzers: then the rule is explained right away, and so is the way back to the buzzers after a chosen
-player's wrong answer ([0055](adr/0055-each-switch-explained.md)).
+player's wrong answer ([0055](adr/0055-each-switch-explained.md)). Whisper's hint holds the names, the players'
+numbers and the fixed words of a choice, the screen shows what was heard, and the recording starts only after the
+game's own sound has ended ([0057](adr/0057-spoken-choices-heard-reliably.md)).
 
 | Part | Job |
 |---|---|
@@ -176,7 +178,8 @@ flowchart LR
 The app and the workers log through `tracing`, one JSON object per line on test (`LOG_FORMAT=json`) and readable text
 elsewhere. Each `/api/answer`, `/api/judge`, `/api/choose` and `/api/tts` request gets an id that the app logs on every
 line about it and sends along in its SQS jobs, so the workers log it too. Every answer ends with one summary line
-(question, stage times, result, also on a missed deadline or an error) and every worker job with one line (kind, slot,
+(question, stage times, result, also on a missed deadline or an error), every spoken choice with one too (stage times,
+result, the chosen player; [0057](adr/0057-spoken-choices-heard-reliably.md)), and every worker job with one line (kind, slot,
 queue wait, run time, Ollama's token counts). Transcripts stay out of the logs. The same lines carry CloudWatch's
 embedded metric format, so a dashboard shows verdict and transcription times, queue waits, deadline misses and errors
 without extra calls from the app ([0027](adr/0027-structured-logging-and-request-tracing.md)).
