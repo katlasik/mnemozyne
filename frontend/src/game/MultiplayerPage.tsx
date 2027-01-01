@@ -99,6 +99,7 @@ export function MultiplayerPage() {
               {state.status ? t(`game.status.${state.status}`) : <TurnPrompt game={state.game} played={state.played} />}
             </span>
           </div>
+          <HeardChoice game={state.game} heard={state.heard} />
           <VerdictLine verdict={state.verdict} />
           <PlayerTiles state={state.game} onPress={(player) => game.press(player)} />
         </section>
@@ -144,6 +145,15 @@ export function TurnPrompt({ game, played }: { game: MultiplayerState; played: r
     case "over":
       return null;
   }
+}
+
+/** What the server heard of the chooser's words, while they choose, so the players know what went wrong (ADR 0055). */
+export function HeardChoice({ game, heard }: { game: MultiplayerState; heard: string | null }) {
+  const { t } = useTranslation();
+  if (game.turn.kind !== "choosing" || heard === null) return null;
+  return (
+    <p className="muted">{heard ? t("game.multiplayer.heard", { transcript: heard }) : t("game.multiplayer.heardNothing")}</p>
+  );
 }
 
 /** The winners, the players ranked by points with their chances left, and the questions with the right answers. */

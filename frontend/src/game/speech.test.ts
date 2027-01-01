@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clampVolume, DEFAULT_VOLUME, loadVolume, saveVolume, Speech } from "./speech";
+import { clampVolume, DEFAULT_VOLUME, loadVolume, saveVolume, settleMs, Speech, SPEAKER_TAIL_MS } from "./speech";
 
 describe("speech prefetch", () => {
   /** A fake /api/tts: each request waits until the test answers it. */
@@ -165,5 +165,16 @@ describe("volume", () => {
     };
     expect(() => saveVolume(0.5, blocked)).not.toThrow();
     expect(loadVolume(blocked)).toBe(DEFAULT_VOLUME);
+  });
+});
+
+describe("the speakers settling", () => {
+  it("takes the audio output's latency plus the room's echo", () => {
+    expect(settleMs({ baseLatency: 0.01, outputLatency: 0.04 })).toBeCloseTo(50 + SPEAKER_TAIL_MS);
+  });
+
+  it("takes only the echo without an audio context or a known output latency", () => {
+    expect(settleMs(null)).toBe(SPEAKER_TAIL_MS);
+    expect(settleMs({ baseLatency: 0.01 } as AudioContext)).toBeCloseTo(10 + SPEAKER_TAIL_MS);
   });
 });

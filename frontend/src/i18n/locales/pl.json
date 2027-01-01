@@ -130,6 +130,8 @@
         "nobody": "Nikt się nie zgłosił.",
         "nobodyAnswer": "Nikt się nie zgłosił. Poprawna odpowiedź: {{answer}}"
       },
+      "heard": "Usłyszałem: „{{transcript}}”",
+      "heardNothing": "Nic nie usłyszałem.",
       "end": {
         "winner": "Wygrywa: {{name}}",
         "tie": "Remis! Wygrywają: {{names}}",

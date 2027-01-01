@@ -11,6 +11,8 @@ interface Tone {
 }
 
 export const DEFAULT_VOLUME = 0.8;
+/** How long the room echoes a line after the speakers have played it, for `Speech.settled`. */
+export const SPEAKER_TAIL_MS = 200;
 const VOLUME_KEY = "mnemozyne.volume";
 
 /** A volume in 0..1; anything unreadable falls back to the default. */
@@ -246,7 +248,21 @@ export class Speech {
     return sleep((end - ctx.currentTime) * 1000);
   }
 
+  /**
+   * Resolves once what was played has left the speakers: playback ends in the audio context before the sound reaches
+   * them, so a recording started at once would hear the host's last words (ADR 0055).
+   */
+  settled(): Promise<void> {
+    return sleep(settleMs(this.ctx));
+  }
+
   dispose() {
     this.stop();
   }
+}
+
+/** How long after playback ends the speakers are quiet: the audio output's latency plus SPEAKER_TAIL_MS. */
+export function settleMs(ctx: Pick<AudioContext, "baseLatency" | "outputLatency"> | null): number {
+  // older Safari has no outputLatency
+  return ((ctx?.baseLatency ?? 0) + (ctx?.outputLatency ?? 0)) * 1000 + SPEAKER_TAIL_MS;
 }
