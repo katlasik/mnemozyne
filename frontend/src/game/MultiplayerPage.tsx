@@ -151,9 +151,8 @@ export function TurnPrompt({ game, played }: { game: MultiplayerState; played: r
 export function HeardChoice({ game, heard }: { game: MultiplayerState; heard: string | null }) {
   const { t } = useTranslation();
   if (game.turn.kind !== "choosing" || heard === null) return null;
-  return (
-    <p className="muted">{heard ? t("game.multiplayer.heard", { transcript: heard }) : t("game.multiplayer.heardNothing")}</p>
-  );
+  const text = heard ? t("game.multiplayer.heard", { transcript: heard }) : t("game.multiplayer.heardNothing");
+  return <p className="muted">{text}</p>;
 }
 
 /** The winners, the players ranked by points with their chances left, and the questions with the right answers. */
