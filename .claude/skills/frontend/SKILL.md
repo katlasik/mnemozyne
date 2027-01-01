@@ -73,7 +73,7 @@ To see a change live: `npm run dev` on :5173 with hot reload. It forwards `/api`
 - Plain class names in `src/styles/app.css`. No CSS modules, no inline style objects (except the per-frame DOM writes in `domView`).
 - The look is "Teleturniej" (a TV quiz studio): violet with marquee gold, dark as the native mode. Fonts come from the Google Fonts `<link>` in `index.html`: `--font-display` (Big Shoulders Display 900) for numbers and headings, `--font-body` (Archivo, variable width via `font-stretch`) for the rest.
 - Use the colour variables (`--bg`, `--spot`, `--card`, `--text`, `--muted`, `--accent`, `--on-accent`, `--gold`, `--on-gold`, `--gold-edge`, `--board`, `--on-board`, `--good`, `--bad`, `--track`, `--line`, `--overlay`), not hex literals, so dark mode keeps working. A new colour needs a value in both the light `:root` and the `:root[data-theme="dark"]` block, and text pairs must keep a contrast of at least 4.5:1 in both. `--accent` is violet in light and gold in dark; main buttons are gold (`--gold` / `--on-gold`) in both.
-- No bouncing, chasing or pulsing decoration: the player asked for still dots. Motion only where it answers an action.
+- No bouncing, chasing or pulsing decoration: the player asked for still dots. Motion only where it answers an action, like the buzzer keycaps that pulse while the buzzers are open (#157).
 - The theme (`src/theme.ts`) follows `prefers-color-scheme` until the player picks one with the header button; the choice is in `localStorage`. The inline script in `index.html` sets `data-theme` on `<html>` before the first paint and must stay in step with `theme.ts`.
 - Reuse the existing classes: `screen`, `primary`/`secondary`/`danger` buttons, `warning`, `muted`.
 

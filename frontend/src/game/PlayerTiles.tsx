@@ -1,5 +1,5 @@
-// The players of the multiplayer game (ADR 0051): one tile each with their colour, number, name, buzzer key, points and
-// chances. Tapping a tile works as the player's buzzer, and as choosing them.
+// The players of the multiplayer game (ADR 0051): one tile each with their colour, number, name, buzzer key, points
+// and chances. Tapping a tile works as the player's buzzer, and as choosing them.
 
 import { useTranslation } from "react-i18next";
 
