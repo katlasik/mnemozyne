@@ -63,5 +63,5 @@ the git history.
 | [0051](0051-multiplayer-buzzer-game-on-one-computer.md) | A multiplayer buzzer game on one computer: buzzers, 3 chances, 10/20 points, the winner picks the next player | Accepted (amended by [0053](0053-buzzer-keys-that-dont-touch.md), [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md)) |
 | [0052](0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md) | The rules are read aloud, and the start screen has the game's fixed lines prepared | Accepted |
 | [0053](0053-buzzer-keys-that-dont-touch.md) | The buzzer keys don't touch: A D G J L, then 1 3 5 7 9, matched on the physical key | Accepted |
-| [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md) | Buzzers until someone has 3 right answers; the next player is chosen by voice, understood by the LLM | Accepted (amended by [0055](0055-choosing-explained-the-first-time.md)) |
-| [0055](0055-choosing-explained-the-first-time.md) | The first choice of the game is explained right away; later ones only after 10 s of silence | Accepted |
+| [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md) | Buzzers until someone has 3 right answers; the next player is chosen by voice, understood by the LLM | Accepted (amended by [0055](0055-each-switch-explained.md)) |
+| [0055](0055-each-switch-explained.md) | Each switch between buzzers and choosing is explained right away; a choice after a choice only after 10 s of silence | Accepted |

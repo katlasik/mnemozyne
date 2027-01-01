@@ -108,7 +108,7 @@ const QUESTIONS: PublicQuestion[] = [
   { id: "q3", question: "Stolica Włoch?" },
 ];
 /** Enough questions for a player to reach RIGHT_TO_CHOOSE right answers and choose who answers the next one. */
-const MORE_QUESTIONS: PublicQuestion[] = Array.from({ length: RIGHT_TO_CHOOSE + 2 }, (_, i) => ({
+const MORE_QUESTIONS: PublicQuestion[] = Array.from({ length: RIGHT_TO_CHOOSE + 4 }, (_, i) => ({
   id: `m${i}`,
   question: `Pytanie ${i + 1}?`,
 }));
@@ -232,7 +232,7 @@ describe("MultiplayerGame", () => {
       await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
       await settle();
     }
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, switched: true });
   }
 
   /** The chooser says something the language model takes for `result`. */
@@ -242,29 +242,47 @@ describe("MultiplayerGame", () => {
     await settle();
   }
 
-  /** Bartek chooses Celina, who answers right and chooses who answers the next question: a later choice. */
+  /** Bartek chooses Celina, who answers right and chooses who answers the next question: a choice without a switch. */
   async function untilCelinaChooses() {
     await untilBartekChooses();
     await say({ transcript: "Celina", player: 3 });
     await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
     await settle();
-    expect(turn()).toEqual({ kind: "choosing", chooser: 2, first: false });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 2, switched: false });
   }
 
-  it("explains choosing right away the first time a player reaches 3 right answers, and listens after it", async () => {
+  it("explains choosing right away when it switches on from the buzzers, and listens after it", async () => {
     await untilBartekChooses();
-    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chooseFirst", { name: "Bartek" }));
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chooseSwitched", { name: "Bartek" }));
     expect(fake.listened).toEqual([CHOICE_RECORD_MS]);
   });
 
-  it("explains choosing only once: a later choice is listened for at once, without telling the player to choose", async () => {
+  it("doesn't explain a choice that follows a choice: it listens at once, without telling the player to choose", async () => {
     await untilCelinaChooses();
-    const firstLine = speechT("multiplayer.chooseFirst", { name: "Bartek" });
-    expect(fake.spoken.filter((line) => line === firstLine)).toHaveLength(1);
-    expect(fake.spoken).not.toContain(speechT("multiplayer.chooseFirst", { name: "Celina" }));
+    expect(fake.spoken).not.toContain(speechT("multiplayer.chooseSwitched", { name: "Celina" }));
     expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Celina" }));
     expect(fake.listened.at(-1)).toBe(CHOICE_INSTRUCTION_MS);
   });
+
+  it("says the buzzers are back when a chosen player answers wrong, and explains choosing again at the next switch",
+    async () => {
+      await untilBartekChooses();
+      fake.submitAnswer = () => Promise.resolve(verdict(false));
+      await say({ transcript: "Celina", player: 3 });
+      await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+      await settle();
+      const question = MORE_QUESTIONS[RIGHT_TO_CHOOSE + 1].question;
+      expect(fake.spoken.slice(-2)).toEqual([speechT("multiplayer.buzzersAgain"), question]);
+      expect(turn()).toEqual({ kind: "buzzersOpen" });
+      fake.submitAnswer = () => Promise.resolve(verdict(true));
+      game.press(0);
+      await settle();
+      await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+      await settle();
+      expect(turn()).toEqual({ kind: "choosing", chooser: 0, switched: true });
+      expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chooseSwitched", { name: "Ala" }));
+    },
+  );
 
   it("gives the next question to the player the chooser named", async () => {
     await untilBartekChooses();
@@ -299,7 +317,7 @@ describe("MultiplayerGame", () => {
     await untilBartekChooses();
     await say({ transcript: "hm", player: null });
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, switched: true });
     fake.submitAnswer = () => new Promise(() => {});
     await say({ transcript: "Ala", player: 1 });
     expect(turn()).toEqual({ kind: "answering", player: 0, selfChosen: false, buzzed: false });
@@ -312,7 +330,7 @@ describe("MultiplayerGame", () => {
     fake.say!();
     await settle();
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, switched: true });
   });
 
   it("says when the named player is out and listens again", async () => {
@@ -335,7 +353,7 @@ describe("MultiplayerGame", () => {
     await say({ transcript: "Ala", player: 1 });
     expect(fake.choosePlayer.mock.calls[0][2][0]).toEqual({ number: 1, name: "Ala", out: true });
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chosenOut", { name: "Ala" }));
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, switched: true });
   });
 
   it("takes a chance for a wrong answer, says the correction and opens the buzzers for the next question", async () => {
@@ -351,6 +369,7 @@ describe("MultiplayerGame", () => {
     await settle();
     expect(game.getSnapshot().game!.question).toBe(1);
     expect(turn()).toEqual({ kind: "buzzersOpen" });
+    expect(fake.spoken).not.toContain(speechT("multiplayer.buzzersAgain"));
   });
 
   it("says when a wrong answer puts the player out", async () => {
@@ -430,10 +449,10 @@ describe("choosing helpers", () => {
     expect(chooseInstruction(two, 0, false)).toBe(speechT("multiplayer.chooseOpponent", { name: "Ala" }));
   });
 
-  it("say the rule as well the first time", () => {
-    expect(chooseInstruction(game, 0, true)).toBe(speechT("multiplayer.chooseFirst", { name: "Ala" }));
+  it("say the rule as well when choosing switches on from the buzzers", () => {
+    expect(chooseInstruction(game, 0, true)).toBe(speechT("multiplayer.chooseSwitched", { name: "Ala" }));
     const two = { ...game, players: game.players.map((p, i) => (i === 2 ? { ...p, chances: 0 } : p)) };
-    expect(chooseInstruction(two, 0, true)).toBe(speechT("multiplayer.chooseFirstOpponent", { name: "Ala" }));
+    expect(chooseInstruction(two, 0, true)).toBe(speechT("multiplayer.chooseSwitchedOpponent", { name: "Ala" }));
   });
 
   it("send every player with their number and whether they are out", () => {

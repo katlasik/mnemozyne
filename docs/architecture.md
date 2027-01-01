@@ -21,8 +21,9 @@ next; nothing of it is saved ([0051](adr/0051-multiplayer-buzzer-game-on-one-com
 touch: `A` `D` `G` `J` `L`, then `1` `3` `5` `7` `9` ([0053](adr/0053-buzzer-keys-that-dont-touch.md)). The chooser
 says who answers next (a name, a number, "siebie", "przeciwnik"); `/api/choose` transcribes it and the language model
 tells which player it names. The host says how to choose only after 10 s without a choice
-([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)), except the first time in the game, when the
-rule is explained right away ([0055](adr/0055-choosing-explained-the-first-time.md)).
+([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)), except when choosing starts after a question
+won on the buzzers: then the rule is explained right away, and so is the way back to the buzzers after a chosen
+player's wrong answer ([0055](adr/0055-each-switch-explained.md)).
 
 | Part | Job |
 |---|---|
