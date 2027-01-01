@@ -14,6 +14,9 @@ use crate::{
 /// dropping most of the instructions and leaving no prefix shared between calls to reuse. Bielik is trained on 8192.
 /// Every call must send the same value: a different one makes Ollama reload the model.
 const OLLAMA_NUM_CTX: u32 = 8192;
+/// How much of a speech rewrite cut off by its reply limit the error quotes, in characters: enough to see what the
+/// model was producing when it ran out.
+const CUT_OFF_TAIL_CHARS: usize = 200;
 
 /// The numbers an LLM reply comes with, for the judge worker's line for the job (ADR 0027). `None` when the reply
 /// doesn't give one.
@@ -73,7 +76,8 @@ impl HttpLlm {
         Self { http, llm }
     }
 
-    async fn chat(&self, prompt: &str, schema: serde_json::Value, max_tokens: u32) -> anyhow::Result<String> {
+    async fn chat(&self, purpose: Purpose, prompt: &str, schema: serde_json::Value, max_tokens: u32)
+        -> anyhow::Result<String> {
         let messages = serde_json::json!([{ "role": "user", "content": prompt }]);
         let content = match &self.llm {
             Llm::Ollama { url, model, threads } => {
@@ -96,10 +100,11 @@ impl HttpLlm {
                 });
                 let resp = self.post_json(&format!("{url}/api/chat"), None, &body).await?;
                 Usage::from_ollama(&resp).record();
+                let content = resp["message"]["content"].as_str().context("missing message content")?;
                 if resp["done_reason"] == "length" {
-                    bail!("reply cut off at {max_tokens} tokens");
+                    bail!("reply cut off at {max_tokens} tokens{}", cut_off_tail(purpose, content));
                 }
-                resp["message"]["content"].as_str().context("missing message content")?.to_string()
+                content.to_string()
             }
             // no reply limit: reasoning models count their reasoning in it, and a hosted model doesn't hold our worker
             Llm::Api { url, key, model, reasoning_effort } => {
@@ -143,10 +148,20 @@ impl HttpLlm {
     }
 }
 
+/// The end of a reply cut off by its limit, for the error, or nothing. Only speech rewrites are quoted: their text is
+/// already logged with every spoken line (`tts_handler`), while other replies may repeat what a player said.
+fn cut_off_tail(purpose: Purpose, content: &str) -> String {
+    if purpose != Purpose::Speech {
+        return String::new();
+    }
+    let skip = content.chars().count().saturating_sub(CUT_OFF_TAIL_CHARS);
+    format!(", ending in {:?}", content.chars().skip(skip).collect::<String>())
+}
+
 impl Judge for HttpLlm {
-    fn complete(&self, _: Purpose, prompt: String, schema: serde_json::Value, max_tokens: u32)
+    fn complete(&self, purpose: Purpose, prompt: String, schema: serde_json::Value, max_tokens: u32)
         -> BoxFuture<'_, anyhow::Result<String>> {
-        Box::pin(async move { self.chat(&prompt, schema, max_tokens).await })
+        Box::pin(async move { self.chat(purpose, &prompt, schema, max_tokens).await })
     }
 
     fn model(&self) -> &str {
@@ -157,6 +172,14 @@ impl Judge for HttpLlm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cut_off_tail_quotes_the_end_of_a_speech_rewrite_only() {
+        let reply = format!("{}{}", "a".repeat(10), "b".repeat(CUT_OFF_TAIL_CHARS));
+        assert_eq!(cut_off_tail(Purpose::Speech, &reply), format!(", ending in \"{}\"", "b".repeat(CUT_OFF_TAIL_CHARS)));
+        assert_eq!(cut_off_tail(Purpose::Speech, "{\"names\": ["), ", ending in \"{\\\"names\\\": [\"");
+        assert_eq!(cut_off_tail(Purpose::Explain, &reply), "");
+    }
 
     #[test]
     fn ollama_usage_has_counts_and_times_but_no_cached_tokens() {
