@@ -175,8 +175,9 @@ mod tests {
 
     #[test]
     fn cut_off_tail_quotes_the_end_of_a_speech_rewrite_only() {
-        let reply = format!("{}{}", "a".repeat(10), "b".repeat(CUT_OFF_TAIL_CHARS));
-        assert_eq!(cut_off_tail(Purpose::Speech, &reply), format!(", ending in \"{}\"", "b".repeat(CUT_OFF_TAIL_CHARS)));
+        let tail = "b".repeat(CUT_OFF_TAIL_CHARS);
+        let reply = format!("{}{tail}", "a".repeat(10));
+        assert_eq!(cut_off_tail(Purpose::Speech, &reply), format!(", ending in \"{tail}\""));
         assert_eq!(cut_off_tail(Purpose::Speech, "{\"names\": ["), ", ending in \"{\\\"names\\\": [\"");
         assert_eq!(cut_off_tail(Purpose::Explain, &reply), "");
     }
