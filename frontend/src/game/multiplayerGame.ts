@@ -1,7 +1,7 @@
-// The loop of the multiplayer buzzer game (ADR 0051, 0054), independent of React like `Game`: it reads the questions,
-// opens the buzzers, records and judges the answers with the normal mode's speech, microphone and judge, listens to
-// whom a chooser names, and feeds the events to the rules in `multiplayer.ts`. Nothing is saved: the answers are
-// judged without a game.
+// The loop of the multiplayer buzzer game (ADR 0051, 0054, 0055, 0057), independent of React like `Game`: it reads the
+// questions, opens the buzzers, records and judges the answers with the normal mode's speech, microphone and judge,
+// listens to whom a chooser names, and feeds the events to the rules in `multiplayer.ts`. Nothing is saved: the answers
+// are judged without a game.
 
 import { speechT } from "../i18n";
 import {
@@ -75,6 +75,8 @@ export interface MultiplayerGameState {
   played: PlayedQuestion[];
   /** The answer is being recorded or judged, or a spoken choice is being understood. */
   status: "listening" | "checking" | null;
+  /** What the server heard of the last spoken choice, until the choice is made; null when nothing came back. */
+  heard: string | null;
   verdict: Verdict;
   error: GameError;
   starting: boolean;
@@ -92,11 +94,17 @@ export function choicePlayers(game: MultiplayerState): ChoicePlayer[] {
   return game.players.map((p, i) => ({ number: playerNumber(i), name: p.name, out: isOut(p) }));
 }
 
-/** How `chooser` can choose: with exactly two players left, "the opponent" too. */
-export function chooseInstruction(game: MultiplayerState, chooser: number): string {
+/**
+ * How `chooser` can choose: with exactly two players left, "the opponent" too. When choosing has just `switched` on
+ * from the buzzers, it also says the rule, that now whoever answers right chooses (ADR 0055).
+ */
+export function chooseInstruction(game: MultiplayerState, chooser: number, switched: boolean): string {
   const name = game.players[chooser].name;
-  const left = game.players.filter((p) => !isOut(p)).length;
-  return speechT(left === 2 ? "multiplayer.chooseOpponent" : "multiplayer.choose", { name });
+  const opponent = game.players.filter((p) => !isOut(p)).length === 2;
+  if (switched) {
+    return speechT(opponent ? "multiplayer.chooseSwitchedOpponent" : "multiplayer.chooseSwitched", { name });
+  }
+  return speechT(opponent ? "multiplayer.chooseOpponent" : "multiplayer.choose", { name });
 }
 
 export class MultiplayerGame {
@@ -122,6 +130,7 @@ export class MultiplayerGame {
       questions: [],
       played: [],
       status: null,
+      heard: null,
       verdict: null,
       error: supported ? null : "unsupported",
       starting: false,
@@ -225,6 +234,7 @@ export class MultiplayerGame {
       played: [],
       verdict: null,
       status: null,
+      heard: null,
       starting: false,
     });
     while (!this.stopped && this.state.game && this.state.game.turn.kind !== "over") {
@@ -249,6 +259,7 @@ export class MultiplayerGame {
       case "reading": {
         this.set({ verdict: null });
         this.view.timerReset();
+        if (turn.switched) await speech.speak(speechT("multiplayer.buzzersAgain"));
         if (turn.assigned !== null) {
           await speech.speak(speechT("multiplayer.answers", { name: game.players[turn.assigned].name }));
         }
@@ -279,7 +290,7 @@ export class MultiplayerGame {
         await this.answer(speech, q, turn.player);
         return;
       case "choosing":
-        await this.listenForChoice(speech, turn.chooser);
+        await this.listenForChoice(speech, turn.chooser, turn.switched);
         return;
       case "revealing":
         this.dispatch({ kind: "next" });
@@ -290,17 +301,24 @@ export class MultiplayerGame {
   }
 
   /**
-   * The chooser says who answers the next question (ADR 0054). The microphone listens at once; the host says how to
-   * choose only after CHOICE_INSTRUCTION_MS without a choice, and listens on. A choice the language model finds
-   * unclear, or of a player who is out, is answered with a short line, and the host listens again.
+   * The chooser says who answers the next question (ADR 0054). When choosing has just `switched` on from the buzzers,
+   * the rule is explained right away (ADR 0055). The microphone listens as soon as the verdict's sound or the host's last
+   * line has left the speakers; otherwise the host says how to choose only after CHOICE_INSTRUCTION_MS without a choice,
+   * and listens on. A choice the language model finds unclear, or of a player who is out, is answered with a short line,
+   * and the host listens again once the line has left the speakers. The screen shows what was heard until the choice is
+   * made (ADR 0057).
    */
-  private async listenForChoice(speech: Speech, chooser: number) {
+  private async listenForChoice(speech: Speech, chooser: number, switched: boolean) {
+    if (switched) await speech.speak(chooseInstruction(this.state.game!, chooser, true));
+    await speech.settled();
+    if (this.stopped) return;
     const instructAt = Date.now() + CHOICE_INSTRUCTION_MS;
-    let instructed = false;
+    let instructed = switched;
     while (!this.stopped) {
       const untilInstruction = instructAt - Date.now();
       if (!instructed && untilInstruction <= 0) {
-        await speech.speak(chooseInstruction(this.state.game!, chooser));
+        await speech.speak(chooseInstruction(this.state.game!, chooser, false));
+        await speech.settled();
         instructed = true;
         continue;
       }
@@ -310,24 +328,29 @@ export class MultiplayerGame {
       if (!heardSpeech(audio)) continue;
       const game = this.state.game!;
       this.set({ status: "checking" });
-      let chosen: number | null;
+      let chosen: number | null = null;
       try {
-        chosen = (await choosePlayer(audio, playerNumber(chooser), choicePlayers(game))).player;
+        const result = await choosePlayer(audio, playerNumber(chooser), choicePlayers(game));
+        chosen = result.player;
+        this.set({ heard: result.transcript });
       } catch (e) {
         console.error(e);
-        chosen = null;
+        this.set({ heard: null });
       }
       this.set({ status: null });
       if (this.stopped) return;
       const player = game.players.findIndex((_, i) => playerNumber(i) === chosen);
-      if (player < 0) {
-        await speech.speak(speechT("multiplayer.unclear"));
-      } else if (isOut(game.players[player])) {
-        await speech.speak(speechT("multiplayer.chosenOut", { name: game.players[player].name }));
-      } else {
+      if (player >= 0 && !isOut(game.players[player])) {
+        this.set({ heard: null });
         this.dispatch({ kind: "choose", player });
         return;
       }
+      await speech.speak(
+        player < 0
+          ? speechT("multiplayer.unclear")
+          : speechT("multiplayer.chosenOut", { name: game.players[player].name }),
+      );
+      await speech.settled();
     }
   }
 

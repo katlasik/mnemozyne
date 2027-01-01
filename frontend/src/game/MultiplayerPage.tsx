@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { Header } from "../Header";
 import { LearnMore } from "../LearnMore";
 import { shownQuestion } from "../questionText";
+import { ChanceLeds } from "./ChanceLeds";
 import { playerForKey, ranking, type MultiplayerState } from "./multiplayer";
 import { MultiplayerGame, winnerNames, type PlayedQuestion } from "./multiplayerGame";
 import { MultiplayerSetup } from "./MultiplayerSetup";
@@ -99,6 +100,7 @@ export function MultiplayerPage() {
               {state.status ? t(`game.status.${state.status}`) : <TurnPrompt game={state.game} played={state.played} />}
             </span>
           </div>
+          <HeardChoice game={state.game} heard={state.heard} />
           <VerdictLine verdict={state.verdict} />
           <PlayerTiles state={state.game} onPress={(player) => game.press(player)} />
         </section>
@@ -146,6 +148,14 @@ export function TurnPrompt({ game, played }: { game: MultiplayerState; played: r
   }
 }
 
+/** What the server heard of the chooser's words, while they choose, so the players know what went wrong (ADR 0057). */
+export function HeardChoice({ game, heard }: { game: MultiplayerState; heard: string | null }) {
+  const { t } = useTranslation();
+  if (game.turn.kind !== "choosing" || heard === null) return null;
+  const text = heard ? t("game.multiplayer.heard", { transcript: heard }) : t("game.multiplayer.heardNothing");
+  return <p className="muted">{text}</p>;
+}
+
 /** The winners, the players ranked by points with their chances left, and the questions with the right answers. */
 export function EndResults({ game, played }: { game: MultiplayerState; played: readonly PlayedQuestion[] }) {
   const { t } = useTranslation();
@@ -164,7 +174,7 @@ export function EndResults({ game, played }: { game: MultiplayerState; played: r
             <li key={player.key.code} className={`player-${i + 1}`}>
               <span className="name">{player.name}</span>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
-              <span className="chances muted">{t("game.multiplayer.chances", { count: player.chances })}</span>
+              <ChanceLeds chances={player.chances} />
             </li>
           );
         })}

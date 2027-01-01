@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import i18n from "../i18n";
 import { newGame, step, type MultiplayerEvent, type MultiplayerState } from "./multiplayer";
 import type { PlayedQuestion } from "./multiplayerGame";
-import { buzzerPress, EndResults, TurnPrompt } from "./MultiplayerPage";
+import { buzzerPress, EndResults, HeardChoice, TurnPrompt } from "./MultiplayerPage";
 
 afterEach(cleanup);
 
@@ -68,6 +68,28 @@ describe("the turn prompt", () => {
   });
 });
 
+describe("what was heard of a choice", () => {
+  const chooses = play(newGame(["Ala", "Bartek"], 5), ...winBy(1), ...winBy(1), ...winBy(1));
+
+  it("is shown while the player chooses", () => {
+    render(<HeardChoice game={chooses} heard="trzy" />);
+    expect(screen.getByText(i18n.t("game.multiplayer.heard", { transcript: "trzy" }))).toBeTruthy();
+  });
+
+  it("says so when nothing was heard", () => {
+    render(<HeardChoice game={chooses} heard="" />);
+    expect(screen.getByText(i18n.t("game.multiplayer.heardNothing"))).toBeTruthy();
+  });
+
+  it("is hidden before anything was heard and once the choice is made", () => {
+    const { container } = render(<HeardChoice game={chooses} heard={null} />);
+    expect(container.textContent).toBe("");
+    const chosen = step(chooses, { kind: "choose", player: 0 });
+    render(<HeardChoice game={chosen} heard="Ala" />);
+    expect(container.textContent).toBe("");
+  });
+});
+
 describe("the end results", () => {
   it("name a shared win", () => {
     const tie = play(
@@ -102,5 +124,14 @@ describe("the end results", () => {
     expect(screen.getByText("Najdłuższa rzeka Polski to Wisła, nie Odra.")).toBeTruthy();
     const ranked = screen.getAllByRole("listitem").slice(0, 2).map((li) => li.querySelector(".name")?.textContent);
     expect(ranked).toEqual(["Bartek", "Ala"]);
+  });
+
+  it("show each player's chances left as lit LEDs on the end screen", () => {
+    const over = { ...game, players: game.players.map((p, i) => (i === 0 ? { ...p, chances: 1 } : p)) };
+    render(<EndResults game={over} played={[]} />);
+    const ala = screen.getByText("Ala").closest("li")!;
+    expect([...ala.querySelectorAll(".led")].map((led) => led.classList.contains("on"))).toEqual([true, false, false]);
+    expect(ala.querySelector(".chances")!.getAttribute("aria-label"))
+      .toBe(i18n.t("game.multiplayer.chances", { count: 1 }));
   });
 });

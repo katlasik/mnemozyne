@@ -24,11 +24,10 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 7. Polskie nazwy własne zostaw dokładnie tak, jak są — nie poprawiaj ich pisowni, nawet jeśli wydaje ci się nietypowa.
 8. Skróty czytane litera po literze (np. GDDKiA, PKP, USA, PHP) zapisz tak, jak się je wymawia po polsku, litery oddzielając łącznikiem. Skróty czytane jak zwykłe słowo (np. NATO, PAN, NIK) zostaw bez zmian.
 9. Zwykłe polskie słowa przepisz dokładnie tak, jak są, z tymi samymi końcówkami. Nigdy nie rozbijaj ich na litery, nie dziel łącznikami i nie zmieniaj pisowni — litera po literze czyta się tylko skróty zapisane wielkimi literami.
-10. Po słowie może stać wskazówka wymowy między ukośnikami: zapis polskimi literami („Carmen /Karmen/”) albo w alfabecie fonetycznym IPA („Carmen /ˈkarmɛ̃n/”). Słowo razem ze wskazówką zastąp jednym słowem: brzmieniem ze wskazówki zapisanym polskimi literami (zapis polskimi literami przepisz dokładnie). Gdy słowo w tekście ma polską końcówkę odmiany, której wskazówka nie ma, dopisz ją: „z Seanem /Szon/” → „z Szonem”. W "text" nie zostaje nic ze wskazówki, także ukośniki. Wskazówka ma pierwszeństwo przed regułami 4–6. Takie słowo też wpisz do "names", w formie z tekstu, bez wskazówki.
 </instructions>
 
 <json>
-Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian), każda tylko raz, a nazwa z kilku słów jako jedna pozycja. Do "names" wpisz wyłącznie nazwy własne, skróty i słowa z reguł 6 i 10 — nigdy zwykłych polskich słów (np. „piękna”, „żona”, „bez”, „placówki”, „września”, „roku”), także przymiotników utworzonych od nazw (np. „grecka”, „niemieckie”, „olimpijskie”), liczb ani dat. Nie wpisuj też odpowiedzi na pytanie ani innych nazw, których nie ma w tekście. Tekst bez nazw własnych ma "names": [] — nie szukaj w nim nazw na siłę. Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
+Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian), każda tylko raz, a nazwa z kilku słów jako jedna pozycja. Do "names" wpisz wyłącznie nazwy własne, skróty i słowa z reguły 6 — nigdy zwykłych polskich słów (np. „piękna”, „żona”, „bez”, „placówki”, „września”, „roku”), także przymiotników utworzonych od nazw (np. „grecka”, „niemieckie”, „olimpijskie”), liczb ani dat. Nie wpisuj też odpowiedzi na pytanie ani innych nazw, których nie ma w tekście. Tekst bez nazw własnych ma "names": [] — nie szukaj w nim nazw na siłę. Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
 </json>
 
 <examples>
@@ -75,10 +74,6 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 <example>
 <input>Utwory Mozarta i Shakespeare'a znamy wszyscy.</input>
 <reply>{"names": [{"word": "Mozarta", "spoken": "Mocarta"}, {"word": "Shakespeare'a", "spoken": "Szekspira"}], "text": "Utwory Mocarta i Szekspira znamy wszyscy."}</reply>
-</example>
-<example>
-<input>Kim jest Siobhan /ʃɪˈvɔːn/ i kto grał w filmach z Seanem /Szon/?</input>
-<reply>{"names": [{"word": "Siobhan", "spoken": "Szywon"}, {"word": "Seanem", "spoken": "Szonem"}], "text": "Kim jest Szywon i kto grał w filmach z Szonem?"}</reply>
 </example>
 <example>
 <input>Kiedy powstało PKP, a kiedy NATO?</input>
