@@ -38,7 +38,8 @@ The rest of 0051 and 0053 stands.
 
 - The buzzers decide most of the game's start, so everyone gets a fair go before players can pass questions around.
 - Choosing costs one more Whisper and LLM call per right answer once choosing is on, and `/api/choose` needs no login,
-  like `/api/answer`.
+  like `/api/answer`. The judge worker doesn't read the choose prompt at start, so the first choice on a worker is the
+  slowest, and the judge prompt is read again after it like after any other job other than a verdict (0041).
 - A choice takes a few seconds to be understood, and a misheard one costs a retry, not a wrong player: the app never
   guesses, it asks again.
 - The tiles have to show the players' numbers, so they can be chosen by number (issue #157).

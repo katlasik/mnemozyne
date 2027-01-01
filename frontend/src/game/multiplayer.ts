@@ -179,7 +179,7 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
 }
 
 /** Whether a right answer chooses who answers next: once any player, out or not, has RIGHT_TO_CHOOSE right answers. */
-export function choosingActive(state: MultiplayerState): boolean {
+function choosingActive(state: MultiplayerState): boolean {
   return state.players.some((p) => p.right >= RIGHT_TO_CHOOSE);
 }
 
