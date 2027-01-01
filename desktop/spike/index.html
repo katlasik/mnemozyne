@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- Microphone check for the desktop spike (ADR 0024): the same capture path as frontend/src/game/mic.ts,
+     getUserMedia into a 16 kHz AudioContext and the app's recorder worklet, with the level shown live. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mnemozyne microphone check</title>
+  <style>
+    body { font-family: sans-serif; margin: 2rem; }
+    #meter { width: 100%; height: 1.5rem; }
+    pre { background: #eee; padding: 1rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Microphone check</h1>
+  <button id="start">Start microphone</button>
+  <p><meter id="meter" min="0" max="0.3" value="0"></meter></p>
+  <pre id="log"></pre>
+  <script>
+    const WHISPER_RATE = 16000;
+    const log = (line) => { document.getElementById("log").textContent += line + "\n"; };
+    log("userAgent: " + navigator.userAgent);
+    log("mediaDevices: " + Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+
+    document.getElementById("start").addEventListener("click", async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false },
+        });
+        log("getUserMedia: ok, " + stream.getAudioTracks().map((t) => t.label).join(", "));
+        let ctx;
+        let source;
+        try {
+          ctx = new AudioContext({ sampleRate: WHISPER_RATE });
+          source = ctx.createMediaStreamSource(stream);
+        } catch (e) {
+          log("16 kHz AudioContext refused (" + e + "), using the default rate");
+          ctx = new AudioContext();
+          source = ctx.createMediaStreamSource(stream);
+        }
+        log("AudioContext: " + ctx.sampleRate + " Hz");
+        await ctx.audioWorklet.addModule("/recorder-worklet.js");
+        const node = new AudioWorkletNode(ctx, "recorder");
+        let chunks = 0;
+        node.port.onmessage = (e) => {
+          let sum = 0;
+          for (const s of e.data) sum += s * s;
+          document.getElementById("meter").value = Math.sqrt(sum / e.data.length);
+          if (++chunks === 1) log("AudioWorklet: samples arriving");
+        };
+        source.connect(node);
+        await ctx.resume();
+      } catch (e) {
+        log("failed: " + e);
+      }
+    });
+  </script>
+</body>
+</html>

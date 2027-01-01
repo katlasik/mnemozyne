@@ -1,0 +1,1 @@
+../../frontend/public/recorder-worklet.js
