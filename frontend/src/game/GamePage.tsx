@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { useSession } from "../account/session";
 import { Header } from "../Header";
 import { LearnMore } from "../LearnMore";
-import { shownQuestion } from "../questionText";
+import { withoutHints } from "../hints";
 import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
@@ -178,7 +178,7 @@ export function GamePage() {
           )}
           {/* kept mounted during a review: the timer bar is driven through its ref */}
           <div hidden={!!reviewed}>
-            <h2 className="question-text">{shownQuestion(state.questions[state.index]?.question ?? "")}</h2>
+            <h2 className="question-text">{withoutHints(state.questions[state.index]?.question ?? "")}</h2>
             <div className="timer">
               <div ref={timerRef} className="timer-bar" />
             </div>
@@ -212,11 +212,11 @@ export function GamePage() {
               <ul className="wrong-list">
                 {state.wrong.map((w, i) => (
                   <li key={i}>
-                    <div className="q">{shownQuestion(w.question)}</div>
+                    <div className="q">{withoutHints(w.question)}</div>
                     {state.debug && (
                       <div className="given">{t("game.yourAnswer", { answer: w.given || t("game.noAnswer") })}</div>
                     )}
-                    <div className="expected">{w.explanation || t("game.correctAnswer", { answer: w.expected })}</div>
+                    <div className="expected">{withoutHints(w.explanation || t("game.correctAnswer", { answer: w.expected }))}</div>
                     {w.article && <LearnMore article={w.article} />}
                   </li>
                 ))}

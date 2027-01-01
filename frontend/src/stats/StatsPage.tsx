@@ -7,7 +7,7 @@ import { Navigate } from "react-router-dom";
 import { HttpError } from "../account/api";
 import { useSession } from "../account/session";
 import { Header } from "../Header";
-import { shownQuestion } from "../questionText";
+import { withoutHints } from "../hints";
 import { fetchStats, type PlayerQuestion, type PlayerStats, type RecentGame, type TagStat } from "./api";
 import { chartBars, formatDate, formatNumber, formatPercent, splitTags } from "./stats";
 
@@ -237,9 +237,9 @@ function HardQuestions({ questions, min }: { questions: PlayerQuestion[]; min: n
         <ul className="answer-list question-stats">
           {questions.map((q, i) => (
             <li key={i}>
-              <div className="q">{shownQuestion(q.question)}</div>
+              <div className="q">{withoutHints(q.question)}</div>
               <div className="wrong-count">{t("stats.hard.wrong", { wrong: q.wrong, answered: q.answered })}</div>
-              <div className="expected">{t("game.correctAnswer", { answer: q.expected })}</div>
+              <div className="expected">{t("game.correctAnswer", { answer: withoutHints(q.expected) })}</div>
               <div className="given">
                 <span className={`mark ${q.last_correct ? "good" : "bad"}`}>{q.last_correct ? "✓" : "✗"}</span>
                 {t("stats.hard.lastHeard", { answer: q.last_transcript || t("game.noAnswer") })}
@@ -266,7 +266,7 @@ function MasteredQuestions({ questions, min }: { questions: PlayerQuestion[]; mi
             <li key={i}>
               <div className="q">
                 <span className="mark good">✓</span>
-                {shownQuestion(q.question)}
+                {withoutHints(q.question)}
               </div>
               <div className="muted">{t("stats.mastered.times", { answered: q.answered })}</div>
             </li>

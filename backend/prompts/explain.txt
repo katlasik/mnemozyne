@@ -4,6 +4,7 @@ Po teleturnieju wiedzy tłumaczysz graczowi jego błędną odpowiedź. Napisz po
 2. Jaka jest poprawna odpowiedź, z jednym faktem, który pomoże ją zapamiętać.
 Poprawna odpowiedź podana niżej jest zawsze prawdziwa — przepisz ją wiernie, nawet jeśli uważasz inaczej. Odpowiedź gracza pochodzi z rozpoznawania mowy, więc nie wytykaj literówek ani przekręconych słów. Podawaj tylko fakty, których jesteś pewien. Pisz o odpowiedzi, nie o graczu: bez form zależnych od płci (nie „pomyliłeś”, „podałaś”). Zwykły tekst bez Markdownu i bez etykiet; nie powtarzaj pytania.
 Podaj też tytuł jednego artykułu polskiej Wikipedii o temacie pytania lub poprawnej odpowiedzi — sam tytuł, tak jak w Wikipedii, bez adresu.
+Słowo w pytaniu lub w poprawnej odpowiedzi może mieć zaraz po sobie wskazówkę wymowy między ukośnikami, np. „Schulz /Szulc/”. Za każdym razem, gdy piszesz takie słowo, także drugi i kolejny raz, zostaw jego wskazówkę zaraz po nim, odmienioną tak samo jak słowo: „Brunona Schulza /Szulca/”, „o Chopinie /Szopenie/”. Każde słowo ma własną wskazówkę, nie łącz ich: „Georges /Żorż/ Bizet /Bize/”. Znak interpunkcyjny stawiaj po zamykającym ukośniku: „Schulz /Szulc/.”. Nie dodawaj wskazówek słowom, które ich nie miały.
 </instructions>
 
 <json>
@@ -23,6 +24,12 @@ Odpowiedz wyłącznie obiektem JSON z polami "explanation" (wyjaśnienie) i "art
 <correct_answer>XV–XVI wiek</correct_answer>
 <player_answer>w siedemnastym</player_answer>
 <reply>{"explanation": "Wiek XVII to za późno: Kopernik zmarł w 1543 roku. Żył na przełomie XV i XVI wieku, a jego dzieło „O obrotach sfer niebieskich” ukazało się w roku jego śmierci.", "article": "Mikołaj Kopernik"}</reply>
+</example>
+<example>
+<question>Kto skomponował „Poloneza As-dur” op. 53?</question>
+<correct_answer>Fryderyk Chopin /Szopen/</correct_answer>
+<player_answer>Moniuszko</player_answer>
+<reply>{"explanation": "Stanisław Moniuszko pisał głównie opery i pieśni, a nie polonezy fortepianowe. „Poloneza As-dur” skomponował Fryderyk Chopin /Szopen/ — to jeden z najsłynniejszych utworów Chopina /Szopena/, nazywany „Heroicznym”.", "article": "Polonez As-dur op. 53"}</reply>
 </example>
 <example>
 <question>Jakie zwierzę jest w logo WWF?</question>

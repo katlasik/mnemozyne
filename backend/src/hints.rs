@@ -1,6 +1,7 @@
-//! Pronunciation hints in a question's text: a word followed by how it sounds between slashes, `Carmen /Karmen/`
-//! (ADR 0046). Before speech the word is replaced by its hint (ADR 0056), so neither the speech rewrite nor Piper ever
-//! sees the markup. Like hiding hints in the frontend (`frontend/src/questionText.ts`, same definition of a hint),
+//! Pronunciation hints in a question, its answer and the sentences generated from them: a word followed by how it
+//! sounds between slashes, `Carmen /Karmen/` (ADR 0046, 0058). Before speech the word is replaced by its hint (ADR
+//! 0056), so neither the speech rewrite nor Piper ever sees the markup; the judge and Whisper get the answer without
+//! them. Like hiding hints in the frontend (`frontend/src/hints.ts`, same definition of a hint),
 //! this handles fixed markup, the one exception to "no text processing" (AGENTS.md).
 
 /// `text` with each hinted word replaced by its hint: `Miami /Majami/?` → `Majami?`. The hint takes the place of the
@@ -17,6 +18,19 @@ pub fn with_spoken_hints(text: &str) -> String {
     }
     spoken.push_str(rest);
     spoken
+}
+
+/// `text` without its hints, as written for the eye: `Bruno Schulz /Szulc/` → `Bruno Schulz`. Like the frontend's
+/// `withoutHints`, the whitespace before a hint goes with it.
+pub fn without_hints(text: &str) -> String {
+    let mut written = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(hint) = next_hint(rest) {
+        written.push_str(&rest[..hint.start]);
+        rest = &rest[hint.end..];
+    }
+    written.push_str(rest);
+    written
 }
 
 /// A hint found in a text: the byte range of the whitespace, slashes and sound, and the sound between the slashes.
@@ -55,7 +69,7 @@ fn next_hint(text: &str) -> Option<Hint<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use super::with_spoken_hints;
+    use super::{with_spoken_hints, without_hints};
 
     #[test]
     fn a_hint_replaces_the_word_before_it() {
@@ -96,6 +110,16 @@ mod tests {
     fn slashes_that_are_no_hints_stay() {
         for text in ["Jechał 50 km/h", "Ile to 1/2 i 1 / 2?", "tak i/lub nie", "a /b/c d", "a /b", "a // b", "a / b/"] {
             assert_eq!(with_spoken_hints(text), text);
+        }
+    }
+
+    #[test]
+    fn without_hints_keeps_the_written_words() {
+        assert_eq!(without_hints("Bruno Schulz /Szulc/"), "Bruno Schulz");
+        let text = "Czy Beatlesi /Bitelsi/ grali w Worcesterze /Łusterze/?";
+        assert_eq!(without_hints(text), "Czy Beatlesi grali w Worcesterze?");
+        for text in ["Kto napisał Pana Tadeusza?", "", "Jechał 50 km/h", "Ile to 1 / 2?"] {
+            assert_eq!(without_hints(text), text);
         }
     }
 }

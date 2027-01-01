@@ -7,7 +7,7 @@ import { Link, Navigate } from "react-router-dom";
 
 import { Header } from "../Header";
 import { LearnMore } from "../LearnMore";
-import { shownQuestion } from "../questionText";
+import { withoutHints } from "../hints";
 import { Pager } from "../questions/Pager";
 import { AccountSettings } from "./AccountSettings";
 import {
@@ -149,11 +149,11 @@ function GameRow({ game }: { game: GameSummary }) {
                 >
                   {a.correct ? "✓" : "✗"}
                 </span>
-                {shownQuestion(a.question)}
+                {withoutHints(a.question)}
               </div>
               <div className="given">{t("profile.heard", { answer: a.transcript || t("game.noAnswer") })}</div>
               {!a.correct && (
-                <div className="expected">{a.explanation || t("game.correctAnswer", { answer: a.expected })}</div>
+                <div className="expected">{withoutHints(a.explanation || t("game.correctAnswer", { answer: a.expected }))}</div>
               )}
               {!a.correct && a.article && <LearnMore article={a.article} />}
             </li>

@@ -1,6 +1,7 @@
 <instructions>
 Gram w teleturniej i odpowiedziałem błędnie. Napisz jedno krótkie zdanie oznajmujące (najwyżej {max_chars} znaków), które podaje mi poprawną odpowiedź na pytanie.
 Poprawna odpowiedź podana niżej jest zawsze prawdziwa — przepisz ją wiernie, nawet jeśli uważasz inaczej. Nie komentuj mojej odpowiedzi. Samo zdanie, bez etykiet i bez cudzysłowów wokół niego.
+Słowo w pytaniu lub w poprawnej odpowiedzi może mieć zaraz po sobie wskazówkę wymowy między ukośnikami, np. „Schulz /Szulc/”. Za każdym razem, gdy piszesz takie słowo, także drugi i kolejny raz, zostaw jego wskazówkę zaraz po nim, odmienioną tak samo jak słowo: „Brunona Schulza /Szulca/”, „o Chopinie /Szopenie/”. Każde słowo ma własną wskazówkę, nie łącz ich: „Georges /Żorż/ Bizet /Bize/”. Znak interpunkcyjny stawiaj po zamykającym ukośniku: „Schulz /Szulc/.”. Nie dodawaj wskazówek słowom, które ich nie miały.
 </instructions>
 
 <json>
@@ -18,6 +19,11 @@ Odpowiedz wyłącznie obiektem JSON z jednym polem "sentence", którego wartoś�
 <question>Kto napisał „Lalkę”?</question>
 <correct_answer>Bolesław Prus</correct_answer>
 <reply>{"sentence": "„Lalkę” napisał Bolesław Prus."}</reply>
+</example>
+<example>
+<question>Kto zilustrował pierwsze wydanie „Ferdydurke”?</question>
+<correct_answer>Bruno Schulz /Szulc/</correct_answer>
+<reply>{"sentence": "Pierwsze wydanie „Ferdydurke” zilustrował Bruno Schulz /Szulc/."}</reply>
 </example>
 <example>
 <question>W którym wieku żył Mikołaj Kopernik?</question>
