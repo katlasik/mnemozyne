@@ -25,7 +25,9 @@ tells which player it names. The host says how to choose only after 10 s without
 won on the buzzers: then the rule is explained right away, and so is the way back to the buzzers after a chosen
 player's wrong answer ([0055](adr/0055-each-switch-explained.md)). Whisper's hint holds the names, the players'
 numbers and the fixed words of a choice, the screen shows what was heard, and the recording starts only after the
-game's own sound has ended ([0057](adr/0057-spoken-choices-heard-reliably.md)).
+game's own sound has ended ([0057](adr/0057-spoken-choices-heard-reliably.md)). Before the first question the host reads the rules aloud in
+the same rules popup as the single-player game, prepared from the setup screen
+([0058](adr/0058-multiplayer-rules-read-at-the-start.md)).
 
 | Part | Job |
 |---|---|

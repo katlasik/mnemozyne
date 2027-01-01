@@ -1,13 +1,16 @@
-// The loop of the multiplayer buzzer game (ADR 0051, 0054, 0055, 0057), independent of React like `Game`: it reads the
-// questions, opens the buzzers, records and judges the answers with the normal mode's speech, microphone and judge,
-// listens to whom a chooser names, and feeds the events to the rules in `multiplayer.ts`. Nothing is saved: the answers
-// are judged without a game.
+// The loop of the multiplayer buzzer game (ADR 0051, 0054, 0055, 0057, 0058), independent of React like `Game`: it reads
+// the rules and the questions, opens the buzzers, records and judges the answers with the normal mode's speech,
+// microphone and judge, listens to whom a chooser names, and feeds the events to the state machine in `multiplayer.ts`.
+// Nothing is saved: the answers are judged without a game.
+
+import type { TFunction } from "i18next";
 
 import { speechT } from "../i18n";
 import {
   choosePlayer,
   fetchExpected,
   fetchQuestions,
+  prepareSpeech,
   submitAnswer,
   type ChoicePlayer,
   type GameSettings,
@@ -20,6 +23,7 @@ import {
   explainAnswers,
   firstLines,
   RECORD_TAIL_MS,
+  rulesRead,
   sayCorrection,
   sleep,
   waitUntilPrepared,
@@ -34,6 +38,10 @@ import {
   isOut,
   newGame,
   playerNumber,
+  POINTS_RIGHT,
+  POINTS_SELF_CHOSEN,
+  RIGHT_TO_CHOOSE,
+  START_CHANCES,
   step,
   winners,
   type MultiplayerEvent,
@@ -82,6 +90,36 @@ export interface MultiplayerGameState {
   starting: boolean;
   /** After Start, while the first questions are being prepared: how far they are, 0–100. */
   preparing: number | null;
+  /**
+   * The rules popup shown before the first question; null: not shown. `countdown`: ms until it closes by itself,
+   * null while that isn't known yet (the reading hasn't started).
+   */
+  rules: { countdown: number | null } | null;
+}
+
+/** The rules the host reads aloud before the first question (ADR 0058). */
+export function multiplayerRulesSpeech(): string {
+  return [
+    speechT("multiplayer.rules.keys", { count: START_CHANCES }),
+    speechT("multiplayer.rules.buzzers"),
+    speechT("multiplayer.rules.points", { count: POINTS_RIGHT }),
+    speechT("multiplayer.rules.choose", { count: RIGHT_TO_CHOOSE }),
+    speechT("multiplayer.rules.how"),
+    speechT("multiplayer.rules.self", { count: POINTS_SELF_CHOSEN }),
+    speechT("multiplayer.rules.end"),
+  ].join(" ");
+}
+
+/** The bullet points of the rules popup, translated with `t`. */
+export function multiplayerRulesItems(t: TFunction): string[] {
+  return [
+    t("game.multiplayer.rules.keys", { count: START_CHANCES }),
+    t("game.multiplayer.rules.buzzers"),
+    t("game.multiplayer.rules.points", { points: POINTS_RIGHT }),
+    t("game.multiplayer.rules.choose", { count: RIGHT_TO_CHOOSE }),
+    t("game.multiplayer.rules.self", { points: POINTS_SELF_CHOSEN }),
+    t("game.multiplayer.rules.end"),
+  ];
 }
 
 /** The winners' names: one, or all the names of a shared win. */
@@ -117,6 +155,8 @@ export class MultiplayerGame {
   private stopSignal = this.newStopSignal();
   /** Resolves the wait for a buzzer press; null when nobody is waited for. */
   private pressed: (() => void) | null = null;
+  /** Closes the rules popup and lets the first question start; null when the popup is not shown. */
+  private closeRules: (() => void) | null = null;
   /** Counts the games started, so the explanations of an earlier game's wrong answers stop being asked for. */
   private games = 0;
 
@@ -135,6 +175,7 @@ export class MultiplayerGame {
       error: supported ? null : "unsupported",
       starting: false,
       preparing: null,
+      rules: null,
     };
     this.speech = supported ? new Speech(() => this.stopped, loadVolume()) : null;
     this.mic = new Mic(() => {});
@@ -185,6 +226,33 @@ export class MultiplayerGame {
     });
   }
 
+  /** Closes the rules popup early and stops reading them; the first question follows. */
+  dismissRules() {
+    this.closeRules?.();
+  }
+
+  /** Shows the rules and reads them aloud until the reading ends, the players close them or the game is stopped. */
+  private async showRules(speech: Speech, text: string) {
+    const closed = new Promise<void>((resolve) => {
+      this.closeRules = () => {
+        speech.stop();
+        resolve();
+      };
+    });
+    const setCountdown = (countdown: number) => {
+      if (this.state.rules) this.set({ rules: { countdown } });
+    };
+    this.set({ rules: { countdown: null } });
+    await Promise.race([rulesRead(() => speech.speak(text, setCountdown), closed, setCountdown), this.stopSignal]);
+    this.closeRules = null;
+    this.set({ rules: null });
+  }
+
+  /** Has the server prepare the spoken form of the rules while the players are on the setup screen (ADR 0058). */
+  prepareFixedLines() {
+    prepareSpeech([multiplayerRulesSpeech()]).catch(console.error); // they are then prepared when first spoken
+  }
+
   /** Ends any running game (e.g. the page is left) and releases the microphone. */
   stop() {
     this.stopped = true;
@@ -224,7 +292,9 @@ export class MultiplayerGame {
       this.set({ starting: false });
       return;
     }
-    speech.prefetch(...firstLines(questions));
+    const rules = multiplayerRulesSpeech();
+    // the first questions are synthesized while the rules are read
+    speech.prefetch(rules, ...firstLines(questions));
 
     this.games++;
     this.set({
@@ -237,6 +307,7 @@ export class MultiplayerGame {
       heard: null,
       starting: false,
     });
+    await this.showRules(speech, rules);
     while (!this.stopped && this.state.game && this.state.game.turn.kind !== "over") {
       await this.playTurn(speech);
     }

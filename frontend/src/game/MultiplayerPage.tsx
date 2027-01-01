@@ -1,4 +1,5 @@
-// "Gra dla wielu graczy" (ADR 0051): the setup, the game with the players' tiles and buzzer keys, and the end screen.
+// "Gra dla wielu graczy" (ADR 0051): the setup, the rules (ADR 0058), the game with the players' tiles and buzzer keys,
+// and the end screen.
 // The game loop is `MultiplayerGame`; this page only renders its state and passes on the presses.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -10,10 +11,11 @@ import { LearnMore } from "../LearnMore";
 import { shownQuestion } from "../questionText";
 import { ChanceLeds } from "./ChanceLeds";
 import { playerForKey, ranking, type MultiplayerState } from "./multiplayer";
-import { MultiplayerGame, winnerNames, type PlayedQuestion } from "./multiplayerGame";
+import { MultiplayerGame, multiplayerRulesItems, winnerNames, type PlayedQuestion } from "./multiplayerGame";
 import { MultiplayerSetup } from "./MultiplayerSetup";
 import { PlayerTiles } from "./PlayerTiles";
 import { useWaiting } from "./readiness";
+import { RulesPopup } from "./RulesPopup";
 import { domView } from "./timerView";
 import { VerdictLine } from "./VerdictLine";
 
@@ -38,12 +40,20 @@ export function MultiplayerPage() {
   const waiting = useWaiting();
   const cannotStart = state.starting || state.error === "unsupported" || waiting?.length !== 0;
 
-  useEffect(() => () => game.stop(), [game]);
+  useEffect(() => {
+    game.prepareFixedLines(); // the rules' spoken form is then ready for the game
+    return () => game.stop();
+  }, [game]);
 
   const playing = state.screen === "game";
   useEffect(() => {
     if (!playing) return;
     const onKey = (e: KeyboardEvent) => {
+      if (game.getSnapshot().rules) {
+        e.preventDefault(); // any key closes the rules; it must not also click the focused button or buzz
+        game.dismissRules();
+        return;
+      }
       const current = game.getSnapshot().game;
       const player = current ? buzzerPress(current, e) : null;
       if (player === null) return;
@@ -104,6 +114,13 @@ export function MultiplayerPage() {
           <VerdictLine verdict={state.verdict} />
           <PlayerTiles state={state.game} onPress={(player) => game.press(player)} />
         </section>
+      )}
+      {state.rules && (
+        <RulesPopup
+          items={multiplayerRulesItems(t)}
+          countdown={state.rules.countdown}
+          onClose={() => game.dismissRules()}
+        />
       )}
 
       {state.screen === "end" && state.game && (

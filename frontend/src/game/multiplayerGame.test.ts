@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { speechT } from "../i18n";
+import i18n, { speechT } from "../i18n";
 import type { AnswerResult, ChoicePlayer, ChoiceResult, PublicQuestion } from "./api";
-import { AFTER_VERDICT_MS, RECORD_TAIL_MS, type GameView } from "./engine";
-import { BUZZER_MS, newGame, RIGHT_TO_CHOOSE, START_CHANCES } from "./multiplayer";
-import { CHOICE_INSTRUCTION_MS, CHOICE_RECORD_MS, chooseInstruction, choicePlayers, MultiplayerGame } from "./multiplayerGame";
+import { AFTER_VERDICT_MS, RECORD_TAIL_MS, RULES_MS, type GameView } from "./engine";
+import { BUZZER_MS, newGame, POINTS_RIGHT, POINTS_SELF_CHOSEN, RIGHT_TO_CHOOSE, START_CHANCES } from "./multiplayer";
+import {
+  CHOICE_INSTRUCTION_MS,
+  CHOICE_RECORD_MS,
+  chooseInstruction,
+  choicePlayers,
+  MultiplayerGame,
+  multiplayerRulesItems,
+  multiplayerRulesSpeech,
+} from "./multiplayerGame";
 
 // Fakes for the speech, the microphone and the server, so the loop runs without audio or network.
 const fake = vi.hoisted(() => ({
@@ -12,6 +20,8 @@ const fake = vi.hoisted(() => ({
   sounds: [] as string[],
   /** The host keeps speaking: `speak` doesn't end. */
   speaking: false,
+  /** Piper fails: `speak` says nothing and resolves to false. */
+  speechFails: false,
   speechStopped: false,
   micClosed: false,
   questions: [] as PublicQuestion[],
@@ -35,6 +45,7 @@ vi.mock("./speech", () => ({
       return Promise.resolve();
     }
     speak(text: string) {
+      if (fake.speechFails) return Promise.resolve(false);
       fake.spoken.push(text);
       return fake.speaking ? new Promise<boolean>(() => {}) : Promise.resolve(true);
     }
@@ -131,11 +142,19 @@ describe("MultiplayerGame", () => {
   const turn = () => game.getSnapshot().game!.turn;
   const players = () => game.getSnapshot().game!.players;
 
-  /** Starts a game of `questions` and runs it until the buzzers of the first question open. */
-  async function start(questions = QUESTIONS) {
+  /** Starts a game of `questions` and runs it until the buzzers of the first question open (or the rules are read). */
+  function begin(questions = QUESTIONS) {
     fake.questions = questions;
     void game.start(NAMES, { count: questions.length, tags: [] });
+    return settle();
+  }
+
+  /** Starts a game of `questions` past the rules, which are dropped from what was spoken, until the first buzzers. */
+  async function start(questions = QUESTIONS) {
+    await begin(questions);
+    if (game.getSnapshot().rules) game.dismissRules();
     await settle();
+    expect(fake.spoken.shift()).toBe(multiplayerRulesSpeech());
   }
 
   beforeEach(() => {
@@ -143,6 +162,7 @@ describe("MultiplayerGame", () => {
     fake.spoken = [];
     fake.sounds = [];
     fake.speaking = false;
+    fake.speechFails = false;
     fake.speechStopped = false;
     fake.micClosed = false;
     fake.fetchExpected.mockReset();
@@ -156,6 +176,48 @@ describe("MultiplayerGame", () => {
   afterEach(() => {
     game.stop();
     vi.useRealTimers();
+  });
+
+  it("reads the rules before the first question and closes them when the reading ends", async () => {
+    fake.questions = QUESTIONS;
+    void game.start(NAMES, { count: QUESTIONS.length, tags: [] });
+    await settle();
+    expect(fake.spoken).toEqual([multiplayerRulesSpeech(), "Stolica Francji?"]);
+    expect(game.getSnapshot().rules).toBeNull();
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  it("shows the rules while they are read, and a skip stops the reading and starts the first question", async () => {
+    fake.speaking = true;
+    await begin();
+    expect(game.getSnapshot().rules).toEqual({ countdown: null });
+    expect(fake.spoken).toEqual([multiplayerRulesSpeech()]);
+    fake.speaking = false;
+    game.dismissRules();
+    await settle();
+    expect(fake.speechStopped).toBe(true);
+    expect(game.getSnapshot().rules).toBeNull();
+    expect(fake.spoken).toEqual([multiplayerRulesSpeech(), "Stolica Francji?"]);
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  it("shows the rules for RULES_MS when they can't be read aloud", async () => {
+    fake.speechFails = true;
+    await begin();
+    expect(game.getSnapshot().rules).toEqual({ countdown: RULES_MS });
+    await vi.advanceTimersByTimeAsync(RULES_MS);
+    await settle();
+    expect(game.getSnapshot().rules).toBeNull();
+    expect(turn().kind).not.toBe("reading");
+  });
+
+  it("closes the rules when the game is stopped during them", async () => {
+    fake.speaking = true;
+    await begin();
+    game.stop();
+    await settle();
+    expect(game.getSnapshot().rules).toBeNull();
+    expect(fake.spoken).toEqual([multiplayerRulesSpeech()]);
   });
 
   it("reads the question, then opens the buzzers", async () => {
@@ -179,8 +241,10 @@ describe("MultiplayerGame", () => {
   });
 
   it("ignores a press while the question is read", async () => {
-    fake.speaking = true;
-    await start();
+    fake.speaking = true; // neither the rules nor the question end by themselves
+    await begin();
+    game.dismissRules();
+    await settle();
     expect(turn().kind).toBe("reading");
     game.press(0);
     expect(turn().kind).toBe("reading");
@@ -493,6 +557,28 @@ describe("MultiplayerGame", () => {
     expect(fake.fetchExpected).not.toHaveBeenCalled();
     expect(turn()).toEqual({ kind: "buzzersOpen" });
     expect(game.getSnapshot().screen).toBe("game");
+  });
+});
+
+describe("the multiplayer rules", () => {
+  it("read the chances, the points and the threshold from the constants, in a few sentences", () => {
+    const rules = multiplayerRulesSpeech();
+    expect(rules).toContain(speechT("multiplayer.rules.keys", { count: START_CHANCES }));
+    expect(rules).toContain(`daje ${POINTS_RIGHT} punktów`);
+    expect(rules).toContain(`zbierze ${RIGHT_TO_CHOOSE} dobre odpowiedzi`);
+    expect(rules).toContain(`dostaje ${POINTS_SELF_CHOSEN} punktów`);
+    expect(rules).toContain("na siebie");
+    expect(rules).toContain("przeciwnik");
+    expect(rules.length).toBeLessThanOrEqual(1000); // the server's MAX_TTS_CHARS
+  });
+
+  it("show the same rules as bullet points", () => {
+    const items = multiplayerRulesItems(i18n.t);
+    expect(items).toHaveLength(6);
+    expect(items[0]).toBe(`Każdy gracz ma swój klawisz (na kafelku) i ${START_CHANCES} szanse (zielone lampki)`);
+    expect(items[2]).toContain(`${POINTS_RIGHT} pkt`);
+    expect(items[3]).toContain(`${RIGHT_TO_CHOOSE} dobre odpowiedzi`);
+    expect(items[4]).toContain(`${POINTS_SELF_CHOSEN} pkt`);
   });
 });
 

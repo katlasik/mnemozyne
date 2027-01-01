@@ -10,7 +10,20 @@ describe("locales", () => {
         expect(i18n.t(base, { count: n })).toMatch(new RegExp(`^${n} `));
       }
     }
-    for (const base of ["rules.questions", "rules.answer"] as const) {
+    for (const base of ["game.multiplayer.rules.keys", "game.multiplayer.rules.choose"] as const) {
+      for (const n of [1, 2, 5, 12, 22, 25, 101]) {
+        expect(i18n.t(base, { count: n })).toMatch(new RegExp(` ${n} `));
+      }
+    }
+    const spokenPlurals = [
+      "rules.questions",
+      "rules.answer",
+      "multiplayer.rules.keys",
+      "multiplayer.rules.points",
+      "multiplayer.rules.choose",
+      "multiplayer.rules.self",
+    ] as const;
+    for (const base of spokenPlurals) {
       for (const n of [1, 2, 5, 12, 22, 25, 101]) {
         expect(speechT(base, { count: n })).toMatch(new RegExp(` ${n} `));
       }
@@ -58,6 +71,13 @@ describe("locales", () => {
     expect(speechT("multiplayer.unclear")).toBe("Nie rozumiem, kogo wybierasz. Powiedz jeszcze raz.");
     expect(speechT("multiplayer.chosenOut", { name: "Bartek" })).toBe("Bartek już nie gra. Wybierz kogoś innego.");
     expect(speechT("multiplayer.tie", { names: "Ala, Bartek" })).toBe("Koniec gry. Remis. Wygrywają: Ala, Bartek.");
+    expect(speechT("multiplayer.rules.keys", { count: 3 })).toBe(
+      "Każdy z was ma swój klawisz, pokazany na kafelku, i 3 szanse, czyli zielone lampki.",
+    );
+    expect(speechT("multiplayer.rules.points", { count: 10 })).toMatch(/^Dobra odpowiedź daje 10 punktów, /);
+    expect(speechT("multiplayer.rules.choose", { count: 3 })).toMatch(/^Kiedy ktoś zbierze 3 dobre odpowiedzi, /);
+    expect(speechT("multiplayer.rules.self", { count: 20 })).toBe("Kto wybierze siebie i odpowie dobrze, dostaje 20 punktów.");
+    expect(speechT("multiplayer.rules.self", { count: 1 })).toBe("Kto wybierze siebie i odpowie dobrze, dostaje 1 punkt.");
     expect(speechT("rules.questions", { count: 1 })).toBe("Runda ma 1 pytanie.");
     expect(speechT("rules.questions", { count: 30 })).toBe("Runda ma 30 pytań.");
     expect(speechT("rules.answer", { count: 3 })).toMatch(/Masz na to 3 sekundy\.$/);

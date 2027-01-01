@@ -10,7 +10,7 @@ import { GameBar } from "./GameBar";
 import { AnswerReview, ProgressDots } from "./ProgressDots";
 import { useWaiting } from "./readiness";
 import { RulesPopup } from "./RulesPopup";
-import { Game, QUICK_ROUND } from "./engine";
+import { Game, QUICK_ROUND, rulesItems } from "./engine";
 import { ModeChoice, SoloChoice } from "./StartChoice";
 import { domView } from "./timerView";
 import { VerdictLine } from "./VerdictLine";
@@ -196,8 +196,7 @@ export function GamePage() {
       )}
       {state.rules && (
         <RulesPopup
-          questions={state.questions.length}
-          saved={state.rules.saved}
+          items={rulesItems(state.questions.length, state.rules.saved).map((item) => t(item.key, item.values))}
           countdown={state.rules.countdown}
           onClose={() => game.dismissRules()}
         />
