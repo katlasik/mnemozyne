@@ -1,6 +1,6 @@
-// The rules of the multiplayer buzzer game on one computer (ADR 0051, amended by 0054), as a pure state machine:
-// `step` takes the state and an event and returns the next state, without timers, audio or React. The game loop that
-// reads the questions, records the answers and asks the judge feeds it the events and shows its state.
+// The rules of the multiplayer buzzer game on one computer (ADR 0051, amended by 0054 and 0055), as a pure state
+// machine: `step` takes the state and an event and returns the next state, without timers, audio or React. The game
+// loop that reads the questions, records the answers and asks the judge feeds it the events and shows its state.
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
@@ -42,8 +42,12 @@ export interface Player {
 }
 
 export type Turn =
-  /** The host reads the question; `assigned` is the player chosen for it, or null when it goes to the buzzers. */
-  | { kind: "reading"; assigned: number | null; selfChosen: boolean }
+  /**
+   * The host reads the question; `assigned` is the player chosen for it, or null when it goes to the buzzers.
+   * `switched` when it goes to the buzzers after a chosen player's question, so the host first says the buzzers are
+   * back (ADR 0055).
+   */
+  | { kind: "reading"; assigned: number | null; selfChosen: boolean; switched: boolean }
   /** The reading has ended and the first player to press gets the question. */
   | { kind: "buzzersOpen" }
   /**
@@ -51,13 +55,17 @@ export type Turn =
    * buzzers rather than being chosen.
    */
   | { kind: "answering"; player: number; selfChosen: boolean; buzzed: boolean }
-  /** `chooser` answered right and says who answers the next question. */
-  | { kind: "choosing"; chooser: number }
+  /**
+   * `chooser` answered right and says who answers the next question; `switched` when they won the question on the
+   * buzzers, so the host first says that the player who answers right now chooses, and how (ADR 0055).
+   */
+  | { kind: "choosing"; chooser: number; switched: boolean }
   /**
    * After a wrong answer or when nobody pressed, the host says the correct answer; after an answer the judge couldn't
-   * judge, that it failed. Then the next question.
+   * judge, that it failed. Then the next question, which goes to the buzzers; `chosen` when the player who answered
+   * had been chosen, so the buzzers come back.
    */
-  | { kind: "revealing"; reason: "wrong" | "nobody" | "unjudged" }
+  | { kind: "revealing"; reason: "wrong" | "nobody" | "unjudged"; chosen: boolean }
   | { kind: "over" };
 
 export interface MultiplayerState {
@@ -104,7 +112,7 @@ export function newGame(names: readonly string[], questions: number): Multiplaye
     chances: START_CHANCES,
     right: 0,
   }));
-  return { players, question: 0, questions, turn: reading(null, false) };
+  return { players, question: 0, questions, turn: reading(null, false, false) };
 }
 
 /** The player whose buzzer key has this `KeyboardEvent.code`, or null. */
@@ -159,7 +167,7 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
       return { ...state, turn: { kind: "answering", player: event.player, selfChosen: false, buzzed: true } };
     case "timeout":
       if (turn.kind !== "buzzersOpen") return state;
-      return { ...state, turn: { kind: "revealing", reason: "nobody" } };
+      return { ...state, turn: { kind: "revealing", reason: "nobody", chosen: false } };
     case "verdict": {
       if (turn.kind !== "answering") return state;
       if (event.correct) {
@@ -168,22 +176,28 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
         const players = update(state.players, turn.player, scored);
         const next = { ...state, players };
         if (isOver(next)) return { ...next, turn: { kind: "over" } };
-        if (!choosingActive(next)) return { ...next, question: state.question + 1, turn: reading(null, false) };
-        return { ...next, turn: { kind: "choosing", chooser: turn.player } };
+        if (!choosingActive(next)) {
+          return { ...next, question: state.question + 1, turn: reading(null, false, false) };
+        }
+        return { ...next, turn: { kind: "choosing", chooser: turn.player, switched: turn.buzzed } };
       }
       const players = update(state.players, turn.player, (p) => ({ ...p, chances: p.chances - 1 }));
-      return { ...state, players, turn: { kind: "revealing", reason: "wrong" } };
+      return { ...state, players, turn: { kind: "revealing", reason: "wrong", chosen: !turn.buzzed } };
     }
     case "unjudged":
       if (turn.kind !== "answering") return state;
-      return { ...state, turn: { kind: "revealing", reason: "unjudged" } };
+      return { ...state, turn: { kind: "revealing", reason: "unjudged", chosen: !turn.buzzed } };
     case "choose":
       if (turn.kind !== "choosing" || !isActive(state, event.player)) return state;
-      return { ...state, question: state.question + 1, turn: reading(event.player, event.player === turn.chooser) };
+      return {
+        ...state,
+        question: state.question + 1,
+        turn: reading(event.player, event.player === turn.chooser, false),
+      };
     case "next":
       if (turn.kind !== "revealing") return state;
       if (isOver(state)) return { ...state, turn: { kind: "over" } };
-      return { ...state, question: state.question + 1, turn: reading(null, false) };
+      return { ...state, question: state.question + 1, turn: reading(null, false, turn.chosen) };
   }
 }
 
@@ -209,8 +223,8 @@ export function ranking(players: readonly Player[]): number[] {
   return players.map((_, i) => i).sort((a, b) => players[b].points - players[a].points);
 }
 
-function reading(assigned: number | null, selfChosen: boolean): Turn {
-  return { kind: "reading", assigned, selfChosen };
+function reading(assigned: number | null, selfChosen: boolean, switched: boolean): Turn {
+  return { kind: "reading", assigned, selfChosen, switched };
 }
 
 function isActive(state: MultiplayerState, player: number): boolean {
