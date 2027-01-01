@@ -11,7 +11,7 @@ the git history.
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted (amended by [0046](0046-pronunciation-hints-in-the-question-text.md)) |
+| [0002](0002-llm-does-all-text-processing.md) | The LLM does all natural-language text processing | Accepted (amended by [0046](0046-pronunciation-hints-in-the-question-text.md), [0056](0056-hints-substituted-by-the-backend-before-speech.md)) |
 | [0003](0003-ecs-fargate-in-eu-north-1.md) | Run on ECS Fargate (ARM) in eu-north-1, with Whisper and the judge scaling to zero | Accepted |
 | [0004](0004-whisper-and-judge-requests-over-sqs.md) | Send Whisper and judge requests over SQS, with the audio inline and a reply queue per app task | Accepted (amended by [0020](0020-workers-always-on.md)) |
 | [0005](0005-external-services-behind-traits.md) | Reach speech-to-text, the LLM and the AWS services through traits | Accepted (amended by [0016](0016-question-reports-in-postgres.md), [0024](0024-standalone-desktop-build.md), [0035](0035-accounts-in-cognito.md)) |
@@ -55,7 +55,7 @@ the git history.
 | [0043](0043-judge-keeps-three-slots-slow-prefill-came-with-the-host.md) | The judge worker keeps 3 llama.cpp slots; the slow warm-up came with the host, not the 4th slot | Accepted (amended by [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md), [0049](0049-llm-explains-wrong-answers-after-the-game.md)) |
 | [0044](0044-judge-runs-ggml-neon-backend-on-every-graviton.md) | Experiment: the judge runs ggml's NEON CPU backend on every Graviton | Accepted |
 | [0045](0045-smoke-test-only-after-deploys-and-on-demand.md) | The smoke test runs only after deploys and on demand, without the hourly schedule | Accepted |
-| [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted |
+| [0046](0046-pronunciation-hints-in-the-question-text.md) | Pronunciation hints in the question text, hidden from players | Accepted (amended by [0056](0056-hints-substituted-by-the-backend-before-speech.md)) |
 | [0047](0047-question-ranking-by-all-players-answers.md) | Ranking of questions by the share of correct answers of all players | Accepted |
 | [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |
 | [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted (amended by [0050](0050-explain-jobs-limited-per-client.md)) |
@@ -65,3 +65,4 @@ the git history.
 | [0053](0053-buzzer-keys-that-dont-touch.md) | The buzzer keys don't touch: A D G J L, then 1 3 5 7 9, matched on the physical key | Accepted |
 | [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md) | Buzzers until someone has 3 right answers; the next player is chosen by voice, understood by the LLM | Accepted (amended by [0055](0055-each-switch-explained.md)) |
 | [0055](0055-each-switch-explained.md) | Each switch between buzzers and choosing is explained right away; a choice after a choice only after 10 s of silence | Accepted |
+| [0056](0056-hints-substituted-by-the-backend-before-speech.md) | Pronunciation hints are put in place of their words by the backend before speech | Accepted |
