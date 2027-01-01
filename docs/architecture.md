@@ -21,9 +21,11 @@ next; nothing of it is saved ([0051](adr/0051-multiplayer-buzzer-game-on-one-com
 touch: `A` `D` `G` `J` `L`, then `1` `3` `5` `7` `9` ([0053](adr/0053-buzzer-keys-that-dont-touch.md)). The chooser
 says who answers next (a name, a number, "siebie", "przeciwnik"); `/api/choose` transcribes it and the language model
 tells which player it names. The host says how to choose only after 10 s without a choice
-([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)). Whisper's hint holds the names, the players'
+([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)), except when choosing starts after a question
+won on the buzzers: then the rule is explained right away, and so is the way back to the buzzers after a chosen
+player's wrong answer ([0055](adr/0055-each-switch-explained.md)). Whisper's hint holds the names, the players'
 numbers and the fixed words of a choice, the screen shows what was heard, and the recording starts only after the
-game's own sound has ended ([0055](adr/0055-spoken-choices-heard-reliably.md)).
+game's own sound has ended ([0057](adr/0057-spoken-choices-heard-reliably.md)).
 
 | Part | Job |
 |---|---|
@@ -142,8 +144,10 @@ flowchart LR
    or after 5 s when it can't be played; "Zaczynamy" cuts it short. The first questions are synthesized meanwhile
    ([0052](adr/0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
 4. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
-   audio. A question may carry pronunciation hints (`Carmen /ˈkarmɛ̃n/`): the spoken form follows them, and the
-   screen shows the question without them ([0046](adr/0046-pronunciation-hints-in-the-question-text.md)). It never
+   audio. A question may carry pronunciation hints (`Carmen /Karmen/`): the app puts each hint in place of its word
+   before the speech rewrite and again before Piper, and the screen shows the question without them
+   ([0046](adr/0046-pronunciation-hints-in-the-question-text.md),
+   [0056](adr/0056-hints-substituted-by-the-backend-before-speech.md)). It never
    waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form is queued for the
    next time.
 5. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
@@ -175,7 +179,7 @@ The app and the workers log through `tracing`, one JSON object per line on test 
 elsewhere. Each `/api/answer`, `/api/judge`, `/api/choose` and `/api/tts` request gets an id that the app logs on every
 line about it and sends along in its SQS jobs, so the workers log it too. Every answer ends with one summary line
 (question, stage times, result, also on a missed deadline or an error), every spoken choice with one too (stage times,
-result, the chosen player; [0055](adr/0055-spoken-choices-heard-reliably.md)), and every worker job with one line (kind, slot,
+result, the chosen player; [0057](adr/0057-spoken-choices-heard-reliably.md)), and every worker job with one line (kind, slot,
 queue wait, run time, Ollama's token counts). Transcripts stay out of the logs. The same lines carry CloudWatch's
 embedded metric format, so a dashboard shows verdict and transcription times, queue waits, deadline misses and errors
 without extra calls from the app ([0027](adr/0027-structured-logging-and-request-tracing.md)).

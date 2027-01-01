@@ -1,7 +1,7 @@
 //! Choosing the next player by voice in the multiplayer game (`POST /api/choose`, ADR 0054): Whisper hears what the
 //! chooser said and the LLM tells which of the listed players it names, or that it is unclear. The app never reads the
 //! words itself (AGENTS.md); it only checks that the LLM's pick is one of the listed players. Whisper's hint holds the
-//! vocabulary of a choice, and each choice is logged in one line (ADR 0055).
+//! vocabulary of a choice, and each choice is logged in one line (ADR 0057).
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 

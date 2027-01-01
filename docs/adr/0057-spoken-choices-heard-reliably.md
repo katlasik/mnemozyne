@@ -1,4 +1,4 @@
-# 0055. Spoken choices: Whisper gets the vocabulary of a choice, each choice is logged, the players see what was heard
+# 0057. Spoken choices: Whisper gets the vocabulary of a choice, each choice is logged, the players see what was heard
 
 - Status: Accepted
 - Date: 2027-01-01

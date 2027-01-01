@@ -30,7 +30,7 @@ use tracing_subscriber::{
 
 /// The message of the one line per answer (`/api/answer`).
 pub const ANSWER_LINE: &str = "answer";
-/// The message of the one line per spoken choice (`/api/choose`, ADR 0055).
+/// The message of the one line per spoken choice (`/api/choose`, ADR 0057).
 pub const CHOICE_LINE: &str = "choice";
 /// The message of the one line per worker job.
 pub const JOB_LINE: &str = "job";

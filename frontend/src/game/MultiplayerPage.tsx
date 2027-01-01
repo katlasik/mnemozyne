@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { Header } from "../Header";
 import { LearnMore } from "../LearnMore";
 import { shownQuestion } from "../questionText";
+import { ChanceLeds } from "./ChanceLeds";
 import { playerForKey, ranking, type MultiplayerState } from "./multiplayer";
 import { MultiplayerGame, winnerNames, type PlayedQuestion } from "./multiplayerGame";
 import { MultiplayerSetup } from "./MultiplayerSetup";
@@ -147,7 +148,7 @@ export function TurnPrompt({ game, played }: { game: MultiplayerState; played: r
   }
 }
 
-/** What the server heard of the chooser's words, while they choose, so the players know what went wrong (ADR 0055). */
+/** What the server heard of the chooser's words, while they choose, so the players know what went wrong (ADR 0057). */
 export function HeardChoice({ game, heard }: { game: MultiplayerState; heard: string | null }) {
   const { t } = useTranslation();
   if (game.turn.kind !== "choosing" || heard === null) return null;
@@ -173,7 +174,7 @@ export function EndResults({ game, played }: { game: MultiplayerState; played: r
             <li key={player.key.code} className={`player-${i + 1}`}>
               <span className="name">{player.name}</span>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
-              <span className="chances muted">{t("game.multiplayer.chances", { count: player.chances })}</span>
+              <ChanceLeds chances={player.chances} />
             </li>
           );
         })}

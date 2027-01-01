@@ -3,6 +3,7 @@
 
 import { useTranslation } from "react-i18next";
 
+import { ChanceLeds } from "./ChanceLeds";
 import { tileView, type MultiplayerState } from "./multiplayer";
 
 export function PlayerTiles({ state, onPress }: { state: MultiplayerState; onPress: (player: number) => void }) {
@@ -30,7 +31,7 @@ export function PlayerTiles({ state, onPress }: { state: MultiplayerState; onPre
                 {view.pressable && <span className="press">{t("game.multiplayer.press")}</span>}
               </span>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
-              <span className="chances">{t("game.multiplayer.chances", { count: player.chances })}</span>
+              <ChanceLeds chances={player.chances} />
             </button>
           </li>
         );

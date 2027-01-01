@@ -250,7 +250,7 @@ export class Speech {
 
   /**
    * Resolves once what was played has left the speakers: playback ends in the audio context before the sound reaches
-   * them, so a recording started at once would hear the host's last words (ADR 0055).
+   * them, so a recording started at once would hear the host's last words (ADR 0057).
    */
   settled(): Promise<void> {
     return sleep(settleMs(this.ctx));
