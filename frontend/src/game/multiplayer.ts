@@ -1,6 +1,6 @@
-// The rules of the multiplayer buzzer game on one computer (ADR 0051, amended by 0054), as a pure state machine: `step` takes the
-// state and an event and returns the next state, without timers, audio or React. The game loop that reads the
-// questions, records the answers and asks the judge feeds it the events and shows its state.
+// The rules of the multiplayer buzzer game on one computer (ADR 0051, amended by 0054), as a pure state machine:
+// `step` takes the state and an event and returns the next state, without timers, audio or React. The game loop that
+// reads the questions, records the answers and asks the judge feeds it the events and shows its state.
 
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;

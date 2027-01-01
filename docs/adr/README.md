@@ -60,6 +60,7 @@ the git history.
 | [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |
 | [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted (amended by [0050](0050-explain-jobs-limited-per-client.md)) |
 | [0050](0050-explain-jobs-limited-per-client.md) | Each client may queue at most 40 new explain jobs in 10 minutes | Accepted |
-| [0051](0051-multiplayer-buzzer-game-on-one-computer.md) | A multiplayer buzzer game on one computer: buzzers, 3 chances, 10/20 points, the winner picks the next player | Accepted (amended by [0053](0053-buzzer-keys-that-dont-touch.md)) |
+| [0051](0051-multiplayer-buzzer-game-on-one-computer.md) | A multiplayer buzzer game on one computer: buzzers, 3 chances, 10/20 points, the winner picks the next player | Accepted (amended by [0053](0053-buzzer-keys-that-dont-touch.md), [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md)) |
 | [0052](0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md) | The rules are read aloud, and the start screen has the game's fixed lines prepared | Accepted |
 | [0053](0053-buzzer-keys-that-dont-touch.md) | The buzzer keys don't touch: A D G J L, then 1 3 5 7 9, matched on the physical key | Accepted |
+| [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md) | Buzzers until someone has 3 right answers; the next player is chosen by voice, understood by the LLM | Accepted |

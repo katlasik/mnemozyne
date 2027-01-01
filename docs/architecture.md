@@ -16,9 +16,12 @@ correct-answer sentence.
 A logged-in player can choose a practice round: 75% of its questions come from those they last answered wrong, the
 rest are random ([0048](adr/0048-practice-round-from-the-players-mistakes.md)).
 Several players at one computer can play a buzzer game: the first to press their key after the question is read
-answers, each player has 3 chances, and a right answer lets them choose who answers next; nothing of it is saved
-([0051](adr/0051-multiplayer-buzzer-game-on-one-computer.md)). The buzzer keys don't touch: `A` `D` `G` `J` `L`, then
-`1` `3` `5` `7` `9` ([0053](adr/0053-buzzer-keys-that-dont-touch.md)).
+answers, each player has 3 chances, and once a player has 3 right answers a right answer lets them choose who answers
+next; nothing of it is saved ([0051](adr/0051-multiplayer-buzzer-game-on-one-computer.md)). The buzzer keys don't
+touch: `A` `D` `G` `J` `L`, then `1` `3` `5` `7` `9` ([0053](adr/0053-buzzer-keys-that-dont-touch.md)). The chooser
+says who answers next (a name, a number, "siebie", "przeciwnik"); `/api/choose` transcribes it and the language model
+tells which player it names. The host says how to choose only after 10 s without a choice
+([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)).
 
 | Part | Job |
 |---|---|
@@ -167,12 +170,12 @@ flowchart LR
 ### Logs and metrics (being built, #85)
 
 The app and the workers log through `tracing`, one JSON object per line on test (`LOG_FORMAT=json`) and readable text
-elsewhere. Each `/api/answer`, `/api/judge` and `/api/tts` request gets an id that the app logs on every line about it
-and sends along in its SQS jobs, so the workers log it too. Every answer ends with one summary line (question, stage
-times, result, also on a missed deadline or an error) and every worker job with one line (kind, slot, queue wait, run
-time, Ollama's token counts). Transcripts stay out of the logs. The same lines carry CloudWatch's embedded metric
-format, so a dashboard shows verdict and transcription times, queue waits, deadline misses and errors without extra
-calls from the app ([0027](adr/0027-structured-logging-and-request-tracing.md)).
+elsewhere. Each `/api/answer`, `/api/judge`, `/api/choose` and `/api/tts` request gets an id that the app logs on every
+line about it and sends along in its SQS jobs, so the workers log it too. Every answer ends with one summary line
+(question, stage times, result, also on a missed deadline or an error) and every worker job with one line (kind, slot,
+queue wait, run time, Ollama's token counts). Transcripts stay out of the logs. The same lines carry CloudWatch's
+embedded metric format, so a dashboard shows verdict and transcription times, queue waits, deadline misses and errors
+without extra calls from the app ([0027](adr/0027-structured-logging-and-request-tracing.md)).
 
 ### Network
 
