@@ -43,7 +43,12 @@ describe("locales", () => {
   it("speak the spoken lines", () => {
     expect(speechT("gameOver", { score: 3, total: 40 })).toBe("Koniec gry. Twój wynik to 3 na 40.");
     expect(speechT("multiplayer.answers", { name: "Ala" })).toBe("Odpowiada: Ala.");
-    expect(speechT("multiplayer.choose", { name: "Ala" })).toBe("Ala, wybierz, kto odpowie na następne pytanie.");
+    expect(speechT("multiplayer.choose", { name: "Ala" })).toBe(
+      "Ala, powiedz, kto odpowie na następne pytanie: imię albo numer gracza. Możesz też wybrać siebie.",
+    );
+    expect(speechT("multiplayer.chooseOpponent", { name: "Ala" })).toMatch(/^Ala, powiedz, .* ty czy przeciwnik\./);
+    expect(speechT("multiplayer.unclear")).toBe("Nie rozumiem, kogo wybierasz. Powiedz jeszcze raz.");
+    expect(speechT("multiplayer.chosenOut", { name: "Bartek" })).toBe("Bartek już nie gra. Wybierz kogoś innego.");
     expect(speechT("multiplayer.tie", { names: "Ala, Bartek" })).toBe("Koniec gry. Remis. Wygrywają: Ala, Bartek.");
     expect(speechT("rules.questions", { count: 1 })).toBe("Runda ma 1 pytanie.");
     expect(speechT("rules.questions", { count: 30 })).toBe("Runda ma 30 pytań.");

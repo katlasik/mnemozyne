@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { speechT } from "../i18n";
-import type { AnswerResult, PublicQuestion } from "./api";
-import { AFTER_VERDICT_MS, type GameView } from "./engine";
-import { BUZZER_MS, START_CHANCES } from "./multiplayer";
-import { MultiplayerGame } from "./multiplayerGame";
+import type { AnswerResult, ChoicePlayer, ChoiceResult, PublicQuestion } from "./api";
+import { AFTER_VERDICT_MS, RECORD_TAIL_MS, type GameView } from "./engine";
+import { BUZZER_MS, newGame, RIGHT_TO_CHOOSE, START_CHANCES } from "./multiplayer";
+import { CHOICE_INSTRUCTION_MS, CHOICE_RECORD_MS, chooseInstruction, choicePlayers, MultiplayerGame } from "./multiplayerGame";
 
 // Fakes for the speech, the microphone and the server, so the loop runs without audio or network.
 const fake = vi.hoisted(() => ({
@@ -17,6 +17,11 @@ const fake = vi.hoisted(() => ({
   questions: [] as PublicQuestion[],
   submitAnswer: (() => Promise.reject(new Error("no verdict set"))) as () => Promise<AnswerResult>,
   fetchExpected: vi.fn<(id: string) => Promise<string>>(),
+  /** Ends the recording of a choice being listened to with speech; null while none is. Answers are heard at once. */
+  say: null as (() => void) | null,
+  /** The time each recording other than an answer was given. */
+  listened: [] as number[],
+  choosePlayer: vi.fn<(audio: Float32Array, chooser: number, players: readonly ChoicePlayer[]) => Promise<ChoiceResult>>(),
 }));
 
 vi.mock("./speech", () => ({
@@ -50,14 +55,29 @@ vi.mock("./speech", () => ({
   },
 }));
 
-vi.mock("./mic", () => ({
+vi.mock("./mic", async () => ({
   WHISPER_RATE: 16000,
+  // an empty recording is silence
+  heardSpeech: (samples: Float32Array) => samples.length > 0,
   Mic: class {
     open() {
       return Promise.resolve();
     }
-    record() {
-      return Promise.resolve(new Float32Array(1));
+    async record(ms: number, tailMs: number, abort: Promise<unknown>) {
+      const { ANSWER_MS } = await import("./engine");
+      if (ms === ANSWER_MS) return new Float32Array(1);
+      fake.listened.push(ms);
+      return new Promise<Float32Array>((resolve) => {
+        // silence until the time is up, or speech when the test says so
+        const timer = setTimeout(() => done(0), ms + tailMs);
+        const done = (samples: number) => {
+          clearTimeout(timer);
+          fake.say = null;
+          resolve(new Float32Array(samples));
+        };
+        fake.say = () => done(1);
+        void abort.then(() => done(0));
+      });
     }
     close() {
       fake.micClosed = true;
@@ -71,6 +91,8 @@ vi.mock("./api", async (importOriginal) => ({
   fetchReady: (ids: readonly string[]) => Promise.resolve({ ready: ids.length, percent: 100 }),
   submitAnswer: () => fake.submitAnswer(),
   fetchExpected: (id: string) => fake.fetchExpected(id),
+  choosePlayer: (audio: Float32Array, chooser: number, players: readonly ChoicePlayer[]) =>
+    fake.choosePlayer(audio, chooser, players),
   fetchExplanations: (asked: readonly unknown[]) => Promise.resolve(asked.map(() => null)),
 }));
 
@@ -85,6 +107,11 @@ const QUESTIONS: PublicQuestion[] = [
   { id: "q2", question: "Stolica Polski?" },
   { id: "q3", question: "Stolica Włoch?" },
 ];
+/** Enough questions for a player to reach RIGHT_TO_CHOOSE right answers and choose who answers the next one. */
+const MORE_QUESTIONS: PublicQuestion[] = Array.from({ length: RIGHT_TO_CHOOSE + 2 }, (_, i) => ({
+  id: `m${i}`,
+  question: `Pytanie ${i + 1}?`,
+}));
 const view: GameView = { level() {}, timerStart() {}, timerStop() {}, timerReset() {} };
 
 const verdict = (correct: boolean): AnswerResult => ({ transcript: "Lyon", correct, expected: "Paryż" });
@@ -114,6 +141,9 @@ describe("MultiplayerGame", () => {
     fake.speechStopped = false;
     fake.micClosed = false;
     fake.fetchExpected.mockReset();
+    fake.say = null;
+    fake.listened = [];
+    fake.choosePlayer.mockReset();
     game = new MultiplayerGame(view);
   });
 
@@ -177,7 +207,7 @@ describe("MultiplayerGame", () => {
     expect(game.getSnapshot().played[0].expected).toBe("");
   });
 
-  it("gives points for a right answer and lets the player choose who answers next", async () => {
+  it("gives points for a right answer and sends the next question to the buzzers while nobody has 3 right", async () => {
     fake.submitAnswer = () => Promise.resolve(verdict(true));
     await start();
     game.press(1);
@@ -187,15 +217,107 @@ describe("MultiplayerGame", () => {
     expect(game.getSnapshot().verdict).toEqual({ kind: "good" });
     await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
     await settle();
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
-    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.choose", { name: "Bartek" }));
-
-    fake.submitAnswer = () => new Promise(() => {});
-    game.press(2);
-    await settle();
     expect(game.getSnapshot().game!.question).toBe(1);
-    expect(fake.spoken.slice(-2)).toEqual([speechT("multiplayer.answers", { name: "Celina" }), "Stolica Polski?"]);
+    expect(fake.spoken.at(-1)).toBe("Stolica Polski?");
+    expect(turn()).toEqual({ kind: "buzzersOpen" });
+  });
+
+  /** Bartek wins RIGHT_TO_CHOOSE questions on the buzzers and starts choosing who answers the next one. */
+  async function untilBartekChooses() {
+    fake.submitAnswer = () => Promise.resolve(verdict(true));
+    await start(MORE_QUESTIONS);
+    for (let i = 0; i < RIGHT_TO_CHOOSE; i++) {
+      game.press(1);
+      await settle();
+      await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+      await settle();
+    }
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+  }
+
+  /** The chooser says something the language model takes for `result`. */
+  async function say(result: ChoiceResult) {
+    fake.choosePlayer.mockResolvedValueOnce(result);
+    fake.say!();
+    await settle();
+  }
+
+  it("listens for the choice at once, without telling the player to choose", async () => {
+    await untilBartekChooses();
+    expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Bartek" }));
+    expect(fake.listened).toEqual([CHOICE_INSTRUCTION_MS]);
+  });
+
+  it("gives the next question to the player the chooser named", async () => {
+    await untilBartekChooses();
+    fake.submitAnswer = () => new Promise(() => {});
+    await say({ transcript: "Celina", player: 3 });
+    const [, chooser, sent] = fake.choosePlayer.mock.calls[0];
+    expect(chooser).toBe(2);
+    expect(sent).toEqual([
+      { number: 1, name: "Ala", out: false },
+      { number: 2, name: "Bartek", out: false },
+      { number: 3, name: "Celina", out: false },
+    ]);
+    expect(game.getSnapshot().game!.question).toBe(RIGHT_TO_CHOOSE);
+    expect(fake.spoken.slice(-2)).toEqual([speechT("multiplayer.answers", { name: "Celina" }), "Pytanie 4?"]);
     expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false });
+  });
+
+  it("says how to choose only after 10 s without a choice, and listens on", async () => {
+    await untilBartekChooses();
+    await vi.advanceTimersByTimeAsync(CHOICE_INSTRUCTION_MS - 1);
+    expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Bartek" }));
+    await vi.advanceTimersByTimeAsync(RECORD_TAIL_MS + 1);
+    await settle();
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.choose", { name: "Bartek" }));
+    expect(fake.listened).toEqual([CHOICE_INSTRUCTION_MS, CHOICE_RECORD_MS]);
+    fake.submitAnswer = () => new Promise(() => {});
+    await say({ transcript: "na siebie", player: 2 });
+    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: true });
+  });
+
+  it("says when the choice is unclear and listens again", async () => {
+    await untilBartekChooses();
+    await say({ transcript: "hm", player: null });
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+    fake.submitAnswer = () => new Promise(() => {});
+    await say({ transcript: "Ala", player: 1 });
+    expect(turn()).toEqual({ kind: "answering", player: 0, selfChosen: false });
+  });
+
+  it("takes a failed request for an unclear choice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await untilBartekChooses();
+    fake.choosePlayer.mockRejectedValueOnce(new Error("LLM down"));
+    fake.say!();
+    await settle();
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+  });
+
+  it("says when the named player is out and listens again", async () => {
+    fake.submitAnswer = () => Promise.resolve(verdict(false));
+    await start(MORE_QUESTIONS.concat(MORE_QUESTIONS, MORE_QUESTIONS));
+    for (let i = 0; i < START_CHANCES; i++) {
+      game.press(0);
+      await settle();
+      await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+      await settle();
+    }
+    expect(players()[0].chances).toBe(0);
+    fake.submitAnswer = () => Promise.resolve(verdict(true));
+    for (let i = 0; i < RIGHT_TO_CHOOSE; i++) {
+      game.press(1);
+      await settle();
+      await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+      await settle();
+    }
+    await say({ transcript: "Ala", player: 1 });
+    expect(fake.choosePlayer.mock.calls[0][2][0]).toEqual({ number: 1, name: "Ala", out: true });
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chosenOut", { name: "Ala" }));
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
   });
 
   it("takes a chance for a wrong answer, says the correction and opens the buzzers for the next question", async () => {
@@ -278,5 +400,24 @@ describe("MultiplayerGame", () => {
     expect(fake.fetchExpected).not.toHaveBeenCalled();
     expect(turn()).toEqual({ kind: "buzzersOpen" });
     expect(game.getSnapshot().screen).toBe("game");
+  });
+});
+
+describe("choosing helpers", () => {
+  const game = newGame(NAMES, 10);
+
+  it("tell the chooser to name a player, or the opponent when two players are left", () => {
+    expect(chooseInstruction(game, 0)).toBe(speechT("multiplayer.choose", { name: "Ala" }));
+    const two = { ...game, players: game.players.map((p, i) => (i === 2 ? { ...p, chances: 0 } : p)) };
+    expect(chooseInstruction(two, 0)).toBe(speechT("multiplayer.chooseOpponent", { name: "Ala" }));
+  });
+
+  it("send every player with their number and whether they are out", () => {
+    const out = { ...game, players: game.players.map((p, i) => (i === 1 ? { ...p, chances: 0 } : p)) };
+    expect(choicePlayers(out)).toEqual([
+      { number: 1, name: "Ala", out: false },
+      { number: 2, name: "Bartek", out: true },
+      { number: 3, name: "Celina", out: false },
+    ]);
   });
 });

@@ -94,6 +94,19 @@ export class Mic {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** The samples per chunk the recorder worklet sends, by which `heardSpeech` measures. */
+const CHUNK_SAMPLES = 128;
+
+/** Whether a recording at `rate` holds at least MIN_SPEECH_MS of speech, by the same levels as the end detector. */
+export function heardSpeech(samples: Float32Array, rate = WHISPER_RATE): boolean {
+  let speechMs = 0;
+  for (let start = 0; start < samples.length; start += CHUNK_SAMPLES) {
+    const chunk = samples.subarray(start, start + CHUNK_SAMPLES);
+    if (rms(chunk) >= SPEECH_RMS) speechMs += (chunk.length / rate) * 1000;
+  }
+  return speechMs >= MIN_SPEECH_MS;
+}
+
 /** Feeds on (level, chunk duration) pairs; calls `onEnd` once after speech then enough silence. */
 export function speechEndDetector(onEnd: () => void): Vad {
   let speechMs = 0;
