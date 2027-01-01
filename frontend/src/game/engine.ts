@@ -237,7 +237,7 @@ export function rulesSpeech(questions: number, saved: boolean): string {
     speechT("rules.questions", { count: questions }),
     speechT("rules.answer", { count: ANSWER_MS / 1000 }),
     speechT("rules.sounds"),
-    speechT(saved ? "rules.saved" : "rules.notSaved"),
+    ...(saved ? [speechT("rules.saved")] : []),
   ].join(" ");
 }
 
@@ -276,8 +276,7 @@ export interface RuleItem {
     | "game.questionCount"
     | "game.rules.answerTime"
     | "game.rules.speakAfterQuestion"
-    | "game.rules.saved"
-    | "game.rules.notSaved";
+    | "game.rules.saved";
   values: Record<string, number>;
 }
 
@@ -287,7 +286,7 @@ export function rulesItems(questions: number, saved: boolean): RuleItem[] {
     { key: "game.questionCount", values: { count: questions } },
     { key: "game.rules.answerTime", values: { seconds: ANSWER_MS / 1000 } },
     { key: "game.rules.speakAfterQuestion", values: {} },
-    { key: saved ? "game.rules.saved" : "game.rules.notSaved", values: {} },
+    ...(saved ? [{ key: "game.rules.saved" as const, values: {} }] : []),
   ];
 }
 

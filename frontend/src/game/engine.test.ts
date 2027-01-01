@@ -27,12 +27,15 @@ import {
 } from "./engine";
 
 describe("rulesSpeech", () => {
-  it("says the question count, the answer time, the sounds and whether the game is saved", () => {
+  it("says the question count, the answer time, the sounds and, when the game is saved, that it is", () => {
     expect(rulesSpeech(10, true)).toBe(
       "Runda ma 10 pytań. Odpowiadaj na głos, kiedy przeczytam pytanie. Masz na to 3 sekundy. "
         + "Wesoły sygnał znaczy, że odpowiedź jest dobra, a klakson, że zła. Wynik zapiszę w Twoim profilu.",
     );
-    expect(rulesSpeech(22, false)).toMatch(/^Runda ma 22 pytania\. .* Gra bez logowania nie jest zapisywana\.$/);
+    expect(rulesSpeech(22, false)).toBe(
+      "Runda ma 22 pytania. Odpowiadaj na głos, kiedy przeczytam pytanie. Masz na to 3 sekundy. "
+        + "Wesoły sygnał znaczy, że odpowiedź jest dobra, a klakson, że zła.",
+    );
   });
 });
 
@@ -124,9 +127,9 @@ describe("rulesItems", () => {
     expect(texts(1, true)[0]).toBe("1 pytanie");
   });
 
-  it("says whether the game is saved", () => {
+  it("says that the game is saved only when it is", () => {
     expect(texts(10, true)[3]).toBe("Wynik zapisze się w Twoim profilu");
-    expect(texts(10, false)[3]).toBe("Gra bez logowania nie jest zapisywana");
+    expect(texts(10, false)).toHaveLength(3);
   });
 });
 
