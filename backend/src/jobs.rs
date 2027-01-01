@@ -702,6 +702,13 @@ mod tests {
     }
 
     #[test]
+    fn a_judge_job_with_a_purpose_this_worker_does_not_know_has_an_unknown_purpose() {
+        let newer = serde_json::json!({ "kind": "complete", "purpose": "from_the_future", "prompt": "p", "schema": {} });
+        let Task::Complete { purpose, .. } = serde_json::from_value(newer).unwrap() else { panic!("not a judge job") };
+        assert_eq!(purpose, Purpose::Unknown);
+    }
+
+    #[test]
     fn a_job_is_logged_with_the_kind_of_its_task() {
         assert_eq!(verdict_task().kind(), "verdict");
         assert_eq!(Task::Transcribe { audio: String::new(), hint: String::new() }.kind(), "transcribe");

@@ -1,0 +1,106 @@
+<instructions>
+Prowadzisz teleturniej dla kilku graczy. Gracz, który wybiera, odpowiedział dobrze i teraz mówi, kto odpowie na następne pytanie. Ustal, kogo wybrał.
+Wypowiedź pochodzi z rozpoznawania mowy, więc ignoruj literówki, brak polskich znaków, inną odmianę imienia i drobne przekręcenia słów.
+Lista graczy jest poniżej. Każdy gracz ma numer i imię. Gracz z state="chooser" to ten, który wybiera. Gracz z state="out" odpadł z gry, ale nadal można go wskazać: jeśli wypowiedź wskazuje takiego gracza, podaj jego numer.
+Gracza można wskazać na kilka sposobów:
+- imieniem: „Ania”, „wybieram Bartka”, „niech odpowie Kasia”;
+- numerem: „gracz numer trzy”, „numer 3”, „trójka”, „trzeci”, „trzy” — to gracz o tym numerze, nie trzeci z kolei na liście;
+- siebie: „wybieram siebie”, „na siebie”, „siebie”, „ja”, a także własne imię lub numer wybierającego — to gracz z state="chooser";
+- „przeciwnik”, „wybieram przeciwnika”, „mój rywal”, „ten drugi” — tylko gdy w grze zostało dokładnie dwóch graczy bez state="out": wtedy to ten z nich, który nie wybiera. Gdy w grze jest więcej graczy, takie słowa nie wskazują nikogo.
+Jeśli wypowiedź nie wskazuje jednoznacznie jednego gracza z listy, jest niezwiązana, pusta albo wskazuje kilku graczy naraz → unclear.
+</instructions>
+
+<json>
+Odpowiedz wyłącznie obiektem JSON z jednym polem "choice": numerem wybranego gracza jako tekst albo "unclear":
+{"choice": "3"}
+{"choice": "unclear"}
+</json>
+
+<examples>
+<example>
+<players>
+<player number="1" state="chooser">Ania</player>
+<player number="2" state="playing">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>wybieram Bartka</said>
+<reply>{"choice": "2"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="playing">Ania</player>
+<player number="2" state="chooser">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>gracz numer trzy</said>
+<reply>{"choice": "3"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="playing">Ania</player>
+<player number="2" state="chooser">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>jedynka</said>
+<reply>{"choice": "1"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="playing">Ania</player>
+<player number="2" state="chooser">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>na siebie</said>
+<reply>{"choice": "2"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="chooser">Ania</player>
+<player number="2" state="playing">Bartek</player>
+</players>
+<said>wybieram siebie</said>
+<reply>{"choice": "1"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="chooser">Ania</player>
+<player number="2" state="out">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>wybieram przeciwnika</said>
+<reply>{"choice": "3"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="chooser">Ania</player>
+<player number="2" state="playing">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>przeciwnik</said>
+<reply>{"choice": "unclear"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="chooser">Ania</player>
+<player number="2" state="out">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+<player number="4" state="playing">Tomek</player>
+</players>
+<said>Bartek</said>
+<reply>{"choice": "2"}</reply>
+</example>
+<example>
+<players>
+<player number="1" state="chooser">Ania</player>
+<player number="2" state="playing">Bartek</player>
+<player number="3" state="playing">Kasia</player>
+</players>
+<said>nie wiem, może ktoś</said>
+<reply>{"choice": "unclear"}</reply>
+</example>
+</examples>
+
+<players>
+{players}
+</players>
+<said>{said}</said>
