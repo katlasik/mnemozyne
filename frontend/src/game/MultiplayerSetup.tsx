@@ -1,4 +1,4 @@
-// "Gra dla wielu graczy": the players' names, each with their buzzer key, above the usual settings (ADR 0051).
+// "Gra dla wielu graczy": the players' names, each with their number and buzzer key, above the usual settings (ADR 0051).
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,6 +33,9 @@ export function MultiplayerSetup({
         <legend>{t("game.multiplayer.players")}</legend>
         {names.map((name, i) => (
           <div key={i} className={`player-name player-${i + 1}`}>
+            <span className="number" aria-hidden="true">
+              {i + 1}
+            </span>
             <kbd title={t("game.multiplayer.key")}>{BUZZER_KEYS[i].label}</kbd>
             <input
               value={name}

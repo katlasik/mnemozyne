@@ -13,9 +13,11 @@ describe("the player tiles", () => {
   const game = newGame(["Ala", "Bartek"], 10);
   const open = step(game, { kind: "readingDone" });
 
-  it("show each player's key, points and chances", () => {
+  it("show each player's number, key, points and chances", () => {
     render(<PlayerTiles state={game} onPress={() => {}} />);
     const ala = tile("Ala");
+    expect(ala.querySelector(".number")!.textContent).toBe("1");
+    expect(tile("Bartek").querySelector(".number")!.textContent).toBe("2");
     expect(ala.querySelector("kbd")!.textContent).toBe("A");
     expect(tile("Bartek").querySelector("kbd")!.textContent).toBe("D");
     expect(ala.textContent).toContain(i18n.t("game.multiplayer.points", { points: 0 }));

@@ -1,4 +1,4 @@
-// The players of the multiplayer game (ADR 0051): one tile each with their colour, name, buzzer key, points and
+// The players of the multiplayer game (ADR 0051): one tile each with their colour, number, name, buzzer key, points and
 // chances. Tapping a tile works as the player's buzzer, and as choosing them.
 
 import { useTranslation } from "react-i18next";
@@ -15,8 +15,9 @@ export function PlayerTiles({ state, onPress }: { state: MultiplayerState; onPre
         return (
           <li key={player.key.code}>
             <button type="button" className={look} disabled={!view.pressable} onClick={() => onPress(i)}>
-              <kbd>{player.key.label}</kbd>
+              <span className="number">{i + 1}</span>
               <span className="name">{player.name}</span>
+              <kbd>{player.key.label}</kbd>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
               <span className="chances">{t("game.multiplayer.chances", { count: player.chances })}</span>
             </button>
