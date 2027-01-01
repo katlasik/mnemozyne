@@ -130,6 +130,20 @@
         "nobody": "Nikt się nie zgłosił.",
         "nobodyAnswer": "Nikt się nie zgłosił. Poprawna odpowiedź: {{answer}}"
       },
+      "rules": {
+        "keys_one": "Każdy gracz ma swój klawisz (na kafelku) i {{count}} szansę (zieloną lampkę)",
+        "keys_few": "Każdy gracz ma swój klawisz (na kafelku) i {{count}} szanse (zielone lampki)",
+        "keys_many": "Każdy gracz ma swój klawisz (na kafelku) i {{count}} szans (zielonych lampek)",
+        "keys_other": "Każdy gracz ma swój klawisz (na kafelku) i {{count}} szansy (zielonej lampki)",
+        "buzzers": "Po pytaniu i sygnale odpowiada na głos ten, kto pierwszy naciśnie swój klawisz",
+        "points": "Dobra odpowiedź: {{points}} pkt; zła: tracisz szansę; bez szans odpadasz",
+        "choose_one": "Gdy ktoś ma {{count}} dobrą odpowiedź, kto odpowie dobrze, wybiera następnego: imię, numer, „na siebie” albo, gdy zostaje dwóch graczy, „przeciwnik”",
+        "choose_few": "Gdy ktoś ma {{count}} dobre odpowiedzi, kto odpowie dobrze, wybiera następnego: imię, numer, „na siebie” albo, gdy zostaje dwóch graczy, „przeciwnik”",
+        "choose_many": "Gdy ktoś ma {{count}} dobrych odpowiedzi, kto odpowie dobrze, wybiera następnego: imię, numer, „na siebie” albo, gdy zostaje dwóch graczy, „przeciwnik”",
+        "choose_other": "Gdy ktoś ma {{count}} dobrej odpowiedzi, kto odpowie dobrze, wybiera następnego: imię, numer, „na siebie” albo, gdy zostaje dwóch graczy, „przeciwnik”",
+        "self": "Wybierasz siebie i odpowiadasz dobrze: {{points}} pkt",
+        "end": "Gra kończy się, gdy zostaje jeden gracz albo kończą się pytania; wygrywa ten, kto ma najwięcej punktów"
+      },
       "heard": "Usłyszałem: „{{transcript}}”",
       "heardNothing": "Nic nie usłyszałem.",
       "end": {

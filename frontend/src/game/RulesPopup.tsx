@@ -1,19 +1,17 @@
 // The rules, shown over the game screen while they are read aloud before the first question (for RULES_MS when they
-// can't be). A click anywhere on it, any key (handled in GamePage) or "Zaczynamy" closes it early.
+// can't be), in the single-player and the multiplayer game. A click anywhere on it, any key (handled by the page) or
+// "Zaczynamy" closes it early.
 
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { rulesItems } from "./engine";
-
 export function RulesPopup({
-  questions,
-  saved,
+  items,
   countdown,
   onClose,
 }: {
-  questions: number;
-  saved: boolean;
+  /** The rules' bullet points, translated. */
+  items: readonly string[];
   /** ms until the popup closes by itself; null: not known yet (the reading hasn't started). */
   countdown: number | null;
   onClose: () => void;
@@ -37,8 +35,8 @@ export function RulesPopup({
       <div className="rules screen" role="dialog" aria-labelledby="rules-title">
         <h2 id="rules-title">{t("game.rules.title")}</h2>
         <ul>
-          {rulesItems(questions, saved).map((item) => (
-            <li key={item.key}>{t(item.key, item.values)}</li>
+          {items.map((item) => (
+            <li key={item}>{item}</li>
           ))}
         </ul>
         <div className="timer">
