@@ -53,7 +53,7 @@ describe("a buzzer press", () => {
 
 describe("the turn prompt", () => {
   it("asks the player who answered right to choose", () => {
-    const chooses = play(game, ...winBy(1));
+    const chooses = play(newGame(["Ala", "Bartek"], 5), ...winBy(1), ...winBy(1), ...winBy(1));
     render(<TurnPrompt game={chooses} played={[]} />);
     expect(screen.getByText(i18n.t("game.multiplayer.prompt.choosing", { name: "Bartek" }))).toBeTruthy();
   });

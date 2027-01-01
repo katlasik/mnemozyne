@@ -1,5 +1,5 @@
 // The players of the multiplayer game (ADR 0051): one tile each with their colour, number, name, buzzer key, points
-// and chances. Tapping a tile works as the player's buzzer, and as choosing them.
+// and chances. Tapping a tile works as the player's buzzer; the next player is chosen by voice (ADR 0054).
 
 import { useTranslation } from "react-i18next";
 
@@ -15,7 +15,7 @@ export function PlayerTiles({ state, onPress }: { state: MultiplayerState; onPre
           `player-tile player-${i + 1}`,
           view.lit && "lit",
           view.out && "out",
-          view.buzzer && "buzzer",
+          view.pressable && "buzzer",
           view.pressed && "pressed",
         ]
           .filter(Boolean)
@@ -27,7 +27,7 @@ export function PlayerTiles({ state, onPress }: { state: MultiplayerState; onPre
               <span className="name">{player.name}</span>
               <span className="key">
                 <kbd className="keycap">{player.key.label}</kbd>
-                {view.buzzer && <span className="press">{t("game.multiplayer.press")}</span>}
+                {view.pressable && <span className="press">{t("game.multiplayer.press")}</span>}
               </span>
               <span className="points">{t("game.multiplayer.points", { points: player.points })}</span>
               <span className="chances">{t("game.multiplayer.chances", { count: player.chances })}</span>

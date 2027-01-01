@@ -481,6 +481,10 @@ The `answer` is the reference answer given to the judge — players may phrase i
   never waits for the LLM: what isn't in the text cache is queued as a background job, so ask again for the rest.
   With `game` and a login, each explanation found is saved to that game (ADR 0049). `400` for more than 100 answers,
   `413` for a transcript over 500 characters
+- `POST /api/choose` — `{ "audio", "chooser", "players": [{ "number", "name", "out" }] }`, what a multiplayer chooser
+  said (mono f32 at 16 kHz, as for `/api/answer`) and every player of the game; returns `{ "transcript", "player" }`,
+  the number of the player the LLM heard named (out or not), or `null` when unclear (ADR 0054). `400` for players no
+  game has or a chooser who is out, `413` for a recording over 15 seconds, `503` when Whisper or the LLM fail
 - `POST /api/tts` — `{ "text" }`, returns WAV from Piper (`503` if Piper isn't running). It says the text's spoken
   form from the text cache, or the text as written when it isn't prepared yet (ADR 0022)
 - `POST /api/speech/prepare` — `{ "texts": [...] }`, queues the spoken forms of the texts not in the text cache yet,

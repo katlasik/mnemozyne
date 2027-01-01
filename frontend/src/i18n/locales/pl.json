@@ -126,7 +126,7 @@
         "reading": "Słuchajcie pytania…",
         "buzzersOpen": "Brzęczyki otwarte — kto pierwszy?",
         "answering": "Odpowiada: {{name}}",
-        "choosing": "{{name}}: wybierz, kto odpowie na następne pytanie (klawisz lub kafelek gracza)",
+        "choosing": "{{name}}: powiedz, kto odpowie na następne pytanie (imię lub numer gracza, albo „siebie”)",
         "nobody": "Nikt się nie zgłosił.",
         "nobodyAnswer": "Nikt się nie zgłosił. Poprawna odpowiedź: {{answer}}"
       },

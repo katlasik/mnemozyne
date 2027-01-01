@@ -3,7 +3,10 @@
   "gameOver": "Koniec gry. Twój wynik to {{score}} na {{total}}.",
   "multiplayer": {
     "answers": "Odpowiada: {{name}}.",
-    "choose": "{{name}}, wybierz, kto odpowie na następne pytanie.",
+    "choose": "{{name}}, powiedz, kto odpowie na następne pytanie: imię albo numer gracza. Możesz też wybrać siebie.",
+    "chooseOpponent": "{{name}}, powiedz, kto odpowie na następne pytanie: ty czy przeciwnik. Możesz też podać imię albo numer gracza.",
+    "unclear": "Nie rozumiem, kogo wybierasz. Powiedz jeszcze raz.",
+    "chosenOut": "{{name}} już nie gra. Wybierz kogoś innego.",
     "nobody": "Nikt się nie zgłosił.",
     "out": "{{name}} odpada z gry.",
     "winner": "Koniec gry. Wygrywa: {{name}}.",

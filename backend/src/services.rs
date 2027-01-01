@@ -32,8 +32,11 @@ pub enum Purpose {
     Check,
     /// Suggesting rephrasings of a question draft (questions page).
     Rephrase,
-    /// A job from a server that doesn't say.
+    /// Telling whom a multiplayer chooser named (ADR 0054).
+    Choice,
+    /// A job from a server that doesn't say, or names a purpose this one doesn't know yet.
     #[default]
+    #[serde(other)]
     Unknown,
 }
 
@@ -47,6 +50,7 @@ impl Purpose {
             Self::Tags => "tags",
             Self::Check => "check",
             Self::Rephrase => "rephrase",
+            Self::Choice => "choice",
             Self::Unknown => "llm",
         }
     }

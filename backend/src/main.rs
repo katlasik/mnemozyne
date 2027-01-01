@@ -2,6 +2,7 @@ mod accounts;
 mod admin;
 mod auth;
 mod cache;
+mod choice;
 #[cfg(feature = "aws")]
 mod cognito;
 mod config;
@@ -69,9 +70,9 @@ const MAX_REPORT_NOTE_CHARS: usize = 1000;
 /// Longest transcript or explanation accepted by /api/reports, in characters. Both come from the server, so this
 /// only stops forged requests.
 const MAX_REPORT_TEXT_CHARS: usize = 2000;
-/// Body limit of /api/reports. The recording travels as a JSON array of floats, up to ~25 bytes per sample, so
-/// MAX_AUDIO_SECS of it needs more than axum's default 2 MB.
-const MAX_REPORT_BYTES: usize = 8 * 1024 * 1024;
+/// Body limit of /api/reports and /api/choose. The recording travels as a JSON array of floats, up to ~25 bytes per
+/// sample, so MAX_AUDIO_SECS of it needs more than axum's default 2 MB.
+const MAX_AUDIO_JSON_BYTES: usize = 8 * 1024 * 1024;
 /// Asked of the model so the spoken explanation stays short (and well under MAX_TTS_CHARS).
 const MAX_EXPLANATION_CHARS: usize = 300;
 /// Reply limits in tokens, well above what a good reply needs: a model stuck repeating itself is cut off instead of
@@ -415,12 +416,13 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/tts", post(tts_handler).layer(middleware::from_fn(logging::with_request_id)))
         .route("/api/speech/prepare", post(prepare_speech_handler))
         .route("/api/explanations", post(explanations_handler))
-        .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)))
+        .route("/api/reports", post(report_handler).layer(DefaultBodyLimit::max(MAX_AUDIO_JSON_BYTES)))
         .merge(admin::router())
         .merge(auth::router())
         .merge(google::router())
         .merge(stats::router())
         .merge(ranking::router())
+        .merge(choice::router())
         // an unknown API path is a 404, not the app's index.html
         .route("/api/*rest", any(|| async { StatusCode::NOT_FOUND }));
     // on AWS CloudFront serves the frontend and every other path is a 404 (ADR 0011)

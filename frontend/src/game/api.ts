@@ -156,6 +156,39 @@ export async function submitAnswer(
   return res.json();
 }
 
+/** A player as `/api/choose` gets them: every player of the game, those who are out too. */
+export interface ChoicePlayer {
+  /** The number on the player's tile. */
+  number: number;
+  name: string;
+  out: boolean;
+}
+
+export interface ChoiceResult {
+  /** What the server heard. */
+  transcript: string;
+  /** The number of the player the chooser named, out or not; null when it was unclear. */
+  player: number | null;
+}
+
+/**
+ * Whom the multiplayer chooser named in `audio` (mono f32 PCM at 16 kHz): the server hears it and the language model
+ * tells which of `players` it names (ADR 0054).
+ */
+export async function choosePlayer(
+  audio: Float32Array<ArrayBuffer>,
+  chooser: number,
+  players: readonly ChoicePlayer[],
+): Promise<ChoiceResult> {
+  const res = await fetch("/api/choose", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ audio: Array.from(audio), chooser, players }),
+  });
+  if (!res.ok) throw new Error(`choose failed: ${res.status}`);
+  return res.json();
+}
+
 /** The correct answer to question `id`, for when nobody answered it: the judge is asked about an empty answer. */
 export async function fetchExpected(id: string): Promise<string> {
   const res = await fetch("/api/judge", {
