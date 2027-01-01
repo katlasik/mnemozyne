@@ -21,7 +21,15 @@ describe("the player tiles", () => {
     expect(ala.querySelector("kbd")!.textContent).toBe("A");
     expect(tile("Bartek").querySelector("kbd")!.textContent).toBe("D");
     expect(ala.textContent).toContain(i18n.t("game.multiplayer.points", { points: 0 }));
-    expect(ala.textContent).toContain(i18n.t("game.multiplayer.chances", { count: 3 }));
+  });
+
+  it("show the chances as one LED per starting chance, lit for each chance left", () => {
+    const players = game.players.map((p, i) => (i === 1 ? { ...p, chances: 2 } : p));
+    render(<PlayerTiles state={{ ...game, players }} onPress={() => {}} />);
+    const leds = (name: string) => [...tile(name).querySelectorAll(".led")].map((led) => led.classList.contains("on"));
+    expect(leds("Ala")).toEqual([true, true, true]);
+    expect(leds("Bartek")).toEqual([true, true, false]);
+    expect(screen.getByRole("img", { name: i18n.t("game.multiplayer.chances", { count: 2 }) })).toBeTruthy();
   });
 
   it("press a player's buzzer when tapped while the buzzers are open", () => {
@@ -64,6 +72,9 @@ describe("the player tiles", () => {
     expect(tile("Ala").className).toContain("out");
     expect(tile("Ala")).toHaveProperty("disabled", true);
     expect(tile("Bartek")).toHaveProperty("disabled", false);
+    expect(tile("Ala").querySelectorAll(".led.on")).toHaveLength(0);
+    expect(tile("Ala").querySelector(".chances")!.getAttribute("aria-label"))
+      .toBe(i18n.t("game.multiplayer.chances", { count: 0 }));
   });
 
   it("light the player who answers", () => {

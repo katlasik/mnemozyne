@@ -103,4 +103,13 @@ describe("the end results", () => {
     const ranked = screen.getAllByRole("listitem").slice(0, 2).map((li) => li.querySelector(".name")?.textContent);
     expect(ranked).toEqual(["Bartek", "Ala"]);
   });
+
+  it("show each player's chances left as lit LEDs on the end screen", () => {
+    const over = { ...game, players: game.players.map((p, i) => (i === 0 ? { ...p, chances: 1 } : p)) };
+    render(<EndResults game={over} played={[]} />);
+    const ala = screen.getByText("Ala").closest("li")!;
+    expect([...ala.querySelectorAll(".led")].map((led) => led.classList.contains("on"))).toEqual([true, false, false]);
+    expect(ala.querySelector(".chances")!.getAttribute("aria-label"))
+      .toBe(i18n.t("game.multiplayer.chances", { count: 1 }));
+  });
 });
