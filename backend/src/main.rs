@@ -99,9 +99,11 @@ const MAX_PREPARED_TEXTS: usize = 16;
 const SPEECH_JOBS_PER_CLIENT: usize = 32;
 const SPEECH_JOBS_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// A speech rewrite gets SPEAKABLE_TOKENS_PER_CHAR per character of its text (numbers grow into words, names are
-/// listed with their spelling) plus SPEAKABLE_BASE_TOKENS, up to SPEAKABLE_MAX_TOKENS.
+/// listed with their spelling) plus SPEAKABLE_BASE_TOKENS, up to SPEAKABLE_MAX_TOKENS. The base covers the JSON
+/// around the text, which Bielik spreads over indented lines (~25 tokens), and a name or two (~15–25 tokens each):
+/// at 64 short lines were often cut off.
 const SPEAKABLE_TOKENS_PER_CHAR: u32 = 3;
-const SPEAKABLE_BASE_TOKENS: u32 = 64;
+const SPEAKABLE_BASE_TOKENS: u32 = 128;
 const SPEAKABLE_MAX_TOKENS: u32 = 512;
 /// The questions page's suggestions (tags, checks, rephrasings), which are longer than anything in a game.
 pub const ADMIN_MAX_TOKENS: u32 = 1024;

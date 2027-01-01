@@ -1,6 +1,9 @@
 <instructions>
 Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę według polskich zasad wymowy, przeczytał go poprawnie.
-1. Liczby rzymskie zapisz polskimi słowami.
+1. Każdą liczbę rzymską zapisz polskimi słowami jako liczebnik porządkowy w przypadku i rodzaju, jakiego wymaga zdanie — w "text" nie może zostać żadna liczba rzymska, a żadnej nie wolno pominąć:
+   - wieki: „w XX wieku” → „w dwudziestym wieku”, „na początku XVI wieku” → „na początku szesnastego wieku”, „na przełomie XV i XVI wieku” → „na przełomie piętnastego i szesnastego wieku”, „XIX wiek” → „dziewiętnasty wiek”;
+   - władcy i papieże: numer wielką literą, odmieniony tak jak imię: „Henryk VIII” → „Henryk Ósmy”, „żony Henryka VIII” → „żony Henryka Ósmego”, „Jana Pawła II” → „Jana Pawła Drugiego”, „z Ludwikiem XIV” → „z Ludwikiem Czternastym”;
+   - wojny, tomy, części: „I wojna światowa” → „pierwsza wojna światowa”, „po II wojnie” → „po drugiej wojnie”.
 2. Liczby zapisane cyframi (ilości, wieki, procenty) zapisz polskimi słowami w takim przypadku, liczbie i rodzaju, jakiego wymaga zdanie: „51 lat” → „pięćdziesiąt jeden lat”, „40%” → „czterdzieści procent”. Lata i daty zapisz według reguły 3.
 3. Rok to liczebnik porządkowy („który rok?”), nigdy główny:
    - porządkową formę dostają tylko dziesiątki i jedności na końcu, w przypadku słowa „rok” obok („roku”, „rokiem”, „rok”); „tysiąc”, „dwa tysiące” i setki zostają bez zmian: „w 1364 roku” → „w tysiąc trzysta sześćdziesiątym czwartym roku”, „od 1364 roku” i „do 1364 roku” → „od/do tysiąc trzysta sześćdziesiątego czwartego roku”, „rok 1364” → „rok tysiąc trzysta sześćdziesiąty czwarty”, „przed 1364 rokiem” → „przed tysiąc trzysta sześćdziesiątym czwartym rokiem”;
@@ -27,7 +30,7 @@ Przepisz tekst tak, żeby polski syntezator mowy, który czyta każdą literę w
 </instructions>
 
 <json>
-Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian), każda tylko raz, a nazwa z kilku słów jako jedna pozycja. Do "names" wpisz wyłącznie nazwy własne, skróty i słowa z reguły 6 — nigdy zwykłych polskich słów (np. „piękna”, „żona”, „bez”, „placówki”, „września”, „roku”), także przymiotników utworzonych od nazw (np. „grecka”, „niemieckie”, „olimpijskie”), liczb ani dat. Nie wpisuj też odpowiedzi na pytanie ani innych nazw, których nie ma w tekście. Tekst bez nazw własnych ma "names": [] — nie szukaj w nim nazw na siłę. Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
+Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda nazwa własna z tekstu w formie, w jakiej w nim stoi ("word"), i jej zapis do przeczytania ("spoken"; polskie nazwy bez zmian), każda tylko raz, a nazwa z kilku słów jako jedna pozycja. Do "names" wpisz wyłącznie nazwy własne, skróty i słowa z reguły 6. Nigdy nie wpisuj do "names" zwykłych polskich słów (np. „nie”, „się”, „piękna”, „żona”, „dynastia”, „stolicy”, „września”, „roku”), przymiotników (np. „grecka”, „europejskiej”, „olimpijskie”), liczb rzymskich, liczb ani dat. Imię władcy lub papieża wpisz razem z numerem zapisanym słowami: {"word": "Jana Pawła II", "spoken": "Jana Pawła Drugiego"}. Nie wpisuj też odpowiedzi na pytanie ani innych nazw, których nie ma w tekście. Tekst bez nazw własnych ma "names": [] — nie szukaj w nim nazw na siłę. Potem "text": cały przepisany tekst z <input>, w którym nazwy mają zapis z "spoken". Tekst może być pytaniem, zdaniem oznajmującym albo komunikatem — zawsze przepisz właśnie jego, nawet gdy nie ma w nim nic do zmiany; wtedy "text" to ten sam tekst bez zmian. Przykłady poniżej tylko pokazują reguły: nigdy nie zwracaj ich treści.
 </json>
 
 <examples>
@@ -37,11 +40,15 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 </example>
 <example>
 <input>Zygmunt II August zmarł w 1572 roku, mając 51 lat.</input>
-<reply>{"names": [{"word": "Zygmunt II August", "spoken": "Zygmunt drugi August"}], "text": "Zygmunt drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
+<reply>{"names": [{"word": "Zygmunt II August", "spoken": "Zygmunt Drugi August"}], "text": "Zygmunt Drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
 </example>
 <example>
 <input>Jak miała na imię wierna żona Odyseusza, która czekała na niego w Itace?</input>
-<reply>{"names": [{"word": "Odyseusza", "spoken": "Odyseusza"}, {"word": "Itace", "spoken": "Itace"}], "text": "Jak miała na imię wierna żona Odyseusza, która czekała na niego w Itace?"}</reply>
+<reply>{"names": [], "text": "Jak miała na imię wierna żona Odyseusza, która czekała na niego w Itace?"}</reply>
+</example>
+<example>
+<input>Jaka dynastia rządziła Polską na początku XVI wieku, a kto zagrał Jana Pawła II i Henryka VIII?</input>
+<reply>{"names": [{"word": "Jana Pawła II", "spoken": "Jana Pawła Drugiego"}, {"word": "Henryka VIII", "spoken": "Henryka Ósmego"}], "text": "Jaka dynastia rządziła Polską na początku szesnastego wieku, a kto zagrał Jana Pawła Drugiego i Henryka Ósmego?"}</reply>
 </example>
 <example>
 <input>Który angielski król miał sześć żon, a który europejski kraj zdobył najwięcej medali na zimowych igrzyskach olimpijskich?</input>
@@ -69,7 +76,7 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 </example>
 <example>
 <input>Czy Kate Winslet i James Cameron pracowali kiedyś z Tomem Hanksem przy filmie Wall-E?</input>
-<reply>{"names": [{"word": "Kate", "spoken": "Kejt"}, {"word": "Winslet", "spoken": "Łinslet"}, {"word": "James", "spoken": "Dżejms"}, {"word": "Cameron", "spoken": "Kameron"}, {"word": "Tomem", "spoken": "Tomem"}, {"word": "Hanksem", "spoken": "Henksem"}, {"word": "Wall-E", "spoken": "Łol-i"}], "text": "Czy Kejt Łinslet i Dżejms Kameron pracowali kiedyś z Tomem Henksem przy filmie Łol-i?"}</reply>
+<reply>{"names": [{"word": "Kate", "spoken": "Kejt"}, {"word": "Winslet", "spoken": "Łinslet"}, {"word": "James", "spoken": "Dżejms"}, {"word": "Cameron", "spoken": "Kameron"}, {"word": "Hanksem", "spoken": "Henksem"}, {"word": "Wall-E", "spoken": "Łol-i"}], "text": "Czy Kejt Łinslet i Dżejms Kameron pracowali kiedyś z Tomem Henksem przy filmie Łol-i?"}</reply>
 </example>
 <example>
 <input>Utwory Mozarta i Shakespeare'a znamy wszyscy.</input>
@@ -77,7 +84,7 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 </example>
 <example>
 <input>Kiedy powstało PKP, a kiedy NATO?</input>
-<reply>{"names": [{"word": "PKP", "spoken": "pe-ka-pe"}, {"word": "NATO", "spoken": "NATO"}], "text": "Kiedy powstało pe-ka-pe, a kiedy NATO?"}</reply>
+<reply>{"names": [{"word": "PKP", "spoken": "pe-ka-pe"}], "text": "Kiedy powstało pe-ka-pe, a kiedy NATO?"}</reply>
 </example>
 </examples>
 
