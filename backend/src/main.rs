@@ -8,6 +8,7 @@ mod cognito;
 mod config;
 mod db;
 mod google;
+mod hints;
 #[cfg(feature = "aws")]
 mod dynamo;
 mod jobs;
@@ -876,6 +877,8 @@ async fn tts_handler(
             req.text.clone()
         }
     };
+    // the text said as written still carries its pronunciation hints (the rewrite never sees them, ADR 0056)
+    let text = hints::with_spoken_hints(&text);
     // one line per spoken text, to tell a bad rewrite from bad pronunciation
     tracing::info!("[tts] {:?} -> {:?}", req.text, text);
     let body = serde_json::json!({ "text": text, "voice": state.piper_voice });
@@ -1362,9 +1365,10 @@ fn judge_prompt(q: &Question, answer: &str) -> String {
 }
 
 /// Rewrites text into the words a speech synthesizer should say (numbers as words, foreign names in Polish
-/// spelling). Only for speech: what is shown on screen keeps the original text.
+/// spelling). Only for speech: what is shown on screen keeps the original text. Pronunciation hints are put in place
+/// of their words before the LLM sees the text (ADR 0056).
 fn speakable_prompt(text: &str) -> String {
-    fill_prompt(SPEAKABLE_PROMPT, &[("text", text)])
+    fill_prompt(SPEAKABLE_PROMPT, &[("text", &hints::with_spoken_hints(text))])
 }
 
 /// Puts the values in a prompt template's `{name}` slots.
@@ -1645,6 +1649,11 @@ mod tests {
     #[test]
     fn speakable_prompt_ends_with_the_text_unchanged() {
         assert!(speakable_prompt("Kto rządził w XVI wieku?").ends_with("<input>Kto rządził w XVI wieku?</input>\n"));
+    }
+
+    #[test]
+    fn speakable_prompt_gets_the_text_with_its_hints_in_place_of_their_words() {
+        assert!(speakable_prompt("Skąd jest Miami /Majami/?").ends_with("<input>Skąd jest Majami?</input>\n"));
     }
 
     #[test]

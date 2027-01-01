@@ -47,6 +47,14 @@ describe("locales", () => {
       "Ala, powiedz, kto odpowie na następne pytanie: imię albo numer gracza. Możesz też wybrać siebie.",
     );
     expect(speechT("multiplayer.chooseOpponent", { name: "Ala" })).toMatch(/^Ala, powiedz, .* ty czy przeciwnik\./);
+    expect(speechT("multiplayer.chooseSwitched", { name: "Ala" })).toBe(
+      "Teraz wybiera ten, kto odpowiedział dobrze. Ala, powiedz, kto odpowie na następne pytanie: imię albo numer " +
+        "gracza. Żeby wybrać siebie, powiedz: na siebie.",
+    );
+    expect(speechT("multiplayer.chooseSwitchedOpponent", { name: "Ala" })).toMatch(
+      /^Teraz wybiera ten, kto odpowiedział dobrze\. Ala, .* przeciwnik albo na siebie\./,
+    );
+    expect(speechT("multiplayer.buzzersAgain")).toMatch(/^Następne pytanie znowu jest dla wszystkich\./);
     expect(speechT("multiplayer.unclear")).toBe("Nie rozumiem, kogo wybierasz. Powiedz jeszcze raz.");
     expect(speechT("multiplayer.chosenOut", { name: "Bartek" })).toBe("Bartek już nie gra. Wybierz kogoś innego.");
     expect(speechT("multiplayer.tie", { names: "Ala, Bartek" })).toBe("Koniec gry. Remis. Wygrywają: Ala, Bartek.");
