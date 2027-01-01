@@ -60,10 +60,11 @@ the git history.
 | [0048](0048-practice-round-from-the-players-mistakes.md) | A practice round takes 75% of its questions from the player's mistakes | Accepted |
 | [0049](0049-llm-explains-wrong-answers-after-the-game.md) | The LLM explains each wrong answer after the game, with a Wikipedia search link | Accepted (amended by [0050](0050-explain-jobs-limited-per-client.md)) |
 | [0050](0050-explain-jobs-limited-per-client.md) | Each client may queue at most 40 new explain jobs in 10 minutes | Accepted |
-| [0051](0051-multiplayer-buzzer-game-on-one-computer.md) | A multiplayer buzzer game on one computer: buzzers, 3 chances, 10/20 points, the winner picks the next player | Accepted (amended by [0053](0053-buzzer-keys-that-dont-touch.md), [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md)) |
-| [0052](0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md) | The rules are read aloud, and the start screen has the game's fixed lines prepared | Accepted |
+| [0051](0051-multiplayer-buzzer-game-on-one-computer.md) | A multiplayer buzzer game on one computer: buzzers, 3 chances, 10/20 points, the winner picks the next player | Accepted (amended by [0053](0053-buzzer-keys-that-dont-touch.md), [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md), [0058](0058-multiplayer-rules-read-at-the-start.md)) |
+| [0052](0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md) | The rules are read aloud, and the start screen has the game's fixed lines prepared | Accepted (amended by [0058](0058-multiplayer-rules-read-at-the-start.md)) |
 | [0053](0053-buzzer-keys-that-dont-touch.md) | The buzzer keys don't touch: A D G J L, then 1 3 5 7 9, matched on the physical key | Accepted |
 | [0054](0054-buzzers-until-three-right-and-the-choice-spoken.md) | Buzzers until someone has 3 right answers; the next player is chosen by voice, understood by the LLM | Accepted (amended by [0055](0055-each-switch-explained.md), [0057](0057-spoken-choices-heard-reliably.md)) |
 | [0055](0055-each-switch-explained.md) | Each switch between buzzers and choosing is explained right away; a choice after a choice only after 10 s of silence | Accepted |
 | [0056](0056-hints-substituted-by-the-backend-before-speech.md) | Pronunciation hints are put in place of their words by the backend before speech | Accepted |
 | [0057](0057-spoken-choices-heard-reliably.md) | Spoken choices: Whisper gets the vocabulary of a choice, each choice is logged, the players see what was heard | Accepted |
+| [0058](0058-multiplayer-rules-read-at-the-start.md) | The multiplayer game starts with its rules read aloud in the rules popup, prepared from the setup screen | Accepted |
