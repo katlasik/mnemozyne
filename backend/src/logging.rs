@@ -1,8 +1,8 @@
 //! Logs through `tracing` (ADR 0027): readable text by default, one JSON object per line with `LOG_FORMAT=json` (test's
-//! ECS tasks), so CloudWatch Logs Insights can filter on fields. Each `/api/answer`, `/api/judge` and `/api/tts` request
-//! gets a request id: every line logged while it is handled carries it (`span.req` in JSON), and the jobs it sends
-//! take it along to the workers (`jobs::Job::req`). The `answer` and `job` lines also carry CloudWatch's embedded
-//! metric format (`_aws`), so CloudWatch makes metrics of their times without extra calls.
+//! ECS tasks), so CloudWatch Logs Insights can filter on fields. Each `/api/answer`, `/api/choose`, `/api/judge` and
+//! `/api/tts` request gets a request id: every line logged while it is handled carries it (`span.req` in JSON), and the
+//! jobs it sends take it along to the workers (`jobs::Job::req`). The `answer` and `job` lines also carry CloudWatch's
+//! embedded metric format (`_aws`), so CloudWatch makes metrics of their times without extra calls.
 
 use std::{
     fmt,
@@ -30,6 +30,8 @@ use tracing_subscriber::{
 
 /// The message of the one line per answer (`/api/answer`).
 pub const ANSWER_LINE: &str = "answer";
+/// The message of the one line per spoken choice (`/api/choose`, ADR 0057).
+pub const CHOICE_LINE: &str = "choice";
 /// The message of the one line per worker job.
 pub const JOB_LINE: &str = "job";
 /// The CloudWatch namespace of the metrics taken from the log lines.

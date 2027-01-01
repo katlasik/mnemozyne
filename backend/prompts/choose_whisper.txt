@@ -1,0 +1,1 @@
+{names}. Gracz numer {digits}: {words}. Wybieram gracza numer, na siebie, siebie, przeciwnik.

@@ -1,8 +1,9 @@
 //! Choosing the next player by voice in the multiplayer game (`POST /api/choose`, ADR 0054): Whisper hears what the
 //! chooser said and the LLM tells which of the listed players it names, or that it is unclear. The app never reads the
-//! words itself (AGENTS.md); it only checks that the LLM's pick is one of the listed players.
+//! words itself (AGENTS.md); it only checks that the LLM's pick is one of the listed players. Whisper's hint holds the
+//! vocabulary of a choice, and each choice is logged in one line (ADR 0057).
 
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -15,12 +16,15 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::{
-    fill_prompt, in_background_until, llm_json, logging, object_schema,
+    fill_prompt, in_background_until, llm_json,
+    logging::{self, rounded, secs, CHOICE_LINE},
+    object_schema,
     services::{Judge, Purpose},
     stt, AppState, ANSWER_DEADLINE, MAX_AUDIO_JSON_BYTES, MAX_AUDIO_SECS,
 };
 
 const CHOOSE_PROMPT: &str = include_str!("../prompts/choose.txt");
+const WHISPER_HINT: &str = include_str!("../prompts/choose_whisper.txt");
 /// The frontend's MIN_PLAYERS and MAX_PLAYERS (ADR 0051): players are numbered 1 to MAX_PLAYERS.
 const MIN_PLAYERS: usize = 2;
 const MAX_PLAYERS: usize = 10;
@@ -30,6 +34,19 @@ const MAX_NAME_CHARS: usize = 20;
 const UNCLEAR: &str = "unclear";
 /// A player's number, or "unclear".
 const CHOICE_MAX_TOKENS: u32 = 32;
+/// How player 1 to MAX_PLAYERS is said: the number, and the noun for it ("trzy", "trójka"), for Whisper's hint.
+const NUMBER_WORDS: [(&str, &str); MAX_PLAYERS] = [
+    ("jeden", "jedynka"),
+    ("dwa", "dwójka"),
+    ("trzy", "trójka"),
+    ("cztery", "czwórka"),
+    ("pięć", "piątka"),
+    ("sześć", "szóstka"),
+    ("siedem", "siódemka"),
+    ("osiem", "ósemka"),
+    ("dziewięć", "dziewiątka"),
+    ("dziesięć", "dziesiątka"),
+];
 
 pub fn router() -> Router<Arc<AppState>> {
     let choose = post(choose_handler)
@@ -79,28 +96,56 @@ async fn choose_handler(
 ) -> Result<Json<ChooseResponse>, StatusCode> {
     let deadline = Instant::now() + ANSWER_DEADLINE;
     check(&req)?;
+    let started = Instant::now();
+    let (audio_secs, rms) = (req.audio.len() as f64 / stt::SAMPLE_RATE as f64, stt::rms(&req.audio));
+    let (players, chooser) = (req.players.len(), req.chooser);
+    // one summary line per choice, on failure too; what the player said stays out of the logs (ADR 0027)
+    let summary = |transcribe: Option<Duration>, choose: Option<Duration>, result: &str, player: Option<u32>| {
+        tracing::info!(
+            players,
+            chooser,
+            audio = rounded(audio_secs, 1),
+            rms = rounded(f64::from(rms), 3),
+            transcribe = transcribe.map(secs),
+            choose = choose.map(secs),
+            total = secs(started.elapsed()),
+            result,
+            player,
+            "{CHOICE_LINE}"
+        )
+    };
     let transcript = match state.stt.transcribe(req.audio, whisper_hint(&req.players)).await {
         Ok(transcript) => transcript,
         Err(e) => {
             tracing::error!("transcription of a choice failed: {e:#}");
+            summary(None, None, "error", None);
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
     };
+    let transcribed = started.elapsed();
     if transcript.trim().is_empty() {
+        summary(Some(transcribed), None, "silence", None);
         return Ok(Json(ChooseResponse { transcript, player: None }));
     }
     let asked = {
-        let (state, players, chooser, said) = (state.clone(), req.players, req.chooser, transcript.clone());
+        let (state, players, said) = (state.clone(), req.players, transcript.clone());
         async move { ask_choice(state.judge.as_ref(), &players, chooser, &said).await }
     };
-    match in_background_until(deadline, asked).await {
-        Some(Ok(player)) => Ok(Json(ChooseResponse { transcript, player })),
+    let answered = in_background_until(deadline, asked).await;
+    let understood = started.elapsed() - transcribed;
+    match answered {
+        Some(Ok(player)) => {
+            summary(Some(transcribed), Some(understood), if player.is_some() { "chosen" } else { "unclear" }, player);
+            Ok(Json(ChooseResponse { transcript, player }))
+        }
         Some(Err(e)) => {
             tracing::error!("LLM unavailable for a choice: {e:#}");
+            summary(Some(transcribed), None, "error", None);
             Err(StatusCode::SERVICE_UNAVAILABLE)
         }
         None => {
             tracing::warn!("no choice within {ANSWER_DEADLINE:?} of the request");
+            summary(Some(transcribed), None, "deadline", None);
             Err(StatusCode::SERVICE_UNAVAILABLE)
         }
     }
@@ -120,9 +165,22 @@ fn check(req: &ChooseRequest) -> Result<(), StatusCode> {
     if valid { Ok(()) } else { Err(StatusCode::BAD_REQUEST) }
 }
 
-/// Whisper's initial prompt: the players' names, so it spells them as the players wrote them.
+/// Whisper's initial prompt: the words a choice is made of, so short ones like "trzy" aren't misheard. The players'
+/// names, spelled as the players wrote them, their numbers as digits, as numbers and as nouns ("3", "trzy",
+/// "trójka"), and the fixed words of `choose_whisper.txt`.
 fn whisper_hint(players: &[ChoicePlayer]) -> String {
-    players.iter().map(|p| p.name.trim()).collect::<Vec<_>>().join(", ")
+    let list = |items: Vec<String>| items.join(", ");
+    let words = players.iter().filter_map(|p| NUMBER_WORDS.get(p.number as usize - 1));
+    let (numbers, nouns): (Vec<_>, Vec<_>) = words.map(|(number, noun)| (number.to_string(), noun.to_string())).unzip();
+    fill_prompt(
+        WHISPER_HINT.trim_end(),
+        &[
+            ("digits", &list(players.iter().map(|p| p.number.to_string()).collect())),
+            ("words", &list([numbers, nouns].concat())),
+            // the names last, so no slot written in them is filled
+            ("names", &list(players.iter().map(|p| p.name.trim().to_string()).collect())),
+        ],
+    )
 }
 
 /// The number of the player `said` names, or `None` when the LLM finds it unclear.
@@ -262,7 +320,18 @@ mod tests {
     }
 
     #[test]
-    fn whisper_hears_the_names_as_written() {
-        assert_eq!(whisper_hint(&[player(1, " Ania ", false), player(2, "Bartek", true)]), "Ania, Bartek");
+    fn whisper_hears_the_names_as_written_and_the_numbers_of_the_players_in_the_game() {
+        assert_eq!(
+            whisper_hint(&[player(1, " Ania ", false), player(2, "Bartek", true), player(3, "{digits}", false)]),
+            "Ania, Bartek, {digits}. Gracz numer 1, 2, 3: jeden, dwa, trzy, jedynka, dwójka, trójka. \
+             Wybieram gracza numer, na siebie, siebie, przeciwnik."
+        );
+    }
+
+    #[test]
+    fn every_player_number_has_its_words() {
+        let players: Vec<_> = (1..=MAX_PLAYERS as u32).map(|n| player(n, "X", false)).collect();
+        let hint = whisper_hint(&players);
+        assert!(hint.contains("10: jeden,") && hint.contains("dziesięć, jedynka,") && hint.contains("dziesiątka."), "{hint}");
     }
 }

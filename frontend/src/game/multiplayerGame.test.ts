@@ -21,6 +21,8 @@ const fake = vi.hoisted(() => ({
   say: null as (() => void) | null,
   /** The time each recording other than an answer was given. */
   listened: [] as number[],
+  /** How long the fake speakers take to go quiet after a line. */
+  settleMs: 0,
   choosePlayer: vi.fn<(audio: Float32Array, chooser: number, players: readonly ChoicePlayer[]) => Promise<ChoiceResult>>(),
 }));
 
@@ -47,6 +49,9 @@ vi.mock("./speech", () => ({
     playBuzzersOpen() {
       fake.sounds.push("buzzers");
       return Promise.resolve();
+    }
+    settled() {
+      return fake.settleMs ? new Promise<void>((r) => setTimeout(r, fake.settleMs)) : Promise.resolve();
     }
     stop() {
       fake.speechStopped = true;
@@ -143,6 +148,7 @@ describe("MultiplayerGame", () => {
     fake.fetchExpected.mockReset();
     fake.say = null;
     fake.listened = [];
+    fake.settleMs = 0;
     fake.choosePlayer.mockReset();
     game = new MultiplayerGame(view);
   });
@@ -321,6 +327,56 @@ describe("MultiplayerGame", () => {
     fake.submitAnswer = () => new Promise(() => {});
     await say({ transcript: "Ala", player: 1 });
     expect(turn()).toEqual({ kind: "answering", player: 0, selfChosen: false, buzzed: false });
+  });
+
+  it("shows what was heard until the choice is made", async () => {
+    await untilBartekChooses();
+    expect(game.getSnapshot().heard).toBeNull();
+    await say({ transcript: "cze", player: null });
+    expect(game.getSnapshot().heard).toBe("cze");
+    fake.submitAnswer = () => new Promise(() => {});
+    await say({ transcript: "trzy", player: 3 });
+    expect(game.getSnapshot().heard).toBeNull();
+  });
+
+  it("listens for a switched-on choice only once the rule has left the speakers", async () => {
+    fake.settleMs = 300;
+    await untilBartekChooses();
+    expect(fake.listened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(fake.settleMs);
+    await settle();
+    expect(fake.listened).toEqual([CHOICE_RECORD_MS]);
+  });
+
+  it("listens for a choice after a choice only once the verdict's sound has left the speakers", async () => {
+    fake.settleMs = 300;
+    await untilBartekChooses();
+    await vi.advanceTimersByTimeAsync(fake.settleMs);
+    await settle();
+    fake.choosePlayer.mockResolvedValueOnce({ transcript: "Celina", player: 3 });
+    fake.say!();
+    await settle();
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(turn()).toEqual({ kind: "choosing", chooser: 2, switched: false });
+    const listened = fake.listened.length;
+    await vi.advanceTimersByTimeAsync(fake.settleMs - 1);
+    await settle();
+    expect(fake.listened.length).toBe(listened);
+    await vi.advanceTimersByTimeAsync(1);
+    await settle();
+    expect(fake.listened.slice(listened)).toEqual([CHOICE_INSTRUCTION_MS]);
+  });
+
+  it("listens again only once the host's line has left the speakers", async () => {
+    await untilBartekChooses();
+    fake.settleMs = 300;
+    await say({ transcript: "hm", player: null });
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
+    expect(fake.listened).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(fake.settleMs);
+    await settle();
+    expect(fake.listened).toHaveLength(2);
   });
 
   it("takes a failed request for an unclear choice", async () => {
