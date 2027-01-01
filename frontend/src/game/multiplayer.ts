@@ -1,4 +1,4 @@
-// The rules of the multiplayer buzzer game on one computer (ADR 0051, amended by 0054), as a pure state machine:
+// The rules of the multiplayer buzzer game on one computer (ADR 0051, amended by 0054 and 0055), as a pure state machine:
 // `step` takes the state and an event and returns the next state, without timers, audio or React. The game loop that
 // reads the questions, records the answers and asks the judge feeds it the events and shows its state.
 
@@ -51,8 +51,11 @@ export type Turn =
    * buzzers rather than being chosen.
    */
   | { kind: "answering"; player: number; selfChosen: boolean; buzzed: boolean }
-  /** `chooser` answered right and says who answers the next question. */
-  | { kind: "choosing"; chooser: number }
+  /**
+   * `chooser` answered right and says who answers the next question; `first` when choosing has just started, the first
+   * time in the game that a player reached RIGHT_TO_CHOOSE right answers, so the players don't know the rule yet.
+   */
+  | { kind: "choosing"; chooser: number; first: boolean }
   /**
    * After a wrong answer or when nobody pressed, the host says the correct answer; after an answer the judge couldn't
    * judge, that it failed. Then the next question.
@@ -169,7 +172,7 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
         const next = { ...state, players };
         if (isOver(next)) return { ...next, turn: { kind: "over" } };
         if (!choosingActive(next)) return { ...next, question: state.question + 1, turn: reading(null, false) };
-        return { ...next, turn: { kind: "choosing", chooser: turn.player } };
+        return { ...next, turn: { kind: "choosing", chooser: turn.player, first: !choosingActive(state) } };
       }
       const players = update(state.players, turn.player, (p) => ({ ...p, chances: p.chances - 1 }));
       return { ...state, players, turn: { kind: "revealing", reason: "wrong" } };

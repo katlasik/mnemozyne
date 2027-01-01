@@ -130,22 +130,22 @@ describe("step", () => {
     expect(step(play(newGame(NAMES, 10), ...winBy(1)), choose(2)).turn.kind).toBe("reading");
   });
 
-  it("lets the player who reaches 3 right answers choose who answers next", () => {
+  it("lets the player who reaches 3 right answers choose who answers next, the first choice of the game", () => {
     expect(choosing.players[1]).toMatchObject({ points: 3 * POINTS_RIGHT, right: 3 });
     expect(choosing.question).toBe(2);
-    expect(choosing.turn).toEqual({ kind: "choosing", chooser: 1 });
+    expect(choosing.turn).toEqual({ kind: "choosing", chooser: 1, first: true });
   });
 
   it("lets any player who answers right choose once someone has had 3 right answers", () => {
     const state = play(choosing, choose(2), readingDone, wrong, next, ...winBy(0));
     expect(state.players[0].right).toBe(1);
-    expect(state.turn).toEqual({ kind: "choosing", chooser: 0 });
+    expect(state.turn).toEqual({ kind: "choosing", chooser: 0, first: false });
   });
 
   it("keeps choosing on when the player with 3 right answers is out", () => {
     const state = play(choosing, choose(1), readingDone, wrong, next, ...missBy(1), ...missBy(1), ...winBy(2));
     expect(state.players[1].chances).toBe(0);
-    expect(state.turn).toEqual({ kind: "choosing", chooser: 2 });
+    expect(state.turn).toEqual({ kind: "choosing", chooser: 2, first: false });
   });
 
   it("gives the next question straight to the chosen player, without buzzers", () => {
@@ -160,7 +160,7 @@ describe("step", () => {
   it("gives the chosen player 10 points for a right answer, and they choose next", () => {
     const state = play(choosing, choose(2), readingDone, right);
     expect(state.players[2].points).toBe(POINTS_RIGHT);
-    expect(state.turn).toEqual({ kind: "choosing", chooser: 2 });
+    expect(state.turn).toEqual({ kind: "choosing", chooser: 2, first: false });
   });
 
   it("takes a chance from a chosen player who answers wrong, and the question after goes to the buzzers", () => {
@@ -174,7 +174,7 @@ describe("step", () => {
   it("gives 20 points to a player who chose themselves and answered right, and they choose again", () => {
     const state = play(choosing, choose(1), readingDone, right);
     expect(state.players[1]).toMatchObject({ points: 3 * POINTS_RIGHT + POINTS_SELF_CHOSEN, right: 4 });
-    expect(state.turn).toEqual({ kind: "choosing", chooser: 1 });
+    expect(state.turn).toEqual({ kind: "choosing", chooser: 1, first: false });
   });
 
   it("takes a chance from a player who chose themselves and answered wrong, and goes back to the buzzers", () => {
@@ -221,7 +221,7 @@ describe("step", () => {
     state = step(state, readingDone);
     expect(step(state, press(0))).toBe(state);
     state = play(state, press(1), right, ...winBy(1), ...winBy(1));
-    expect(state.turn).toEqual({ kind: "choosing", chooser: 1 });
+    expect(state.turn).toEqual({ kind: "choosing", chooser: 1, first: true });
     expect(step(state, choose(0))).toBe(state);
     expect(step(state, choose(2)).turn).toEqual({ kind: "reading", assigned: 2, selfChosen: false });
   });

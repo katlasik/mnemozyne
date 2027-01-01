@@ -232,7 +232,7 @@ describe("MultiplayerGame", () => {
       await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
       await settle();
     }
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
   }
 
   /** The chooser says something the language model takes for `result`. */
@@ -242,10 +242,28 @@ describe("MultiplayerGame", () => {
     await settle();
   }
 
-  it("listens for the choice at once, without telling the player to choose", async () => {
+  /** Bartek chooses Celina, who answers right and chooses who answers the next question: a later choice. */
+  async function untilCelinaChooses() {
     await untilBartekChooses();
-    expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Bartek" }));
-    expect(fake.listened).toEqual([CHOICE_INSTRUCTION_MS]);
+    await say({ transcript: "Celina", player: 3 });
+    await vi.advanceTimersByTimeAsync(AFTER_VERDICT_MS);
+    await settle();
+    expect(turn()).toEqual({ kind: "choosing", chooser: 2, first: false });
+  }
+
+  it("explains choosing right away the first time a player reaches 3 right answers, and listens after it", async () => {
+    await untilBartekChooses();
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chooseFirst", { name: "Bartek" }));
+    expect(fake.listened).toEqual([CHOICE_RECORD_MS]);
+  });
+
+  it("explains choosing only once: a later choice is listened for at once, without telling the player to choose", async () => {
+    await untilCelinaChooses();
+    const firstLine = speechT("multiplayer.chooseFirst", { name: "Bartek" });
+    expect(fake.spoken.filter((line) => line === firstLine)).toHaveLength(1);
+    expect(fake.spoken).not.toContain(speechT("multiplayer.chooseFirst", { name: "Celina" }));
+    expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Celina" }));
+    expect(fake.listened.at(-1)).toBe(CHOICE_INSTRUCTION_MS);
   });
 
   it("gives the next question to the player the chooser named", async () => {
@@ -264,24 +282,24 @@ describe("MultiplayerGame", () => {
     expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false, buzzed: false });
   });
 
-  it("says how to choose only after 10 s without a choice, and listens on", async () => {
-    await untilBartekChooses();
+  it("says how to choose a later time only after 10 s without a choice, and listens on", async () => {
+    await untilCelinaChooses();
     await vi.advanceTimersByTimeAsync(CHOICE_INSTRUCTION_MS - 1);
-    expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Bartek" }));
+    expect(fake.spoken).not.toContain(speechT("multiplayer.choose", { name: "Celina" }));
     await vi.advanceTimersByTimeAsync(RECORD_TAIL_MS + 1);
     await settle();
-    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.choose", { name: "Bartek" }));
-    expect(fake.listened).toEqual([CHOICE_INSTRUCTION_MS, CHOICE_RECORD_MS]);
+    expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.choose", { name: "Celina" }));
+    expect(fake.listened.slice(-2)).toEqual([CHOICE_INSTRUCTION_MS, CHOICE_RECORD_MS]);
     fake.submitAnswer = () => new Promise(() => {});
-    await say({ transcript: "na siebie", player: 2 });
-    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: true, buzzed: false });
+    await say({ transcript: "na siebie", player: 3 });
+    expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: true, buzzed: false });
   });
 
   it("says when the choice is unclear and listens again", async () => {
     await untilBartekChooses();
     await say({ transcript: "hm", player: null });
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
     fake.submitAnswer = () => new Promise(() => {});
     await say({ transcript: "Ala", player: 1 });
     expect(turn()).toEqual({ kind: "answering", player: 0, selfChosen: false, buzzed: false });
@@ -294,7 +312,7 @@ describe("MultiplayerGame", () => {
     fake.say!();
     await settle();
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
   });
 
   it("says when the named player is out and listens again", async () => {
@@ -317,7 +335,7 @@ describe("MultiplayerGame", () => {
     await say({ transcript: "Ala", player: 1 });
     expect(fake.choosePlayer.mock.calls[0][2][0]).toEqual({ number: 1, name: "Ala", out: true });
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.chosenOut", { name: "Ala" }));
-    expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
+    expect(turn()).toEqual({ kind: "choosing", chooser: 1, first: true });
   });
 
   it("takes a chance for a wrong answer, says the correction and opens the buzzers for the next question", async () => {
@@ -407,9 +425,15 @@ describe("choosing helpers", () => {
   const game = newGame(NAMES, 10);
 
   it("tell the chooser to name a player, or the opponent when two players are left", () => {
-    expect(chooseInstruction(game, 0)).toBe(speechT("multiplayer.choose", { name: "Ala" }));
+    expect(chooseInstruction(game, 0, false)).toBe(speechT("multiplayer.choose", { name: "Ala" }));
     const two = { ...game, players: game.players.map((p, i) => (i === 2 ? { ...p, chances: 0 } : p)) };
-    expect(chooseInstruction(two, 0)).toBe(speechT("multiplayer.chooseOpponent", { name: "Ala" }));
+    expect(chooseInstruction(two, 0, false)).toBe(speechT("multiplayer.chooseOpponent", { name: "Ala" }));
+  });
+
+  it("say the rule as well the first time", () => {
+    expect(chooseInstruction(game, 0, true)).toBe(speechT("multiplayer.chooseFirst", { name: "Ala" }));
+    const two = { ...game, players: game.players.map((p, i) => (i === 2 ? { ...p, chances: 0 } : p)) };
+    expect(chooseInstruction(two, 0, true)).toBe(speechT("multiplayer.chooseFirstOpponent", { name: "Ala" }));
   });
 
   it("send every player with their number and whether they are out", () => {
