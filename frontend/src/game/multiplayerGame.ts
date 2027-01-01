@@ -294,12 +294,15 @@ export class MultiplayerGame {
   }
 
   /**
-   * The chooser says who answers the next question (ADR 0054). The microphone listens at once; the host says how to
-   * choose only after CHOICE_INSTRUCTION_MS without a choice, and listens on. A choice the language model finds
+   * The chooser says who answers the next question (ADR 0054). The microphone listens as soon as the verdict's sound or
+   * the host's last line has left the speakers; the host says how to choose only after CHOICE_INSTRUCTION_MS without a
+   * choice, and listens on. A choice the language model finds
    * unclear, or of a player who is out, is answered with a short line, and the host listens again once the line has
    * left the speakers. The screen shows what was heard until the choice is made (ADR 0055).
    */
   private async listenForChoice(speech: Speech, chooser: number) {
+    await speech.settled();
+    if (this.stopped) return;
     const instructAt = Date.now() + CHOICE_INSTRUCTION_MS;
     let instructed = false;
     while (!this.stopped) {

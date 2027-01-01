@@ -303,9 +303,18 @@ describe("MultiplayerGame", () => {
     expect(game.getSnapshot().heard).toBeNull();
   });
 
-  it("listens again only once the host's line has left the speakers", async () => {
+  it("listens for the choice only once the verdict's sound has left the speakers", async () => {
     fake.settleMs = 300;
     await untilBartekChooses();
+    expect(fake.listened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(fake.settleMs);
+    await settle();
+    expect(fake.listened).toEqual([CHOICE_INSTRUCTION_MS]);
+  });
+
+  it("listens again only once the host's line has left the speakers", async () => {
+    await untilBartekChooses();
+    fake.settleMs = 300;
     await say({ transcript: "hm", player: null });
     expect(fake.spoken.at(-1)).toBe(speechT("multiplayer.unclear"));
     expect(fake.listened).toHaveLength(1);
