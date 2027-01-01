@@ -39,8 +39,11 @@ export type Turn =
   | { kind: "reading"; assigned: number | null; selfChosen: boolean }
   /** The reading has ended and the first player to press gets the question. */
   | { kind: "buzzersOpen" }
-  /** `player` answers the question; `selfChosen` when they chose it for themselves. */
-  | { kind: "answering"; player: number; selfChosen: boolean }
+  /**
+   * `player` answers the question; `selfChosen` when they chose it for themselves, `buzzed` when they won it on the
+   * buzzers rather than being chosen.
+   */
+  | { kind: "answering"; player: number; selfChosen: boolean; buzzed: boolean }
   /** `chooser` answered right and chooses who answers the next question. */
   | { kind: "choosing"; chooser: number }
   /**
@@ -109,6 +112,10 @@ export interface TileView {
   out: boolean;
   /** Pressing the player's key or tile does something now: a buzzer press or choosing them. */
   pressable: boolean;
+  /** The buzzers are open and the player can press theirs. */
+  buzzer: boolean;
+  /** The player won the question by pressing their buzzer, so their key shows pushed down. */
+  pressed: boolean;
 }
 
 export function tileView(state: MultiplayerState, player: number): TileView {
@@ -116,8 +123,10 @@ export function tileView(state: MultiplayerState, player: number): TileView {
   const lit =
     (turn.kind === "answering" && turn.player === player) || (turn.kind === "choosing" && turn.chooser === player);
   const active = isActive(state, player);
-  const pressable = active && (turn.kind === "buzzersOpen" || turn.kind === "choosing");
-  return { lit, out: !active, pressable };
+  const buzzer = active && turn.kind === "buzzersOpen";
+  const pressable = buzzer || (active && turn.kind === "choosing");
+  const pressed = turn.kind === "answering" && turn.buzzed && turn.player === player;
+  return { lit, out: !active, pressable, buzzer, pressed };
 }
 
 /** The next state after `event`; an event that doesn't fit the current turn changes nothing. */
@@ -127,10 +136,13 @@ export function step(state: MultiplayerState, event: MultiplayerEvent): Multipla
     case "readingDone":
       if (turn.kind !== "reading") return state;
       if (turn.assigned === null) return { ...state, turn: { kind: "buzzersOpen" } };
-      return { ...state, turn: { kind: "answering", player: turn.assigned, selfChosen: turn.selfChosen } };
+      return {
+        ...state,
+        turn: { kind: "answering", player: turn.assigned, selfChosen: turn.selfChosen, buzzed: false },
+      };
     case "press":
       if (turn.kind !== "buzzersOpen" || !isActive(state, event.player)) return state;
-      return { ...state, turn: { kind: "answering", player: event.player, selfChosen: false } };
+      return { ...state, turn: { kind: "answering", player: event.player, selfChosen: false, buzzed: true } };
     case "timeout":
       if (turn.kind !== "buzzersOpen") return state;
       return { ...state, turn: { kind: "revealing", reason: "nobody" } };

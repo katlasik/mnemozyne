@@ -104,7 +104,7 @@ describe("step", () => {
 
   it("gives the question to the first player to press and ignores the later presses", () => {
     const state = play(newGame(NAMES, 10), readingDone, press(1), press(0));
-    expect(state.turn).toEqual({ kind: "answering", player: 1, selfChosen: false });
+    expect(state.turn).toEqual({ kind: "answering", player: 1, selfChosen: false, buzzed: true });
   });
 
   it("gives 10 points for a right answer and lets the player choose who answers next", () => {
@@ -119,7 +119,7 @@ describe("step", () => {
     expect(state.turn).toEqual({ kind: "reading", assigned: 2, selfChosen: false });
     expect(step(state, press(0))).toBe(state);
     state = step(state, readingDone);
-    expect(state.turn).toEqual({ kind: "answering", player: 2, selfChosen: false });
+    expect(state.turn).toEqual({ kind: "answering", player: 2, selfChosen: false, buzzed: false });
   });
 
   it("gives the chosen player 10 points for a right answer, and they choose next", () => {
@@ -241,25 +241,30 @@ describe("tileView", () => {
   const game = newGame(NAMES, 10);
 
   it("lets nobody press while the question is read", () => {
-    expect(tileView(game, 0)).toEqual({ lit: false, out: false, pressable: false });
+    expect(tileView(game, 0)).toEqual({ lit: false, out: false, pressable: false, buzzer: false, pressed: false });
   });
 
   it("lets every player who is in press once the buzzers open", () => {
     const open = play({ ...game, players: withChances(game.players, 2, 0) }, readingDone);
-    expect(tileView(open, 0)).toEqual({ lit: false, out: false, pressable: true });
-    expect(tileView(open, 2)).toEqual({ lit: false, out: true, pressable: false });
+    expect(tileView(open, 0)).toEqual({ lit: false, out: false, pressable: true, buzzer: true, pressed: false });
+    expect(tileView(open, 2)).toEqual({ lit: false, out: true, pressable: false, buzzer: false, pressed: false });
   });
 
-  it("lights the player who answers", () => {
+  it("lights the player who answers and shows their key pushed down", () => {
     const answering = play(game, readingDone, press(1));
-    expect(tileView(answering, 1)).toEqual({ lit: true, out: false, pressable: false });
-    expect(tileView(answering, 0).lit).toBe(false);
+    expect(tileView(answering, 1)).toEqual({ lit: true, out: false, pressable: false, buzzer: false, pressed: true });
+    expect(tileView(answering, 0)).toEqual({ lit: false, out: false, pressable: false, buzzer: false, pressed: false });
+  });
+
+  it("doesn't show the key of a chosen player pushed down, as they didn't press it", () => {
+    const answering = play(game, readingDone, press(1), right, choose(2), readingDone);
+    expect(tileView(answering, 2)).toMatchObject({ lit: true, pressed: false });
   });
 
   it("lights the chooser and lets every player who is in be chosen", () => {
     const choosing = play(game, readingDone, press(1), right);
-    expect(tileView(choosing, 1)).toEqual({ lit: true, out: false, pressable: true });
-    expect(tileView(choosing, 0)).toEqual({ lit: false, out: false, pressable: true });
+    expect(tileView(choosing, 1)).toEqual({ lit: true, out: false, pressable: true, buzzer: false, pressed: false });
+    expect(tileView(choosing, 0)).toEqual({ lit: false, out: false, pressable: true, buzzer: false, pressed: false });
   });
 });
 

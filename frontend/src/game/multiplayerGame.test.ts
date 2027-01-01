@@ -136,7 +136,7 @@ describe("MultiplayerGame", () => {
     game.press(1);
     game.press(0);
     await settle();
-    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: false });
+    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: false, buzzed: true });
     expect(fake.spoken).toContain(speechT("multiplayer.answers", { name: "Bartek" }));
     expect(fake.spoken).not.toContain(speechT("multiplayer.answers", { name: "Ala" }));
     expect(game.getSnapshot().status).toBe("checking");
@@ -195,7 +195,7 @@ describe("MultiplayerGame", () => {
     await settle();
     expect(game.getSnapshot().game!.question).toBe(1);
     expect(fake.spoken.slice(-2)).toEqual([speechT("multiplayer.answers", { name: "Celina" }), "Stolica Polski?"]);
-    expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false });
+    expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false, buzzed: false });
   });
 
   it("takes a chance for a wrong answer, says the correction and opens the buzzers for the next question", async () => {
