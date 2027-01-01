@@ -850,8 +850,9 @@ async fn find_question(state: &AppState, id: &str) -> Result<Question, StatusCod
 /// Whisper's initial prompt: the question and the reference answer last. Whisper strongly
 /// prefers spellings it has just "seen", which is what fixes misheard country/person names.
 /// whisper.cpp truncates long prompts from the front, so the answer at the end is never cut off.
+/// The answer goes without its pronunciation hints, so its written form is the spelling Whisper sees (ADR 0058).
 fn whisper_prompt(q: &Question) -> String {
-    format!("{} {}", q.question, q.answer)
+    format!("{} {}", q.question, hints::without_hints(&q.answer))
 }
 
 /// Speech for `text` as WAV, synthesized by the local Piper server. 503 when Piper is not running
@@ -1358,8 +1359,10 @@ fn explain_prompt(q: &Question, answer: &str) -> String {
     fill_prompt(EXPLAIN_PROMPT, &[("max_chars", &max_chars), question, correct, ("player_answer", answer)])
 }
 
+/// The reference answer goes without its pronunciation hints: the judge compares written forms (ADR 0058).
 fn judge_prompt(q: &Question, answer: &str) -> String {
-    fill_prompt(JUDGE_PROMPT, &[("question", &q.question), ("answer", &q.answer), ("player_answer", answer)])
+    let correct = hints::without_hints(&q.answer);
+    fill_prompt(JUDGE_PROMPT, &[("question", &q.question), ("answer", &correct), ("player_answer", answer)])
 }
 
 /// Rewrites text into the words a speech synthesizer should say (numbers as words, foreign names in Polish
@@ -1944,6 +1947,14 @@ mod tests {
     fn whisper_prompt_ends_with_the_answer() {
         let q = Question { id: "x".into(), question: "Ile to dwa plus dwa?".into(), answer: "cztery".into() };
         assert_eq!(whisper_prompt(&q), "Ile to dwa plus dwa? cztery");
+    }
+
+    #[test]
+    fn the_judge_and_whisper_get_the_answer_without_its_hints() {
+        let (question, answer) = ("Kto zilustrował „Ferdydurke”?".to_string(), "Bruno Schulz /Szulc/".to_string());
+        let q = Question { id: "x".into(), question, answer };
+        assert_eq!(whisper_prompt(&q), "Kto zilustrował „Ferdydurke”? Bruno Schulz");
+        assert!(judge_prompt(&q, "Schulz").contains("<correct_answer>Bruno Schulz</correct_answer>"));
     }
 
     #[test]
