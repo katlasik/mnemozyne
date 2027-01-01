@@ -31,6 +31,13 @@ describe("the multiplayer setup", () => {
     expect(screen.getByText(PLAY)).toHaveProperty("disabled", false);
   });
 
+  it("numbers the players in the order they were entered", () => {
+    const { container } = render(<MultiplayerSetup disabled={false} onPlay={() => {}} onCancel={() => {}} />);
+    fireEvent.click(screen.getByText(ADD));
+    const numbers = [...container.querySelectorAll(".player-name .number")].map((n) => n.textContent);
+    expect(numbers).toEqual(["1", "2", "3"]);
+  });
+
   it("shows each player's buzzer key, in upper case, home row first", () => {
     const { container } = render(<MultiplayerSetup disabled={false} onPlay={() => {}} onCancel={() => {}} />);
     for (let i = 2; i < MAX_PLAYERS; i++) fireEvent.click(screen.getByText(ADD));

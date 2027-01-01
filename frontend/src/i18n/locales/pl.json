@@ -106,6 +106,7 @@
       "players": "Gracze",
       "name": "Imię gracza {{number}}",
       "key": "Klawisz gracza",
+      "press": "naciśnij",
       "remove": "Usuń gracza {{number}}",
       "add": "Dodaj gracza",
       "errors": {
@@ -168,7 +169,6 @@
       "answerTime": "Na odpowiedź masz {{seconds}} s",
       "speakAfterQuestion": "Odpowiadaj na głos po przeczytaniu pytania",
       "saved": "Wynik zapisze się w Twoim profilu",
-      "notSaved": "Gra bez logowania nie jest zapisywana",
       "start": "Zaczynamy"
     },
     "dots": {

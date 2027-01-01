@@ -22,7 +22,6 @@
     "answer_many": "Odpowiadaj na głos, kiedy przeczytam pytanie. Masz na to {{count}} sekund.",
     "answer_other": "Odpowiadaj na głos, kiedy przeczytam pytanie. Masz na to {{count}} sekundy.",
     "sounds": "Wesoły sygnał znaczy, że odpowiedź jest dobra, a klakson, że zła.",
-    "saved": "Wynik zapiszę w Twoim profilu.",
-    "notSaved": "Gra bez logowania nie jest zapisywana."
+    "saved": "Wynik zapiszę w Twoim profilu."
   }
 }

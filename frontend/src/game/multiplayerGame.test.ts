@@ -166,7 +166,7 @@ describe("MultiplayerGame", () => {
     game.press(1);
     game.press(0);
     await settle();
-    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: false });
+    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: false, buzzed: true });
     expect(fake.spoken).toContain(speechT("multiplayer.answers", { name: "Bartek" }));
     expect(fake.spoken).not.toContain(speechT("multiplayer.answers", { name: "Ala" }));
     expect(game.getSnapshot().status).toBe("checking");
@@ -261,7 +261,7 @@ describe("MultiplayerGame", () => {
     ]);
     expect(game.getSnapshot().game!.question).toBe(RIGHT_TO_CHOOSE);
     expect(fake.spoken.slice(-2)).toEqual([speechT("multiplayer.answers", { name: "Celina" }), "Pytanie 4?"]);
-    expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false });
+    expect(turn()).toEqual({ kind: "answering", player: 2, selfChosen: false, buzzed: false });
   });
 
   it("says how to choose only after 10 s without a choice, and listens on", async () => {
@@ -274,7 +274,7 @@ describe("MultiplayerGame", () => {
     expect(fake.listened).toEqual([CHOICE_INSTRUCTION_MS, CHOICE_RECORD_MS]);
     fake.submitAnswer = () => new Promise(() => {});
     await say({ transcript: "na siebie", player: 2 });
-    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: true });
+    expect(turn()).toEqual({ kind: "answering", player: 1, selfChosen: true, buzzed: false });
   });
 
   it("says when the choice is unclear and listens again", async () => {
@@ -284,7 +284,7 @@ describe("MultiplayerGame", () => {
     expect(turn()).toEqual({ kind: "choosing", chooser: 1 });
     fake.submitAnswer = () => new Promise(() => {});
     await say({ transcript: "Ala", player: 1 });
-    expect(turn()).toEqual({ kind: "answering", player: 0, selfChosen: false });
+    expect(turn()).toEqual({ kind: "answering", player: 0, selfChosen: false, buzzed: false });
   });
 
   it("takes a failed request for an unclear choice", async () => {
