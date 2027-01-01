@@ -36,7 +36,7 @@ export function MultiplayerSetup({
             <span className="number" aria-hidden="true">
               {i + 1}
             </span>
-            <kbd title={t("game.multiplayer.key")}>{BUZZER_KEYS[i].label}</kbd>
+            <kbd className="keycap" title={t("game.multiplayer.key")}>{BUZZER_KEYS[i].label}</kbd>
             <input
               value={name}
               maxLength={MAX_NAME_LENGTH}

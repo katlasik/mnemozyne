@@ -106,6 +106,7 @@
       "players": "Gracze",
       "name": "Imię gracza {{number}}",
       "key": "Klawisz gracza",
+      "press": "naciśnij",
       "remove": "Usuń gracza {{number}}",
       "add": "Dodaj gracza",
       "errors": {
