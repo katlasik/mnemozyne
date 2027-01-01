@@ -875,7 +875,7 @@ async fn tts_handler(
             req.text.clone()
         }
     };
-    // the text said as written still carries its pronunciation hints (the rewrite never sees them, ADR 0055)
+    // the text said as written still carries its pronunciation hints (the rewrite never sees them, ADR 0056)
     let text = hints::with_spoken_hints(&text);
     // one line per spoken text, to tell a bad rewrite from bad pronunciation
     tracing::info!("[tts] {:?} -> {:?}", req.text, text);
@@ -1364,7 +1364,7 @@ fn judge_prompt(q: &Question, answer: &str) -> String {
 
 /// Rewrites text into the words a speech synthesizer should say (numbers as words, foreign names in Polish
 /// spelling). Only for speech: what is shown on screen keeps the original text. Pronunciation hints are put in place
-/// of their words before the LLM sees the text (ADR 0055).
+/// of their words before the LLM sees the text (ADR 0056).
 fn speakable_prompt(text: &str) -> String {
     fill_prompt(SPEAKABLE_PROMPT, &[("text", &hints::with_spoken_hints(text))])
 }

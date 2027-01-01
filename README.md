@@ -469,7 +469,7 @@ The `answer` is the reference answer given to the judge — players may phrase i
   (`{ "line", "error" }`). Needs a login. The questions page imports through its "Importuj" button.
   A question may put a word's pronunciation right after it, between slashes:
   `"Opera Carmen /Karmen/ została skomponowana przez jakiego kompozytora?"`. Speech says the hint in place of the
-  word, exactly as written, and players see the question without it (ADR 0046, 0055). So write the hint in Polish
+  word, exactly as written, and players see the question without it (ADR 0046, 0056). So write the hint in Polish
   letters and in the word's own form (`w Worcesterze /Łusterze/`); an IPA hint (`Carmen /ˈkarmɛ̃n/`) is accepted, but
   nothing turns it into Polish letters, so it is often misread
 - `POST /api/admin/questions/prepare` — `202`: prepares, in the background and behind every other text, the spoken

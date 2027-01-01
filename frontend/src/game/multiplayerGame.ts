@@ -1,7 +1,7 @@
-// The loop of the multiplayer buzzer game (ADR 0051, 0054), independent of React like `Game`: it reads the questions,
-// opens the buzzers, records and judges the answers with the normal mode's speech, microphone and judge, listens to
-// whom a chooser names, and feeds the events to the rules in `multiplayer.ts`. Nothing is saved: the answers are
-// judged without a game.
+// The loop of the multiplayer buzzer game (ADR 0051, 0054, 0055), independent of React like `Game`: it reads the
+// questions, opens the buzzers, records and judges the answers with the normal mode's speech, microphone and judge,
+// listens to whom a chooser names, and feeds the events to the rules in `multiplayer.ts`. Nothing is saved: the answers
+// are judged without a game.
 
 import { speechT } from "../i18n";
 import {
@@ -92,11 +92,17 @@ export function choicePlayers(game: MultiplayerState): ChoicePlayer[] {
   return game.players.map((p, i) => ({ number: playerNumber(i), name: p.name, out: isOut(p) }));
 }
 
-/** How `chooser` can choose: with exactly two players left, "the opponent" too. */
-export function chooseInstruction(game: MultiplayerState, chooser: number): string {
+/**
+ * How `chooser` can choose: with exactly two players left, "the opponent" too. When choosing has just `switched` on
+ * from the buzzers, it also says the rule, that now whoever answers right chooses (ADR 0055).
+ */
+export function chooseInstruction(game: MultiplayerState, chooser: number, switched: boolean): string {
   const name = game.players[chooser].name;
-  const left = game.players.filter((p) => !isOut(p)).length;
-  return speechT(left === 2 ? "multiplayer.chooseOpponent" : "multiplayer.choose", { name });
+  const opponent = game.players.filter((p) => !isOut(p)).length === 2;
+  if (switched) {
+    return speechT(opponent ? "multiplayer.chooseSwitchedOpponent" : "multiplayer.chooseSwitched", { name });
+  }
+  return speechT(opponent ? "multiplayer.chooseOpponent" : "multiplayer.choose", { name });
 }
 
 export class MultiplayerGame {
@@ -249,6 +255,7 @@ export class MultiplayerGame {
       case "reading": {
         this.set({ verdict: null });
         this.view.timerReset();
+        if (turn.switched) await speech.speak(speechT("multiplayer.buzzersAgain"));
         if (turn.assigned !== null) {
           await speech.speak(speechT("multiplayer.answers", { name: game.players[turn.assigned].name }));
         }
@@ -279,7 +286,7 @@ export class MultiplayerGame {
         await this.answer(speech, q, turn.player);
         return;
       case "choosing":
-        await this.listenForChoice(speech, turn.chooser);
+        await this.listenForChoice(speech, turn.chooser, turn.switched);
         return;
       case "revealing":
         this.dispatch({ kind: "next" });
@@ -291,16 +298,18 @@ export class MultiplayerGame {
 
   /**
    * The chooser says who answers the next question (ADR 0054). The microphone listens at once; the host says how to
-   * choose only after CHOICE_INSTRUCTION_MS without a choice, and listens on. A choice the language model finds
-   * unclear, or of a player who is out, is answered with a short line, and the host listens again.
+   * choose only after CHOICE_INSTRUCTION_MS without a choice, and listens on. When choosing has just `switched` on from
+   * the buzzers, the rule is explained right away and the microphone listens after it (ADR 0055). A choice the
+   * language model finds unclear, or of a player who is out, is answered with a short line, and the host listens again.
    */
-  private async listenForChoice(speech: Speech, chooser: number) {
+  private async listenForChoice(speech: Speech, chooser: number, switched: boolean) {
+    if (switched) await speech.speak(chooseInstruction(this.state.game!, chooser, true));
     const instructAt = Date.now() + CHOICE_INSTRUCTION_MS;
-    let instructed = false;
+    let instructed = switched;
     while (!this.stopped) {
       const untilInstruction = instructAt - Date.now();
       if (!instructed && untilInstruction <= 0) {
-        await speech.speak(chooseInstruction(this.state.game!, chooser));
+        await speech.speak(chooseInstruction(this.state.game!, chooser, false));
         instructed = true;
         continue;
       }

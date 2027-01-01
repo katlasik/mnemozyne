@@ -366,10 +366,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .player-tile .key { grid-area: key; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .player-tile .press { font-weight: 800; }
 .player-tile .points { grid-area: points; font: 900 1.6rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
-.player-tile .chances { grid-area: chances; color: var(--muted); font-size: 0.9rem; }
+.player-tile .chances { grid-area: chances; }
 .player-tile.lit { background: var(--board); color: var(--on-board); box-shadow: inset 0 0 0 3px var(--gold); }
-.player-tile.lit .chances { color: var(--on-board); }
 .player-tile.out { filter: grayscale(1); opacity: 0.5; }
+/* chances: one LED per starting chance, green with a soft glow while the chance is left, dull grey once it is lost */
+.chances { display: inline-flex; gap: 6px; vertical-align: middle; }
+.led { width: 12px; height: 12px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 35%, transparent); }
+.led.on { background: var(--good); box-shadow: 0 0 8px color-mix(in srgb, var(--good) 60%, transparent); }
 
 /* ---------- game ---------- */
 

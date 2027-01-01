@@ -21,7 +21,9 @@ next; nothing of it is saved ([0051](adr/0051-multiplayer-buzzer-game-on-one-com
 touch: `A` `D` `G` `J` `L`, then `1` `3` `5` `7` `9` ([0053](adr/0053-buzzer-keys-that-dont-touch.md)). The chooser
 says who answers next (a name, a number, "siebie", "przeciwnik"); `/api/choose` transcribes it and the language model
 tells which player it names. The host says how to choose only after 10 s without a choice
-([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)).
+([0054](adr/0054-buzzers-until-three-right-and-the-choice-spoken.md)), except when choosing starts after a question
+won on the buzzers: then the rule is explained right away, and so is the way back to the buzzers after a chosen
+player's wrong answer ([0055](adr/0055-each-switch-explained.md)).
 
 | Part | Job |
 |---|---|
@@ -143,7 +145,7 @@ flowchart LR
    audio. A question may carry pronunciation hints (`Carmen /Karmen/`): the app puts each hint in place of its word
    before the speech rewrite and again before Piper, and the screen shows the question without them
    ([0046](adr/0046-pronunciation-hints-in-the-question-text.md),
-   [0055](adr/0055-hints-substituted-by-the-backend-before-speech.md)). It never
+   [0056](adr/0056-hints-substituted-by-the-backend-before-speech.md)). It never
    waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form is queued for the
    next time.
 5. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
