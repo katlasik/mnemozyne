@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { fetchTags, type TagCount } from "../game/api";
 import { toggleTag } from "../game/CustomGame";
 import { Header } from "../Header";
-import { shownQuestion } from "../questionText";
+import { withoutHints } from "../hints";
 import { formatPercent } from "../stats/stats";
 import { fetchRanking, type RankedQuestion, type Ranking } from "./api";
 
@@ -94,8 +94,8 @@ function QuestionList({ heading, questions }: { heading: string; questions: Rank
           <li key={i}>
             <span className="percent">{formatPercent(q)}</span>
             <div>
-              <div className="q">{shownQuestion(q.question)}</div>
-              <div className="expected">{t("game.correctAnswer", { answer: q.expected })}</div>
+              <div className="q">{withoutHints(q.question)}</div>
+              <div className="expected">{t("game.correctAnswer", { answer: withoutHints(q.expected) })}</div>
               <div className="muted">{t("ranking.counts", { correct: q.correct, answered: q.answered })}</div>
             </div>
           </li>

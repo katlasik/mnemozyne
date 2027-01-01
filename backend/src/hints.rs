@@ -1,6 +1,6 @@
 //! Pronunciation hints in a question's text: a word followed by how it sounds between slashes, `Carmen /Karmen/`
 //! (ADR 0046). Before speech the word is replaced by its hint (ADR 0056), so neither the speech rewrite nor Piper ever
-//! sees the markup. Like hiding hints in the frontend (`frontend/src/questionText.ts`, same definition of a hint),
+//! sees the markup. Like hiding hints in the frontend (`frontend/src/hints.ts`, same definition of a hint),
 //! this handles fixed markup, the one exception to "no text processing" (AGENTS.md).
 
 /// `text` with each hinted word replaced by its hint: `Miami /Majami/?` → `Majami?`. The hint takes the place of the

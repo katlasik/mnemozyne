@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 
 import { Header } from "../Header";
 import { LearnMore } from "../LearnMore";
-import { shownQuestion } from "../questionText";
+import { withoutHints } from "../hints";
 import { ChanceLeds } from "./ChanceLeds";
 import { playerForKey, ranking, type MultiplayerState } from "./multiplayer";
 import { MultiplayerGame, winnerNames, type PlayedQuestion } from "./multiplayerGame";
@@ -91,7 +91,7 @@ export function MultiplayerPage() {
               {t("game.multiplayer.leave")}
             </button>
           </div>
-          <h2 className="question-text">{shownQuestion(state.questions[state.game.question]?.question ?? "")}</h2>
+          <h2 className="question-text">{withoutHints(state.questions[state.game.question]?.question ?? "")}</h2>
           <div className="timer">
             <div ref={timerRef} className="timer-bar" />
           </div>
@@ -141,7 +141,7 @@ export function TurnPrompt({ game, played }: { game: MultiplayerState; played: r
       if (turn.reason !== "nobody") return null;
       const expected = played.at(-1)?.expected;
       if (!expected) return t("game.multiplayer.prompt.nobody");
-      return t("game.multiplayer.prompt.nobodyAnswer", { answer: expected });
+      return t("game.multiplayer.prompt.nobodyAnswer", { answer: withoutHints(expected) });
     }
     case "over":
       return null;
@@ -183,7 +183,7 @@ export function EndResults({ game, played }: { game: MultiplayerState; played: r
       <ul className="wrong-list">
         {played.map((p, i) => (
           <li key={i}>
-            <div className="q">{shownQuestion(p.question)}</div>
+            <div className="q">{withoutHints(p.question)}</div>
             <div className="given">
               {p.player === null
                 ? t("game.multiplayer.end.nobody")
@@ -193,7 +193,7 @@ export function EndResults({ game, played }: { game: MultiplayerState; played: r
             </div>
             {p.expected && (
               <div className="expected">
-                {(p.correct === false && p.explanation) || t("game.correctAnswer", { answer: p.expected })}
+                {withoutHints((p.correct === false && p.explanation) || t("game.correctAnswer", { answer: p.expected }))}
               </div>
             )}
             {p.article && <LearnMore article={p.article} />}

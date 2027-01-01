@@ -3,7 +3,7 @@
 
 import { useTranslation } from "react-i18next";
 
-import { shownQuestion } from "../questionText";
+import { withoutHints } from "../hints";
 import { dotState, type AnswerRecord, type DotState } from "./engine";
 
 /** The light of a judged question shows its mark instead of its number (the aria-label says it in words). */
@@ -60,15 +60,15 @@ export function AnswerReview({
   return (
     <div className="review">
       <div className="progress">{t("game.review.heading", { number: index + 1 })}</div>
-      <h2 className="review-question">{shownQuestion(answer.question)}</h2>
+      <h2 className="review-question">{withoutHints(answer.question)}</h2>
       {result ? (
         <>
           <p className={`verdict ${result.correct ? "good" : "bad"}`}>
             {t(result.correct ? "game.review.good" : "game.review.bad")}
           </p>
           <p>{t("game.review.heard", { answer: result.transcript || t("game.nothingHeard") })}</p>
-          <p>{t("game.correctAnswer", { answer: result.expected })}</p>
-          {result.explanation && <p className="muted">{result.explanation}</p>}
+          <p>{t("game.correctAnswer", { answer: withoutHints(result.expected) })}</p>
+          {result.explanation && <p className="muted">{withoutHints(result.explanation)}</p>}
         </>
       ) : (
         <p className="verdict bad">{t("game.review.unjudged")}</p>
