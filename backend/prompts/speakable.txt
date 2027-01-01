@@ -40,7 +40,7 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 </example>
 <example>
 <input>Zygmunt II August zmarł w 1572 roku, mając 51 lat.</input>
-<reply>{"names": [], "text": "Zygmunt Drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
+<reply>{"names": [{"word": "Zygmunt II August", "spoken": "Zygmunt Drugi August"}], "text": "Zygmunt Drugi August zmarł w tysiąc pięćset siedemdziesiątym drugim roku, mając pięćdziesiąt jeden lat."}</reply>
 </example>
 <example>
 <input>Jak miała na imię wierna żona Odyseusza, która czekała na niego w Itace?</input>
@@ -48,7 +48,7 @@ Odpowiedz wyłącznie obiektem JSON z dwoma polami. Najpierw "names": każda naz
 </example>
 <example>
 <input>Jaka dynastia rządziła Polską na początku XVI wieku, a kto zagrał Jana Pawła II i Henryka VIII?</input>
-<reply>{"names": [], "text": "Jaka dynastia rządziła Polską na początku szesnastego wieku, a kto zagrał Jana Pawła Drugiego i Henryka Ósmego?"}</reply>
+<reply>{"names": [{"word": "Jana Pawła II", "spoken": "Jana Pawła Drugiego"}, {"word": "Henryka VIII", "spoken": "Henryka Ósmego"}], "text": "Jaka dynastia rządziła Polską na początku szesnastego wieku, a kto zagrał Jana Pawła Drugiego i Henryka Ósmego?"}</reply>
 </example>
 <example>
 <input>Który angielski król miał sześć żon, a który europejski kraj zdobył najwięcej medali na zimowych igrzyskach olimpijskich?</input>
