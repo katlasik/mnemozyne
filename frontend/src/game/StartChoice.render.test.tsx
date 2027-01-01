@@ -33,6 +33,16 @@ describe("the mode choice", () => {
     expect(onQuestions).toHaveBeenCalledOnce();
   });
 
+  it("shows each mode as a tile with a decorative picture, named by its label alone", () => {
+    render(
+      <ModeChoice disabled={false} focusFirst={false} onSolo={() => {}} onMultiplayer={() => {}} onQuestions={() => {}} />,
+    );
+    for (const name of [i18n.t("game.solo"), i18n.t("game.multiplayer.title")]) {
+      const picture = button(name).querySelector("svg");
+      expect(picture?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("shows the status lines and focuses the first button after a switch", () => {
     render(
       <ModeChoice disabled focusFirst onSolo={() => {}} onMultiplayer={() => {}} onQuestions={() => {}}>

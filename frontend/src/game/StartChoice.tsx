@@ -26,6 +26,32 @@ function useFocus(focus: boolean) {
   return ref;
 }
 
+/** A person: a head over shoulders, drawn in the button's text colour. Decorative, the label names the button. */
+function SoloPicture() {
+  return (
+    <svg className="mode-picture" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <circle cx="32" cy="20" r="11" fill="currentColor" />
+      <path d="M12 56c0-12 9-20 20-20s20 8 20 20z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Three people, the middle one in front. Decorative, the label names the button. */
+function MultiplayerPicture() {
+  return (
+    <svg className="mode-picture" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <g fill="currentColor" opacity="0.6">
+        <circle cx="14" cy="22" r="7" />
+        <path d="M1 50c0-9 6-15 13-15s13 6 13 15z" />
+        <circle cx="50" cy="22" r="7" />
+        <path d="M37 50c0-9 6-15 13-15s13 6 13 15z" />
+      </g>
+      <circle cx="32" cy="22" r="9" fill="currentColor" />
+      <path d="M15 56c0-11 8-18 17-18s17 7 17 18z" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** The first start screen: single-player training or the multiplayer game. */
 export function ModeChoice({
   name,
@@ -42,12 +68,14 @@ export function ModeChoice({
     <>
       {name && <h2 className="greeting">{t("game.modeGreeting", { name })}</h2>}
       {children}
-      <div ref={first} className="plates">
-        <button className="primary wide" onClick={onSolo}>
-          {t("game.solo")}
+      <div ref={first} className="plates modes">
+        <button className="primary mode" onClick={onSolo}>
+          <SoloPicture />
+          <span>{t("game.solo")}</span>
         </button>
-        <button className="secondary wide" disabled={disabled} onClick={onMultiplayer}>
-          {t("game.multiplayer.title")}
+        <button className="secondary mode" disabled={disabled} onClick={onMultiplayer}>
+          <MultiplayerPicture />
+          <span>{t("game.multiplayer.title")}</span>
         </button>
         <hr className="plates-separator" />
         <button className="secondary wide" onClick={onQuestions}>
