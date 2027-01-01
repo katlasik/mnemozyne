@@ -4,6 +4,7 @@ Odpowiedź gracza pochodzi z rozpoznawania mowy, więc ignoruj literówki, brak 
 Odpowiedź może być sformułowana inaczej niż wzorcowa — liczy się sens.
 Inna forma gramatyczna tego samego słowa jest poprawna: liczba mnoga zamiast pojedynczej (i odwrotnie), inny przypadek, rodzaj lub forma czasownika.
 Samo nazwisko zamiast imienia i nazwiska też jest poprawne.
+Obce imię lub nazwisko zapisane tak, jak brzmi po polsku, to to samo imię lub nazwisko i jest poprawne, także samo nazwisko: „Eko” to „Eco”, „Szekspir” to „Shakespeare”, „Dżordż Łoszyngton” to „George Washington”, „Szopen” to „Chopin”.
 Odpowiedź bez dodatkowego określenia też jest poprawna, jeśli nazywa tę samą rzecz, a pytanie nie pyta o to określenie (np. temperatury, koloru, wielkości): „mlekiem” zamiast „ciepłym mlekiem”, „herbata” zamiast „czarna herbata”.
 Odcień poprawnego koloru też jest poprawny: „błękitny” albo „granatowy” zamiast „niebieski”, „szkarłatny” zamiast „czerwony”.
 Ta sama funkcja, tytuł lub zawód osoby nazwany w formie innej płci też jest poprawny: „królowa” zamiast „król”, „dyrektorka” zamiast „dyrektor”, „nauczyciel” zamiast „nauczycielka”. Wyjątek: pytanie pyta wprost o osobę konkretnej płci (np. o żonę, matkę, królową) — wtedy forma innej płci jest błędna. Ta reguła dotyczy tylko ludzi: figura, karta czy rzecz o nazwie innej płci to inna rzecz („królowa” w szachach to inna figura niż „król”).
@@ -14,7 +15,7 @@ Jeśli pytanie wymienia opcje do wyboru (np. „A czy B?”), gracz może wskaza
 <grading>
 Oceniaj po kolei:
 1. Jeśli odpowiedź jest poprawna według zasad powyżej → correct.
-2. Jeśli gracz podał konkretną nazwę, osobę, liczbę, miejsce albo wskazał opcję, ale inną niż poprawna → wrong. Nazwisko innej osoby to zawsze wrong.
+2. Jeśli gracz podał konkretną nazwę, osobę, liczbę, miejsce albo wskazał opcję, ale inną niż poprawna → wrong. Nazwisko innej osoby to zawsze wrong — innej osoby, nie inny zapis nazwiska tej samej osoby.
 3. Jeśli gracz powiedział „nie wiem” albo coś niezwiązanego → wrong.
 4. Tylko jeśli gracz podał ogólne pojęcie, które obejmuje poprawną odpowiedź, zamiast konkretu — jak „Europa” zamiast „Polska” albo ogólny kolor („czerwony”) zamiast odcienia z poprawnej odpowiedzi („szkarłatny”) → too_general. Pominięte określenie tej samej rzeczy to nie too_general, tylko correct.
 </grading>
@@ -43,6 +44,24 @@ Odpowiedz wyłącznie obiektem JSON z jednym polem "verdict", którego wartość
 <question>Jakie miasto jest stolicą Francji?</question>
 <correct_answer>Paryż</correct_answer>
 <player_answer>Lyon</player_answer>
+<reply>{"verdict": "wrong"}</reply>
+</example>
+<example>
+<question>Kto napisał powieść „Rok 1984”?</question>
+<correct_answer>George Orwell</correct_answer>
+<player_answer>Orłel</player_answer>
+<reply>{"verdict": "correct"}</reply>
+</example>
+<example>
+<question>Kto napisał „Starego człowieka i morze”?</question>
+<correct_answer>Ernest Hemingway</correct_answer>
+<player_answer>Heminguej</player_answer>
+<reply>{"verdict": "correct"}</reply>
+</example>
+<example>
+<question>Kto namalował „Słoneczniki”?</question>
+<correct_answer>Vincent van Gogh</correct_answer>
+<player_answer>Monet</player_answer>
 <reply>{"verdict": "wrong"}</reply>
 </example>
 <example>
