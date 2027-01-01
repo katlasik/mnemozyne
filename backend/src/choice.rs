@@ -132,10 +132,10 @@ async fn choose_handler(
         async move { ask_choice(state.judge.as_ref(), &players, chooser, &said).await }
     };
     let answered = in_background_until(deadline, asked).await;
-    let chosen = Some(started.elapsed() - transcribed);
+    let understood = started.elapsed() - transcribed;
     match answered {
         Some(Ok(player)) => {
-            summary(Some(transcribed), chosen, if player.is_some() { "chosen" } else { "unclear" }, player);
+            summary(Some(transcribed), Some(understood), if player.is_some() { "chosen" } else { "unclear" }, player);
             Ok(Json(ChooseResponse { transcript, player }))
         }
         Some(Err(e)) => {
@@ -331,8 +331,7 @@ mod tests {
     #[test]
     fn every_player_number_has_its_words() {
         let players: Vec<_> = (1..=MAX_PLAYERS as u32).map(|n| player(n, "X", false)).collect();
-        assert!(whisper_hint(&players).contains("10: jeden,"), "{}", whisper_hint(&players));
-        assert!(whisper_hint(&players).contains("dziesięć, jedynka,"));
-        assert!(whisper_hint(&players).contains("dziesiątka."));
+        let hint = whisper_hint(&players);
+        assert!(hint.contains("10: jeden,") && hint.contains("dziesięć, jedynka,") && hint.contains("dziesiątka."), "{hint}");
     }
 }

@@ -75,7 +75,7 @@ export interface MultiplayerGameState {
   played: PlayedQuestion[];
   /** The answer is being recorded or judged, or a spoken choice is being understood. */
   status: "listening" | "checking" | null;
-  /** What the server heard of the last spoken choice, until the choice is made; null before one was understood. */
+  /** What the server heard of the last spoken choice, until the choice is made; null when nothing came back. */
   heard: string | null;
   verdict: Verdict;
   error: GameError;
