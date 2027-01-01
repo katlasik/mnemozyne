@@ -1,7 +1,7 @@
 // The loop of the multiplayer buzzer game (ADR 0051, 0054, 0055, 0057, 0058), independent of React like `Game`: it reads
-// the rules and the questions, opens the buzzers, records and judges the answers with the normal mode's speech, microphone and judge,
-// listens to whom a chooser names, and feeds the events to the rules in `multiplayer.ts`. Nothing is saved: the answers
-// are judged without a game.
+// the rules and the questions, opens the buzzers, records and judges the answers with the normal mode's speech,
+// microphone and judge, listens to whom a chooser names, and feeds the events to the state machine in `multiplayer.ts`.
+// Nothing is saved: the answers are judged without a game.
 
 import type { TFunction } from "i18next";
 
