@@ -140,8 +140,10 @@ flowchart LR
    or after 5 s when it can't be played; "Zaczynamy" cuts it short. The first questions are synthesized meanwhile
    ([0052](adr/0052-rules-read-aloud-fixed-lines-prepared-from-the-start-screen.md)).
 4. **Reading a question**: the app gets the line's spoken form from the DynamoDB cache and has the Piper service turn it into
-   audio. A question may carry pronunciation hints (`Carmen /ˈkarmɛ̃n/`): the spoken form follows them, and the
-   screen shows the question without them ([0046](adr/0046-pronunciation-hints-in-the-question-text.md)). It never
+   audio. A question may carry pronunciation hints (`Carmen /Karmen/`): the app puts each hint in place of its word
+   before the speech rewrite and again before Piper, and the screen shows the question without them
+   ([0046](adr/0046-pronunciation-hints-in-the-question-text.md),
+   [0055](adr/0055-hints-substituted-by-the-backend-before-speech.md)). It never
    waits for an LLM worker: a line that isn't prepared yet is spoken as written, and its spoken form is queued for the
    next time.
 5. **Answering**: the browser sends the recording. The app puts it on `whisper-jobs` (inline,
