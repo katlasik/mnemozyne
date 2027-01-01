@@ -235,6 +235,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .plate b { font: 900 3.75rem/0.9 var(--font-display); }
 .plate span { font-size: 0.9rem; font-stretch: 100%; }
 .plates .wide { grid-column: 1 / -1; padding: 18px; font-size: 1.1rem; }
+/* the mode choice: the two modes as square tiles side by side, each with a picture over its label */
+.plates.modes { grid-template-columns: repeat(2, 1fr); }
+.plates .mode { flex-direction: column; gap: 10px; aspect-ratio: 1; padding: 12px; font-size: 1.1rem; text-align: center; }
+.mode-picture { width: 45%; height: auto; }
 .plates-separator { grid-column: 1 / -1; width: 100%; margin: 8px 0; border: none; border-top: 2px solid var(--track); }
 
 .custom-game {
@@ -845,4 +849,8 @@ td.actions button { margin-left: 6px; padding: 6px 12px; font-size: 0.85rem; fon
 @media (max-width: 400px) {
   .volume input { width: 64px; }
   .plate b { font-size: 3.25rem; }
+}
+
+@media (max-width: 340px) {
+  .plates.modes { grid-template-columns: 1fr; }
 }
